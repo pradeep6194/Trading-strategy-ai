@@ -1,0 +1,39 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Strategy Lab</title>
+<style>
+:root{--bg:#f6f7f9;--fg:#14171c;--card:#fff;--mut:#6b7380;--line:#e3e6eb;--g:#12945a;--y:#c98a00;--r:#d23b3b}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1216;--fg:#e8ebf0;--card:#181c22;--mut:#8b94a2;--line:#262b33;--g:#35c98a;--y:#e6b422;--r:#f0605d}}
+*{box-sizing:border-box}body{margin:auto;max-width:640px;padding:12px;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+a{color:inherit;text-decoration:none}small,.m{color:var(--mut)}.g{color:var(--g)}.y{color:var(--y)}.r{color:var(--r)}
+.strip,.tabs,.nums{display:flex;gap:8px;margin-bottom:12px}.strip>div,.nums>div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.strip b,.nums b{display:block;font-size:18px}.tabs button{flex:1;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);font:inherit}.tabs .on{border-color:var(--fg);font-weight:600}
+.card,.box{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center}.big{font-size:22px;font-weight:700;margin:4px 0}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:currentColor}
+.bar{height:6px;background:var(--line);border-radius:4px;margin:6px 0;overflow:hidden}.bar u{display:block;height:100%;background:var(--fg);opacity:.6}
+table{width:100%;border-collapse:collapse}td,th{padding:5px 0;text-align:left;border-bottom:1px solid var(--line);font-weight:400}td:last-child,th:last-child{text-align:right}
+h3{margin:14px 0 6px;font-size:15px}pre{white-space:pre-wrap;font-size:12px}details summary{cursor:pointer;color:var(--mut)}
+</style></head><body><div id="top"></div><div id="app"></div>
+<script>
+const E=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),f=x=>x==null?'–':Math.round(x).toLocaleString('en-IN');
+const L={paper:['g','PAPER'],testing:['y','TESTING'],rejected:['r','REJECTED'],paused:['r','PAUSED']},tabOf=s=>s==='paper'?'paper':s==='testing'?'testing':'rej';
+let tab='paper',C;const J=u=>fetch(u).then(r=>r.json());
+function curve(a){if(!a||a.length<2)return'<p class="m">Abhi curve nahi (trades chahiye)</p>';const mn=Math.min(0,...a),mx=Math.max(0,...a),w=300,h=90;
+ return`<svg viewBox="0 0 ${w} ${h}" width="100%" height="90"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${a.map((v,i)=>(i/(a.length-1)*w).toFixed(1)+','+(h-(v-mn)/(mx-mn||1)*h).toFixed(1)).join(' ')}"/></svg>`}
+async function home(){C=C||await J('/api/summary');const{s,hb,today}=C,fresh=hb&&Date.now()-Date.parse(hb.at)<36*36e5,open=s.reduce((a,x)=>a+(x.paper?.open||0),0);
+ top.innerHTML=`<div class="strip"><div><small>Aaj ka P&L</small><b class="${today>=0?'g':'r'}">₹${f(today)}</b></div><div><small>Open trades</small><b>${open}</b></div><div><small>Data</small><b class="${fresh?'g':'r'}">●</b></div></div>
+ <div class="tabs">${[['paper','Active'],['testing','Testing'],['rej','Rejected']].map(([k,n])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';home()">${n} (${s.filter(x=>tabOf(x.stage)===k).length})</button>`).join('')}</div>`;
+ app.innerHTML=s.filter(x=>tabOf(x.stage)===tab).map(x=>{const[c,l]=L[x.stage]||['y',x.stage],m=x.paper?.n>0?x.paper:x.wf||{},p=x.stage==='paper'?[x.paper?.n||0,30]:[x.wf?.n||0,150];
+  return`<a class="card" href="#s/${E(x.id)}"><div class="row"><span class="${c}"><i class="dot"></i><span style="color:var(--fg)">${E(x.name)}</span></span><small>${l}</small></div>
+  <div class="big">Net ₹${f(m.net)}</div><div class="bar"><u style="width:${Math.min(100,p[0]/p[1]*100)}%"></u></div><small>${p[0]}/${p[1]} trades · ${E((x.verdict||'').slice(0,70))}</small></a>`}).join('')||'<p class="m">Is tab mein abhi kuch nahi. Research worker chalao.</p>'}
+async function detail(id){top.innerHTML='<a href="#">← Wapas</a>';app.innerHTML='<p class="m">Load ho raha hai…</p>';const{s,t}=await J('/api/strategy/'+id);if(!s)return app.innerHTML='Nahi mila';
+ const[c,l]=L[s.stage]||['y',s.stage],pp=s.paper,w=s.wf||{},m=pp?.n>0?pp:w;
+ app.innerHTML=`<div class="box"><b class="${c}">${l}</b> — ${E(s.verdict)}<br><small>${E(s.hypothesis)}</small></div>
+ <div class="box"><small>${pp?.n>0?'Paper':'Backtest (walk-forward OOS)'} equity</small>${curve(pp?.n>0?pp.curve:w.curve)}</div>
+ <div class="nums"><div><small>Net ₹</small><b>${f(m.net)}</b></div><div><small>Win %</small><b>${m.win??'–'}</b></div><div><small>PF</small><b>${m.pf??'–'}</b></div><div><small>Max DD</small><b>${m.dd??'–'}%</b></div></div>
+ <h3>Gates</h3><div class="box"><table>${(s.checks||[]).map(k=>`<tr><td>${k.ok?'✅':'❌'} ${E(k.label)}</td><td>${E(k.value)}</td></tr>`).join('')}</table></div>
+ <h3>Backtest vs Paper</h3><div class="box"><table><tr><th></th><th>Backtest</th><th>Paper</th></tr><tr><td>Trades</td><td>${w.n??'–'}</td><td>${pp?.n??'–'}</td></tr><tr><td>Net bps/trade</td><td>${w.netBps??'–'}</td><td>${pp?.netBps??'–'}</td></tr><tr><td>Profit factor</td><td>${w.pf??'–'}</td><td>${pp?.pf??'–'}</td></tr></table></div>
+ ${pp?.pending?.length?`<h3>Kal entry ke liye signal</h3><div class="box">${E(pp.pending.join(', '))}</div>`:''}
+ <h3>Last 10 trades</h3><div class="box"><table>${t.map(x=>`<tr><td>${x.exit_at} ${E(x.symbol)}<br><small>${f(x.entry)}→${f(x.exit)} · ${E(x.reason)}</small></td><td class="${x.net>=0?'g':'r'}">₹${f(x.net)}</td></tr>`).join('')||'<tr><td class="m">Abhi koi paper trade nahi</td></tr>'}</table></div>
+ <details><summary>Advanced</summary><pre>Params: ${E(JSON.stringify(s.params))}\nGross/Cost/Net bps: ${w.grossBps}/${w.costBps}/${w.netBps}\nFailure analysis: ${E(JSON.stringify(w.fail))}</pre></details>`}
+const go=()=>location.hash.startsWith('#s/')?detail(location.hash.slice(3)):home();addEventListener('hashchange',go);go();
+</script></body></html>

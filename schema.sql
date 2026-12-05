@@ -1,0 +1,12 @@
+create table if not exists lab_strategies(id text primary key,name text,hypothesis text,stage text default 'testing',params jsonb,verdict text,checks jsonb default '[]',wf jsonb,paper jsonb,lockbox_from date,lockbox_opened_at timestamptz,frozen_at date,updated_at timestamptz default now());
+create table if not exists lab_trades(key text primary key,strategy_id text references lab_strategies(id) on delete cascade,symbol text,entry_at date,exit_at date,entry numeric,exit numeric,qty int,gross numeric,cost numeric,net numeric,reason text,source text default 'paper');
+create index if not exists lab_trades_s on lab_trades(strategy_id,exit_at desc);
+create table if not exists lab_kv(k text primary key,v jsonb,updated_at timestamptz default now());
+create table if not exists lab_greek_fp(k text primary key,n int default 0,m5 float8 default 0,m15 float8 default 0,m30 float8 default 0,wins int default 0,first_seen timestamptz default now(),last_seen timestamptz default now());
+alter table lab_strategies enable row level security;alter table lab_trades enable row level security;alter table lab_kv enable row level security;alter table lab_greek_fp enable row level security;
+create or replace function lab_fp_update(p_k text,r5 float8,r15 float8,r30 float8) returns void language sql as $$
+insert into lab_greek_fp(k,n,m5,m15,m30,wins) values(p_k,1,r5,r15,r30,(r15>0)::int)
+on conflict(k) do update set n=lab_greek_fp.n+1,m5=lab_greek_fp.m5+(r5-lab_greek_fp.m5)/(lab_greek_fp.n+1),m15=lab_greek_fp.m15+(r15-lab_greek_fp.m15)/(lab_greek_fp.n+1),m30=lab_greek_fp.m30+(r30-lab_greek_fp.m30)/(lab_greek_fp.n+1),wins=lab_greek_fp.wins+(r15>0)::int,last_seen=now() $$;
+create or replace function lab_cleanup() returns void language sql as $$
+delete from lab_trades where strategy_id in(select id from lab_strategies where stage in('rejected','paused') and updated_at<now()-interval '14 days');
+delete from lab_greek_fp where n<3 and last_seen<now()-interval '30 days' $$;
