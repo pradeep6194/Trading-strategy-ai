@@ -1,2 +1,13 @@
-{"name":"trading-lab","version":"1.0.0","private":true,"type":"module","engines":{"node":">=20"},
-"scripts":{"start":"node server.js","research":"node workers/research.js","paper":"node workers/paper.js","test":"node test.js"}}
+{
+  "name": "trading-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "research": "node workers/research.js",
+    "paper": "node workers/paper.js",
+    "test": "node test.js"
+  }
+}
