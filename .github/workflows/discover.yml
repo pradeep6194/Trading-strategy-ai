@@ -5,10 +5,13 @@ on:
       minutes:
         description: "kitne minute research (default 20)"
         default: "20"
-  schedule: [{cron: '15 */6 * * *'}]
+  schedule:
+    - cron: "7,27,47 * * * *"
+
 concurrency:
   group: discover
   cancel-in-progress: false
+
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -22,7 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: {node-version: 20}
+        with:
+          node-version: 20
       - run: node discover.js discover
       - run: node discover.js review
         if: always()
