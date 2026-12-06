@@ -3,8 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: "Research budget in minutes (default 15)"
-        default: "15"
+        description: "kitne minute research (default 20)"
+        default: "20"
+  schedule: [{cron: '15 */6 * * *'}]
 concurrency:
   group: discover
   cancel-in-progress: false
@@ -16,15 +17,14 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      BUDGET_MIN: ${{ github.event.inputs.minutes || '15' }}
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '20' }}
       MAX_EXP: "150"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Run strategy discovery
-        run: node discover.js discover
-      - name: Refresh discovered paper strategies
+        with: {node-version: 20}
+      - run: node discover.js discover
+      - run: node discover.js review
         if: always()
-        run: node discover.js paper
+      - run: node discover.js paper
+        if: always()
