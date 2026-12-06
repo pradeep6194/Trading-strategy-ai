@@ -6,7 +6,7 @@ on:
         description: "Research budget in minutes (default 15)"
         default: "15"
   schedule:
-    - cron: '*/20 * * * *'
+    - cron: '7,27,47 * * * *'
 concurrency:
   group: discover
   cancel-in-progress: false
