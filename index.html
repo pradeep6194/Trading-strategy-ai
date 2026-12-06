@@ -16,10 +16,10 @@ h3{margin:14px 0 6px;font-size:15px}pre{white-space:pre-wrap;font-size:12px}deta
 <script>
 const E=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),f=x=>x==null?'–':Math.round(x).toLocaleString('en-IN');
 const L={paper:['g','PAPER'],testing:['y','TESTING'],rejected:['r','REJECTED'],paused:['r','PAUSED']},tabOf=s=>s==='paper'?'paper':s==='testing'?'testing':'rej';
-let tab='paper',C;const J=u=>fetch(u).then(r=>r.json());
+let tab=null,C;const J=u=>fetch(u).then(r=>r.json());
 function curve(a){if(!a||a.length<2)return'<p class="m">Abhi curve nahi (trades chahiye)</p>';const mn=Math.min(0,...a),mx=Math.max(0,...a),w=300,h=90;
  return`<svg viewBox="0 0 ${w} ${h}" width="100%" height="90"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${a.map((v,i)=>(i/(a.length-1)*w).toFixed(1)+','+(h-(v-mn)/(mx-mn||1)*h).toFixed(1)).join(' ')}"/></svg>`}
-async function home(){C=C||await J('/api/summary');const{s,hb,today}=C,fresh=hb&&Date.now()-Date.parse(hb.at)<36*36e5,open=s.reduce((a,x)=>a+(x.paper?.open||0),0);
+async function home(){C=C||await J('/api/summary');const{s,hb,today}=C;if(!tab)tab=['paper','testing','rej'].find(k=>s.some(x=>tabOf(x.stage)===k))||'paper';const fresh=hb&&Date.now()-Date.parse(hb.at)<36*36e5,open=s.reduce((a,x)=>a+(x.paper?.open||0),0);
  hdr.innerHTML=`<div class="strip"><div><small>Aaj ka P&L</small><b class="${today>=0?'g':'r'}">₹${f(today)}</b></div><div><small>Open trades</small><b>${open}</b></div><div><small>Data</small><b class="${fresh?'g':'r'}">●</b></div></div>
  <div class="tabs">${[['paper','Active'],['testing','Testing'],['rej','Rejected']].map(([k,n])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';home()">${n} (${s.filter(x=>tabOf(x.stage)===k).length})</button>`).join('')}</div>`;
  app.innerHTML=s.filter(x=>tabOf(x.stage)===tab).map(x=>{const[c,l]=L[x.stage]||['y',x.stage],m=x.paper?.n>0?x.paper:x.wf||{},p=x.stage==='paper'?[x.paper?.n||0,30]:[x.wf?.n||0,150];
