@@ -1,0 +1,52 @@
+// Autonomous discovery loop (paper-only). Har run ek chhota resumable batch hai; state Supabase mein (lab_experiments, lab_kv).
+import{createHash}from'node:crypto';import{sb}from'./sb.js';import{load}from'./data.js';import{CFG}from'./config.js';import{sim,metrics}from'./engine.js';import{mean,rng,normInv}from'./stats.js';
+const r1=x=>Math.round(x*10)/10,pick=(a,R)=>a[Math.floor(R()*a.length)];
+// Building blocks (daily bar i ke close tak ka data). Naya concept = yahan ek line.
+const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v,mom:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>1,
+ dip:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]-1<-.02*Math.sqrt(v/3),brk:(D,x,v,i)=>i>v&&x.c[i]>Math.max(...x.c.slice(i-v,i)),
+ trend:(D,x,v,i)=>x.c[i]>x['sma'+v][i],mkt:(D,x,v,i)=>D.N.c[i]>D.N['sma'+v][i],vixdn:(D,x,v,i)=>D.V.c[i]<D.V.sma10[i],
+ strong:(D,x,v,i)=>(x.c[i]-x.l[i])/(x.h[i]-x.l[i]||1)>=v,lowvol:(D,x,v,i)=>x.atr[i]/x.c[i]<v,up:(D,x,v,i)=>x.c[i]>x.o[i]};
+const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,50],trend:[50,200],mkt:[50,200],vixdn:[10],strong:[.7],lowvol:[.02,.03],up:[0]};
+const EX={stopATR:[1.5,2,3],targetATR:[2,3,5],hold:[5,10,20]};
+export const hash=sp=>createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0,10);
+export const atomsOf=sp=>sp.atoms.map(a=>a.k+':'+a.v).join('|'),exOf=e=>`${e.stopATR}/${e.targetATR}/${e.hold}`;
+export function sample(R,w={}){const ks=Object.keys(A),n=R()<.3?2:3,at=[];
+ while(at.length<n){const left=ks.filter(k=>!at.some(x=>x.k===k));let r=R()*left.reduce((s,k)=>s+(w[k]||1),0),k=left[left.length-1];for(const c of left){r-=w[c]||1;if(r<=0){k=c;break}}at.push({k,v:pick(PV[k],R)})}
+ at.sort((a,b)=>a.k<b.k?-1:1);return{atoms:at,exit:{stopATR:pick(EX.stopATR,R),targetATR:pick(EX.targetATR,R),hold:pick(EX.hold,R)}}}
+const cache=new Map();
+export function signals(D,sp){const out={};for(const s in D.S){const x=D.S[s],g=new Uint8Array(D.cal.length);
+ const ar=sp.atoms.map(a=>{const key=`${a.k}|${a.v}|${s}`;let v=cache.get(key);if(!v){v=new Uint8Array(D.cal.length);for(let i=1;i<v.length;i++)v[i]=A[a.k](D,x,a.v,i)?1:0;cache.set(key,v)}return v});
+ for(let i=1;i<g.length;i++){let ok=1;for(const v of ar)if(!v[i]){ok=0;break}g[i]=ok}out[s]=g}return out}
+function randBase(D,sig,p,a,b,R){const c={},m=[];for(const s in sig){c[s]=0;for(let i=a;i<b;i++)c[s]+=sig[s][i]}
+ for(let it=0;it<150;it++){const g={};for(const s in sig){const z=new Uint8Array(D.cal.length);for(let q=0;q<c[s];q++)z[a+Math.floor(R()*(b-a-1))]=1;g[s]=z}m.push(mean(sim(D,g,p,a,b).map(t=>t.netBps)))}
+ m.sort((x,y)=>x-y);return m[Math.floor(.95*m.length)]}
+// Screen (discovery period) -> Validate (alag period, Bonferroni t) -> random-entry baseline -> lockbox (ek hi baar).
+export function experiment(D,sp,trials,R){const N=D.cal.length,lb=N-CFG.lockboxBars,a0=260,mid=a0+Math.floor((lb-a0)*.6),sig=signals(D,sp),p=sp.exit,S=metrics(sim(D,sig,p,a0,mid));
+ if(S.n<30||S.netBps<=0||S.t<1.5||S.grossBps<1.5*S.costBps)return{stage:'screen',m:S};
+ const B=metrics(sim(D,sig,p,mid,lb)),z=Math.max(2,normInv(.05/Math.max(1,trials)));
+ if(B.n<30||B.netBps<=0||B.t<z||B.grossBps<2*B.costBps)return{stage:'val',m:B,z};
+ const p95=randBase(D,sig,p,mid,lb,R);if(!(B.netBps>p95))return{stage:'rand',m:B,z,p95};
+ const L=metrics(sim(D,sig,p,lb,N));return{stage:L.n>=15&&L.netBps>0&&L.pf>=1.1?'paper':'lock',m:B,z,p95,L}}
+async function discover(){const D=await load(),N=D.cal.length,t0=Date.now(),budget=(+process.env.BUDGET_MIN||20)*6e4,max=+process.env.MAX_EXP||150;
+ const[kv]=await sb.select('lab_kv','k=eq.trials'),n0=kv?.v?.n||0,R=rng((Date.now()/1000|0)%1e9),acc={},w={};
+ for(const e of await sb.select('lab_experiments','select=atoms,t&order=created_at.desc&limit=1000'))for(const a of e.atoms.split('|'))(acc[a.split(':')[0]]??=[]).push(e.t);
+ for(const k in A)w[k]=acc[k]?.length>=10?Math.min(3,Math.max(.3,1+mean(acc[k])/2)):1; // failure se seekh: jin blocks ka screen-t achha, unhe zyada sample
+ const seen=new Set(),rows=[],cnt={};let i=0;
+ while(i<max&&Date.now()-t0<budget){const sp=sample(R,w),h=hash(sp);if(seen.has(h))continue;seen.add(h);i++;
+  const r=experiment(D,sp,n0+i,R);cnt[r.stage]=(cnt[r.stage]||0)+1;
+  rows.push({h,atoms:atomsOf(sp),ex:exOf(sp.exit),stage:r.stage,t:r1(r.m.t),n:r.m.n,net:r1(r.m.netBps)});
+  if(['rand','lock','paper'].includes(r.stage)){const ok=r.stage==='paper',m=r.m,L=r.L,curve=m.curve.filter((_,j)=>j%Math.ceil(m.curve.length/50||1)===0).map(Math.round);
+   const checks=[{id:'val',label:`Validation t ≥ ${r1(r.z)} (${n0+i} trials ke hisaab se)`,ok:true,value:r1(m.t)},{id:'gross',label:'Gross edge ≥ 2× cost',ok:true,value:`${r1(m.grossBps)} vs ${r1(m.costBps)} bps`},
+    {id:'rand',label:'Random entries ke 95th pct se upar',ok:r.stage!=='rand',value:`${r1(m.netBps)} vs ${r1(r.p95)} bps`},...(L?[{id:'lock',label:'Lockbox (ek hi baar): net>0, PF≥1.1',ok,value:`${L.n} trades, ${Math.round(L.netBps)} bps`}]:[])];
+   await sb.upsert('lab_strategies',[{id:'disc_'+h,name:'Discovered: '+sp.atoms.map(a=>a.k).join('+'),hypothesis:`Auto-discovered: ${atomsOf(sp)} | stop/target/hold ${exOf(sp.exit)}`,stage:ok?'paper':'rejected',params:sp,
+    verdict:ok?'Validation + random baseline + lockbox pass. Forward paper.':'Rejected: '+checks.find(c=>!c.ok).label,checks,wf:{n:m.n,netBps:r1(m.netBps),grossBps:r1(m.grossBps),costBps:r1(m.costBps),t:r1(m.t),pf:r1(m.pf),dd:r1(m.dd),win:r1(m.win),net:Math.round(m.net),curve},
+    lockbox_from:D.cal[N-CFG.lockboxBars],...(L?{lockbox_opened_at:new Date().toISOString()}:{}),...(ok?{frozen_at:D.cal[N-1]}:{}),updated_at:new Date().toISOString()}],'id')}}
+ await sb.upsert('lab_experiments',rows,'h');await sb.upsert('lab_kv',[{k:'trials',v:{n:n0+i}},{k:'hb',v:{at:new Date().toISOString(),lastBar:D.cal[N-1]}}],'k');console.log('experiments',i,'total',n0+i,JSON.stringify(cnt))}
+async function paper(){const rows=await sb.select('lab_strategies','id=like.disc_*&stage=eq.paper&select=*');if(!rows.length)return console.log('no discovered paper strategies');
+ const D=await load(),N=D.cal.length,x=v=>Math.round(v*10)/10;
+ for(const r of rows){const sp=r.params,sig=signals(D,sp);let fz=D.cal.findIndex(d=>d>=r.frozen_at);if(fz<0)fz=N;
+  const T=sim(D,sig,sp.exit,Math.max(1,fz),N),cl=T.filter(t=>t.why!=='window'),m=metrics(cl);
+  await sb.upsert('lab_trades',cl.map(t=>({key:`${r.id}|${t.s}|${D.cal[t.ei]}`,strategy_id:r.id,symbol:t.s,entry_at:D.cal[t.ei],exit_at:D.cal[t.xi],entry:t.e,exit:t.ex,qty:t.q,gross:x(t.gross),cost:x(t.cost),net:x(t.net),reason:t.why,source:'paper'})),'key');
+  let stage='paper',verdict=r.verdict;if(m.n>=CFG.paperMinTrades&&(m.netBps<=0||m.netBps<.5*(r.wf?.netBps||0))){stage='paused';verdict=`Paper fail: ${x(m.netBps)} bps vs backtest ${r.wf?.netBps} bps`}
+  await sb.upsert('lab_strategies',[{id:r.id,name:r.name,stage,verdict,paper:{n:m.n,netBps:x(m.netBps),pf:x(m.pf),dd:x(m.dd),win:x(m.win),net:Math.round(m.net),open:T.length-cl.length,pending:Object.keys(sig).filter(s=>sig[s][N-1]),curve:m.curve.filter((_,j)=>j%Math.ceil(m.curve.length/50||1)===0).map(Math.round)},updated_at:new Date().toISOString()}],'id');console.log(r.id,stage,m.n)}}
+if(process.argv[1]?.endsWith('discover.js')){if(process.argv[2]==='paper')await paper();else if(process.argv[2]==='discover')await discover();else console.log('usage: node discover.js discover|paper')}
