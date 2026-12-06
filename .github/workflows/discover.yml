@@ -1,0 +1,28 @@
+name: discover
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "kitne minute research (default 20)"
+        default: "20"
+  schedule: [{cron: '15 */6 * * *'}]
+concurrency:
+  group: discover
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '20' }}
+      MAX_EXP: "150"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: node discover.js discover
+      - run: node discover.js paper
+        if: always()
