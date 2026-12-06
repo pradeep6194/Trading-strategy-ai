@@ -1,0 +1,21 @@
+name: intraday
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: research ya paper
+        default: research
+  schedule: [{cron: '50 10 * * 1-5'}]
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: node intraday.js ${{ github.event.inputs.mode || 'paper' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
