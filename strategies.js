@@ -21,3 +21,5 @@ export const STRATS=[
  grid:{gap:[.015,.025],vol:[2,3],hold:[5,10],stopATR:[1.5,2.5],targetATR:[3,4]},
  build(D,p){const out={};for(const s in D.S){const x=D.S[s],a=u8(D);
   for(let i=21;i<a.length;i++)if(x.o[i]/x.c[i-1]-1>=p.gap&&x.v[i]/x.vprev[i]>=p.vol&&x.c[i]>x.o[i]&&D.N.c[i]>D.N.o[i])a[i]=1;out[s]=a}return out}}];
+
+STRATS.push({...STRATS.find(s=>s.id==='gap_volume_v1'),id:'gap_volume_v2',name:'Gap + Volume (100 stocks)'});
