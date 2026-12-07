@@ -1,7 +1,7 @@
 name: discover
 # Discovery cycle (discover.js v3): screen -> family validation -> lockbox. Lamba kaam chain se (har run ~4h, phir agla).
 # Cycle poora hone par runs turant exit karte hain (sirf ek kv read); review/paper/diagnose/baskets din mein ek baar.
-# Hourly cron backup hai. Pehli baar universe pool banane mein ~35 min (Upstox rate limit), phir cache se.
+# Har 20 min cron: chain toot jaye to bhi 20 min mein naya run (ek samay par ek hi chalta hai, baaki queue). Pehli baar universe pool banane mein ~35 min (Upstox rate limit), phir cache se.
 # concurrency ki wajah se ek samay par sirf ek run chalta hai; baaki queue mein wait karte hain.
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ on:
         required: false
         default: "true"
   schedule:
-    - cron: '17 * * * *'
+    - cron: '*/20 * * * *'
 
 concurrency:
   group: stock-${{ github.ref }}
