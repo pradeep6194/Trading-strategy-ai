@@ -47,6 +47,8 @@ jobs:
       - run: node discover.js discover
       - run: node discover.js review
         if: always()
+      - run: node discover.js diagnose
+        if: always()
       - run: node discover.js paper
         if: always()
       - name: Start next run (chain)

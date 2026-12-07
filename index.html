@@ -25,12 +25,23 @@ async function home(){C=C||await J('/api/summary').then(c=>{c.d=c.s.find(x=>x.id
  app.innerHTML=s.filter(x=>tabOf(x.stage)===tab).map(x=>{const[c,l]=L[x.stage]||['y',x.stage],m=x.paper?.n>0?x.paper:x.wf||{},p=x.stage==='paper'?[x.paper?.n||0,30]:[x.wf?.n||0,150];
   return`<a class="card" href="#s/${E(x.id)}"><div class="row"><span class="${c}"><i class="dot"></i><span style="color:var(--fg)">${E(x.name)}</span></span><small>${l}</small></div>
   <div class="big">Net ₹${f(m.net)}</div><div class="bar"><u style="width:${Math.min(100,p[0]/p[1]*100)}%"></u></div><small>${p[0]}/${p[1]} trades · ${E((x.verdict||'').slice(0,70))}</small></a>`}).join('')||'<p class="m">Is tab mein abhi kuch nahi. Research worker chalao.</p>'}
+function diagT(v,l){if(!v)return'';const c=[v,l].filter(Boolean),ex=k=>c.map(d=>{const e=d.exits?.[k];return`<td>${e?e.n+' · '+e.bps+' bps':'–'}</td>`}).join(''),rk=[...new Set(c.flatMap(d=>Object.keys(d.regime||{})))];
+ return`<h3>Diagnosis: Validation vs Lockbox</h3><div class="box"><table><tr><th></th><th>Validation</th>${l?'<th>Lockbox</th>':''}</tr>
+ <tr><td>Period</td>${c.map(d=>`<td><small>${E(d.from)} → ${E(d.to)}</small></td>`).join('')}</tr><tr><td>Trades</td>${c.map(d=>`<td>${d.n}</td>`).join('')}</tr>
+ <tr><td>Signals / 1000 bars</td>${c.map(d=>`<td>${d.firePer1k}</td>`).join('')}</tr><tr><td>Nifty move</td>${c.map(d=>`<td>${d.niftyPct}%</td>`).join('')}</tr>
+ ${rk.map(k=>`<tr><td>'${E(k)}' sach (din %)</td>${c.map(d=>`<td>${d.regime?.[k]??'–'}%</td>`).join('')}</tr>`).join('')}
+ <tr><td>Exit: stop</td>${ex('stop')}</tr><tr><td>Exit: target</td>${ex('target')}</tr><tr><td>Exit: time</td>${ex('time')}</tr>
+ <tr><td>Top 3 stocks ka profit share</td>${c.map(d=>`<td>${d.conc}%</td>`).join('')}</tr></table>
+ ${l?.months?.length?`<small>Lockbox mahine (trades · avg bps): ${l.months.map(m=>`<span class="${m[2]>=0?'g':'r'}">${E(m[0])} ${m[1]}·${m[2]}</span>`).join(', ')}</small>`:''}</div>`}
 async function detail(id){hdr.innerHTML='<a href="#">← Wapas</a>';app.innerHTML='<p class="m">Load ho raha hai…</p>';const{s,t}=await J('/api/strategy/'+id);if(!s)return app.innerHTML='Nahi mila';
  const[c,l]=L[s.stage]||['y',s.stage],pp=s.paper,w=s.wf||{},m=pp?.n>0?pp:w;
  app.innerHTML=`<div class="box"><b class="${c}">${l}</b> — ${E(s.verdict)}<br><small>${E(s.hypothesis)}</small></div>
  <div class="box"><small>${pp?.n>0?'Paper':'Backtest (walk-forward OOS)'} equity</small>${curve(pp?.n>0?pp.curve:w.curve)}</div>
  <div class="nums"><div><small>Net ₹</small><b>${f(m.net)}</b></div><div><small>Win %</small><b>${m.win??'–'}</b></div><div><small>PF</small><b>${m.pf??'–'}</b></div><div><small>Max DD</small><b>${m.dd??'–'}%</b></div></div>
  <h3>Gates</h3><div class="box"><table>${(s.checks||[]).map(k=>`<tr><td>${k.ok?'✅':'❌'} ${E(k.label)}</td><td>${E(k.value)}</td></tr>`).join('')}</table></div>
+ ${w.advice?.length?`<h3>Kya galat hua / aage kya</h3><div class="box">${w.advice.map(a=>`<div>• ${E(a)}</div>`).join('')}</div>`:''}
+ ${w.stab?`<h3>Stability (padosi settings)</h3><div class="box"><small>${w.stab.share}% positive · median t ${w.stab.med} · ${w.stab.n} padosi. Sabse kamzor:</small><table>${(w.stab.worst||[]).map(x=>`<tr><td><small>${E(x.spec)}</small></td><td>t ${x.t} · ${x.net} bps</td></tr>`).join('')}</table></div>`:''}
+ ${diagT(w.diag,w.lockDiag)}
  <h3>Backtest vs Paper</h3><div class="box"><table><tr><th></th><th>Backtest</th><th>Paper</th></tr><tr><td>Trades</td><td>${w.n??'–'}</td><td>${pp?.n??'–'}</td></tr><tr><td>Net bps/trade</td><td>${w.netBps??'–'}</td><td>${pp?.netBps??'–'}</td></tr><tr><td>Profit factor</td><td>${w.pf??'–'}</td><td>${pp?.pf??'–'}</td></tr></table></div>
  ${pp?.pending?.length?`<h3>Kal entry ke liye signal</h3><div class="box">${E(pp.pending.join(', '))}</div>`:''}
  <h3>Last 10 trades</h3><div class="box"><table>${t.map(x=>`<tr><td>${x.exit_at} ${E(x.symbol)}<br><small>${f(x.entry)}→${f(x.exit)} · ${E(x.reason)}</small></td><td class="${x.net>=0?'g':'r'}">₹${f(x.net)}</td></tr>`).join('')||'<tr><td class="m">Abhi koi paper trade nahi</td></tr>'}</table></div>
