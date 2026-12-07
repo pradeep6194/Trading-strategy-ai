@@ -1,5 +1,5 @@
 name: options
-# Option BUYING lab (paper-only). Har 20 min: fetch + discover. calib + paper sirf roz 15:55 IST (ya manual run) par:
+# Option BUYING lab (paper-only). Har 20 min (ticker.yml + cron backup): fetch + discover. calib + paper sirf roz 15:55 IST (ya manual full run) par:
 # 0) fetch: expired option candles (Upstox Plus), cache mein  1) calib: model vs real premium
 # 2) paper: live REAL premium par forward test  3) discover: screen = model (2022-Sep 2024), validation + lockbox = REAL premium
 on:
@@ -9,12 +9,13 @@ on:
         description: "discovery kitne minute (default 15)"
         required: false
         default: "15"
+      mode:
+        description: "tick = sirf fetch + discover (ticker se); full = calib + paper bhi"
+        required: false
+        default: "full"
   schedule:
     - cron: '25 10 * * 1-5'   # roz 15:55 IST: calib + paper (poore din ka data)
     - cron: '*/20 * * * *'    # har 20 min: missing data fetch + discovery
-  push:
-    branches: ['claude/**']
-    paths: ['options.js', '.github/workflows/options.yml']
 
 concurrency:
   group: options-${{ github.ref }}
@@ -57,8 +58,8 @@ jobs:
           path: optdata
           key: optdata-${{ github.run_id }}
       - run: node options.js calib
-        if: ${{ always() && github.event.schedule != '*/20 * * * *' }}
+        if: ${{ always() && (github.event.schedule == '25 10 * * 1-5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'tick')) }}
       - run: node options.js paper
-        if: ${{ always() && github.event.schedule != '*/20 * * * *' }}
+        if: ${{ always() && (github.event.schedule == '25 10 * * 1-5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'tick')) }}
       - run: node options.js discover
         if: always()
