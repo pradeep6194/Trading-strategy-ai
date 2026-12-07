@@ -7,7 +7,7 @@ const ist=t=>{const d=new Date(t+19800000);return{m:d.getUTCHours()*60+d.getUTCM
 export function makeEngine(){const S={},P=[],at=(a,t)=>{for(let i=a.length-1;i>=0;i--)if(a[i].t<=t)return a[i];return null};
  return{S,P,add(n,t,p){const a=S[n]??=[];a.push({t,p});while(a.length&&a[0].t<t-120*6e4)a.shift()},
   state(n,t){const a=S[n],{m,dow}=ist(t),[s,e]=SES[n];if(!a||dow<1||dow>5||m<s+30||m>e)return null;const p=a[a.length-1].p,a30=at(a,t-30*6e4);if(!a30||a[0].t>t-29*6e4)return null;
-   const rets=[];let prev=null;for(let k=t-30*6e4;k<=t;k+=6e4){const x=at(a,k);if(x&&prev)rets.push((x.p/prev-1)*1e4);if(x)prev=x}if(rets.length<20)return null;
+   const rets=[];let prev=null;for(let k=t-30*6e4;k<=t;k+=6e4){const x=at(a,k);if(x&&prev)rets.push((x.p/prev-1)*1e4);if(x)prev=x.p}if(rets.length<20)return null;
    const mu=rets.reduce((s,x)=>s+x,0)/rets.length,sdv=Math.sqrt(rets.reduce((s,x)=>s+(x-mu)**2,0)/rets.length)||1e-9,z=(p/a30.p-1)*1e4/(sdv*Math.sqrt(30)),w=a.filter(x=>x.t>=t-60*6e4).map(x=>x.p),hi=Math.max(...w),lo=Math.min(...w),pos=(p-lo)/(hi-lo||1);
    return['MKT',n,'T'+(z>1?'U':z<-1?'D':'F'),'V'+(sdv<VT[n][0]?'L':sdv<VT[n][1]?'M':'H'),'R'+(pos<.25?'lo':pos>.75?'hi':'mid'),'H'+Math.floor(m/180)].join('|')},
   track(n,k,t){P.push({n,k,t,p:S[n][S[n].length-1].p})},
