@@ -57,4 +57,16 @@ if (SPACE !== spaceSize()) { console.log('FAIL: SPACE', SPACE, spaceSize()); pro
   console.log('enumeration ok:', SPACE, 'specs'); }
 console.log('experiments', runs, 'ms/exp', ((Date.now() - t0) / runs).toFixed(1), 'blocks used', keys.size, JSON.stringify(stages));
 console.log(passed ? 'FAIL: random data pe candidate stability tak pass hua' : 'OK: random data pe discovery sab reject');
-process.exit(passed ? 1 : 0);
+if (passed) process.exit(1);
+// Naye blocks (s4): har ek kabhi-kabhi signal de (hamesha band ya hamesha chalu nahi)
+{ const R = rng(21), cal2 = Array.from({ length: 800 }, (_, i) => new Date(Date.UTC(2022, 0, 3) + i * 864e5).toISOString().slice(0, 10));
+  const w = (p0, vol) => { let p = p0; return cal2.map(d => { const o = p * (1 + (R() - 0.5) * 0.05), c = o * (1 + (R() - 0.5) * vol); p = c; return { d, o, h: Math.max(o, c) * 1.003, l: Math.min(o, c) * 0.997, c, v: 1e6 * (0.2 + R() * 2) }; }); };
+  const S2 = {}; for (let k = 0; k < 5; k++) S2['B' + k] = w(100, 0.06);
+  const D2 = prep({ cal: cal2, S: S2, N: w(18000, 0.02), V: w(15, 0.05) });
+  const { NEWK } = await import('./discover.js');
+  for (const k of NEWK) {
+    const spec = specAt(0), lo = { atoms: [{ k, v: { gapdn: 0.01, tom: 25, dow: 1, rsi2: 10, volcon: 0.8, crossup: 50, off52: 0.75 }[k] }], exit: spec.exit };
+    const sg = signals(D2, lo), fires = Object.values(sg).reduce((a, g) => a + g.reduce((x, y) => x + y, 0), 0), cells = 5 * 800;
+    if (!(fires > 0 && fires < cells * 0.9)) { console.log('FAIL: naya block', k, 'fires', fires); process.exit(1); }
+  }
+  console.log('new blocks ok:', [...NEWK].join(', ')); }

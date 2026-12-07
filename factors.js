@@ -17,10 +17,10 @@ import { regimes, regimeCheck } from './regime.js';
 import { liveCheck } from './live.js';
 import { indexMap, daily } from './upstox.js';
 
-export const FVER = 'f1';
+export const FVER = 'f2'; // f2: momentum ke volatility-target (DD control) versions
 export const YEARS = 10;
 export const GRID = {
-  mom: { L: [63, 126, 252], skip: [0, 21], K: [10, 20], reb: [21, 63], filt: [0, 1] },
+  mom: { L: [63, 126, 252], skip: [0, 21], K: [10, 20], reb: [21, 63], filt: [0, 1], vt: [0, 15, 20] },
   lowvol: { L: [126, 252], K: [10, 20], reb: [21, 63], filt: [0, 1] },
   sector: { L: [21, 63, 126], K: [2, 3], reb: [21, 63], filt: [0, 1] },
 };
@@ -32,7 +32,7 @@ const r1 = x => Math.round(x * 10) / 10;
 export const hashF = sp => createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0, 10);
 export const nameOf = sp => sp.type === 'mom' ? `Momentum ${Math.round(sp.L / 21)}m${sp.skip ? ' (last month skip)' : ''} · top ${sp.K}`
   : sp.type === 'lowvol' ? `Low-volatility ${Math.round(sp.L / 21)}m · top ${sp.K}` : `Sector rotation ${Math.round(sp.L / 21)}m · top ${sp.K}`;
-export const descOf = sp => `${nameOf(sp)} · rebalance har ${sp.reb} din${sp.filt ? ' · Nifty 200-DMA ke neeche cash' : ''}`;
+export const descOf = sp => `${nameOf(sp)} · rebalance har ${sp.reb} din${sp.filt ? ' · Nifty 200-DMA ke neeche cash' : ''}${sp.vt ? ` · volatility target ${sp.vt}%` : ''}`;
 
 export function allSpecs() {
   const out = [];
@@ -90,20 +90,31 @@ function pick(U, sp, i, R, old = [], keep = 0) {
 export const entryCost = K => { const n = CFG.capital / K; return cost(100, 100, n / 100) / CFG.capital; };
 
 // Daily simulation [from, to). R diya ho to ranking ki jagah random K (baseline).
+// vt (sirf momentum): volatility target % (saalana). Har rebalance par pichhle 63 din ki basket volatility se exposure
+// e = min(1, vt / vol); baaki paisa cash. e badalne ka kharcha bhi gina jaata hai. vt=0 = hamesha poora invested.
+const rtCost = n => n > 0 ? cost(100, 100, n / 100) / CFG.capital : 0; // round trip, capital ke fraction mein
 export function basket(D, sp, from, to, R = null, keep = 0) {
-  const U = universe(D, sp.type), N = D.N, ma = D.ma200 ??= sma200(N), ec = entryCost(sp.K);
-  let hold = [], entries = 0, rebs = 0; const ret = [], ex = [], idx = [];
+  const U = universe(D, sp.type), N = D.N, ma = D.ma200 ??= sma200(N), vt = sp.vt || 0, C = CFG.capital;
+  let hold = [], entries = 0, rebs = 0, e = 1; const ret = [], ex = [], idx = [], raw = [], ens = [];
   for (let k = Math.max(from, 1); k < to; k++) {
-    let r = 0;
-    if (hold.length) { for (const h of hold) r += U.c[h][k] / U.c[h][k - 1] - 1; r /= hold.length; }
+    let g = 0;
+    if (hold.length) { for (const h of hold) g += U.c[h][k] / U.c[h][k - 1] - 1; g /= hold.length; raw.push(g); }
+    let r = hold.length ? e * g : 0;
     if ((k - from) % sp.reb === 0) {
       rebs++; const i = k - 1, off = sp.filt && !(N[i] > ma[i]);
-      const nw = off ? [] : pick(U, sp, i, R, hold, keep) || []; const old = new Set(hold), add = nw.filter(h => !old.has(h)).length;
-      r -= add * ec; entries += add; hold = nw;
+      const nw = off ? [] : pick(U, sp, i, R, hold, keep) || []; const old = new Set(hold), add = nw.filter(h => !old.has(h)).length, cont = nw.length - add;
+      let eNew = 1;
+      if (vt && nw.length) {
+        let a = raw.slice(-63); if (a.length < 20) { a = []; for (let j = Math.max(1, k - 63); j < k; j++) a.push(N[j] / N[j - 1] - 1); }
+        const vol = sd(a) * Math.sqrt(252) * 100; eNew = vol > 0 ? Math.min(1, vt / vol) : 1;
+      }
+      const pos = nw.length ? C * eNew / nw.length : 0;
+      r -= add * rtCost(pos) + (hold.length && cont ? cont * rtCost(Math.abs(eNew - e) * C / nw.length) / 2 : 0);
+      entries += add; hold = nw; e = eNew; if (nw.length) ens.push(eNew);
     }
     ret.push(r); ex.push(r - (N[k] / N[k - 1] - 1)); idx.push(k);
   }
-  return { ret, ex, idx, entries, rebs, hold };
+  return { ret, ex, idx, entries, rebs, hold, exposure: ens.length ? Math.round(mean(ens) * 100) : 0, eNow: hold.length ? Math.round(e * 100) : 0 };
 }
 export function stats(B) {
   const n = B.ret.length; if (n < 20) return { n, ann: 0, annEx: 0, t: 0, dd: 0, net: 0, sharpe: 0 };
@@ -112,7 +123,7 @@ export function stats(B) {
   const m = mean(B.ex), s = sd(B.ex), y = n / 252, ann = (eq ** (1 / y) - 1) * 100;
   const nEq = B.ex.reduce((e, x, j) => e * (1 + B.ret[j]) / (1 + B.ret[j] - x), 1); // basket / Nifty
   return { n, ann: r1(ann), annEx: r1((nEq ** (1 / y) - 1) * 100), t: s ? r1(m / (s / Math.sqrt(n))) : 0, dd: r1(dd * 100), net: Math.round((eq - 1) * CFG.capital),
-    sharpe: sd(B.ret) ? r1(mean(B.ret) / sd(B.ret) * Math.sqrt(252)) : 0, entries: B.entries, rebs: B.rebs, exBps: r1(m * 1e4),
+    sharpe: sd(B.ret) ? r1(mean(B.ret) / sd(B.ret) * Math.sqrt(252)) : 0, entries: B.entries, rebs: B.rebs, exBps: r1(m * 1e4), exposure: B.exposure,
     curve: curve.filter((_, j) => j % Math.ceil(n / 50) === 0).map(e => Math.round((e - 1) * CFG.capital)) };
 }
 export const span = D => { const N = D.N.length, lb = N - CFG.lockboxBars, a0 = 260; return { N, lb, a0, mid: a0 + Math.floor((lb - a0) * 0.6) }; };
@@ -180,7 +191,7 @@ function rowOf(D, sp, r, extra) {
   const { a0, mid, lb } = span(D), S = r.S;
   return { name: 'Basket: ' + nameOf(sp), hypothesis: `${descOf(sp)} | ${FVER} | development ${D.cal[a0]}→${D.cal[mid]}, validation →${D.cal[lb]}${sp.type === 'sector' ? ' | sector = index, trade ETF se maana' : ''}`,
     params: sp, lockbox_from: D.cal[lb], updated_at: new Date().toISOString(),
-    wf: { n: S.rebs, net: S.net, pf: null, win: null, dd: S.dd, netBps: null, curve: S.curve, fac: { ann: S.ann, annEx: S.annEx, t: S.t, sharpe: S.sharpe, entries: S.entries, exBps: S.exBps, p95: r.p95 }, reg: r.reg, stab: r.stab, ...extra } };
+    wf: { n: S.rebs, net: S.net, pf: null, win: null, dd: S.dd, netBps: null, curve: S.curve, fac: { ann: S.ann, annEx: S.annEx, t: S.t, sharpe: S.sharpe, entries: S.entries, exBps: S.exBps, exposure: S.exposure, p95: r.p95 }, reg: r.reg, stab: r.stab, ...extra } };
 }
 async function run() {
   const st0 = await kvGet('fac_state');
@@ -254,7 +265,7 @@ async function paper(D0) {
     if (lc.pause) { stage = 'paused'; verdict = 'Paper fail: ' + lc.why; }
     else if (S.n >= 126 && S.annEx <= 0) { stage = 'paused'; verdict = `Paper fail: ${S.n} din mein Nifty se ${S.annEx}%/saal peeche`; }
     await sb.upsert('lab_strategies', [{ id: r.id, name: r.name, stage, verdict, updated_at: new Date().toISOString(),
-      paper: { n: S.n, net: S.net, dd: S.dd, ann: S.ann, annEx: S.annEx, curve: S.curve || [], holdings: B.hold.map(h => U.names[h]), live: lc } }], 'id');
+      paper: { n: S.n, net: S.net, dd: S.dd, ann: S.ann, annEx: S.annEx, curve: S.curve || [], holdings: B.hold.map(h => U.names[h]), exposure: B.eNow, live: lc } }], 'id');
     console.log(r.id, stage, S.n, 'din', S.annEx + '%');
   }
 }

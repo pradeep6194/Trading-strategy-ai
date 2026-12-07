@@ -16,9 +16,10 @@ const fail = m => { console.log('FAIL:', m); process.exit(1); };
   if (regimes(up).at(-1) !== 'bull' || regimes(dn).at(-1) !== 'bear') fail('regimes() galat'); }
 
 // Synthetic market: 10 saal, Nifty mein teji/mandi blocks, 120 stocks = beta*Nifty + idio + (edge>0 ho to) dheere badalta alpha.
-function market(edge, seed) {
+function market(edge, seed, clus = 1) {
   const R = rng(seed), n = 2600, nst = 120, N = [10000], c = [];
-  const nr = []; for (let i = 1; i < n; i++) { const blk = Math.floor(i / 350) % 3, dr = [0.0009, -0.0007, 0.0001][blk]; nr.push(dr + (R() - 0.5) * 0.03); N.push(N[i - 1] * (1 + nr[i - 1])); }
+  // clus > 1: mandi wale block mein volatility clus guna (asli market jaisa volatility clustering)
+  const nr = []; for (let i = 1; i < n; i++) { const blk = Math.floor(i / 350) % 3, dr = [0.0009, -0.0007, 0.0001][blk]; nr.push(dr + (R() - 0.5) * 0.03 * (blk === 1 ? clus : 1)); N.push(N[i - 1] * (1 + nr[i - 1])); }
   for (let s = 0; s < nst; s++) {
     const a = [100], b = 0.7 + R() * 0.6; let alpha = 0;
     for (let i = 1; i < n; i++) { if (i % 120 === 1) alpha = (R() - 0.5) * 2 * edge / 252; a.push(a[i - 1] * (1 + b * nr[i - 1] + alpha + (R() - 0.5) * 0.05)); }
@@ -44,4 +45,11 @@ for (const seed of [3, 4]) {
   console.log('  momentum edge (alpha spread 80%/saal) ->', r ? `${r.stage} t ${r.S.t} excess ${r.S.annEx}%/saal DD ${r.S.dd}% ${r.reg ? 'regime ' + r.reg.value : ''}` : 'dev mein hi fail');
   if (!r || r.stage !== 'cand') fail('baskets: saaf momentum edge nahi pakda');
   const { a0, lb } = span(D), S = stats(basket(D, best.mom.sp, a0, lb)); if (!(S.entries > 0)) fail('baskets: koi trade nahi'); }
+// Volatility target: same momentum basket, vt=15 ka drawdown vt=0 se kam, aur vt=0 purane jaisa (exposure 100%)
+{ const D = market(0.8, 9, 2.5), { a0, lb } = span(D), base = { type: 'mom', L: 126, skip: 0, K: 10, reb: 21, filt: 0 };
+  const s0 = stats(basket(D, { ...base, vt: 0 }, a0, lb)), s15 = stats(basket(D, { ...base, vt: 15 }, a0, lb)), s0b = stats(basket(D, base, a0, lb));
+  console.log(`  vol target: DD ${s0.dd}% (vt 0) -> ${s15.dd}% (vt 15, avg exposure ${s15.exposure}%) · return ${s0.ann}% -> ${s15.ann}%`);
+  if (!(s15.dd < s0.dd)) fail('vol target ne DD kam nahi kiya');
+  if (s0.ann !== s0b.ann || s0.exposure !== 100) fail('vt=0 purane basket jaisa nahi');
+}
 console.log('OK: baskets test');
