@@ -18,8 +18,11 @@ export const OPT = { lot: 65, step: 50, years: 5, lockboxDays: 126, warmDays: 60
 
 // ---------- Data ----------
 const day = d => d.toISOString().slice(0, 10);
+// Upstox limit ~2000 requests / 30 min: har request ke beech kam se kam GAP ms (fetch mode mein 950).
+let lastCall = 0; export const net = { gap: 250 };
 async function fetchJson(url) {
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 10; k++) {
+    const w = lastCall + net.gap - Date.now(); if (w > 0) await new Promise(s => setTimeout(s, w)); lastCall = Date.now();
     const r = await fetch(url, { headers: H() });
     if (r.ok) return r.json();
     if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 1000 * 2 ** k)); continue; }
@@ -57,21 +60,26 @@ function weeksOf(D, L) {
 }
 // Zaroori contracts download (sirf jo cache mein nahi). Strikes: us hafte ki Nifty range ± 150.
 export async function fetchReal(D) {
-  const L = await expiredList(), W = weeksOf(D, L); fs.mkdirSync(RDIR, { recursive: true }); let got = 0;
-  for (const [E, js] of Object.entries(W)) {
+  net.gap = 950; const L = await expiredList(), W = weeksOf(D, L); fs.mkdirSync(RDIR, { recursive: true }); let got = 0;
+  try { for (const [E, js] of Object.entries(W)) {
     const f = `${RDIR}/${E}.json.gz`; if (fs.existsSync(f)) continue;
     const lo = Math.min(...js.map(j => D.days[j].low)), hi = Math.max(...js.map(j => D.days[j].high));
     const C = ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/option/contract?instrument_key=${enc(NIFTY)}&expiry_date=${E}`)).data || [])
       .filter(x => x.strike_price >= lo - 150 && x.strike_price <= hi + 150 && (x.instrument_type === 'CE' || x.instrument_type === 'PE'));
     const out = { E, lot: C[0]?.lot_size, from: D.days[js[0]].d, c: {} };
-    await pool(C, 3, async x => {
+    await pool(C, 1, async x => {
       const j = await fetchJson(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(x.instrument_key)}/5minute/${E}/${out.from}`);
       out.c[x.instrument_type + '|' + x.strike_price] = (j.data?.candles || []).map(parse).filter(b => b.m >= 555 && b.m <= 925 && b.d >= out.from).map(b => [b.d, b.m, b.o, b.h, b.l, b.c, b.v]);
     });
     fs.writeFileSync(f, zlib.gzipSync(JSON.stringify(out))); got++;
     console.log('fetched', E, C.length, 'contracts');
-  }
+  } } catch (e) { console.log('fetch ruka (agle run mein yahin se):', e.message); }
   console.log('real option cache:', Object.keys(W).length, 'expiries,', got, 'naye download');
+}
+// Real data poora hai? (D ki range ke saare expired expiries cache mein)
+export async function realMissing(D) {
+  const W = weeksOf(D, await expiredList()), have = fs.existsSync(RDIR) ? new Set(fs.readdirSync(RDIR).map(f => f.slice(0, 10))) : new Set();
+  return Object.keys(W).filter(E => !have.has(E));
 }
 // Cache se load: contract -> Float32Array [o,h,l,c,v] D ke global bar index par aligned.
 export function attachReal(D, dir = RDIR) {
@@ -185,7 +193,7 @@ export const PV = { orb: [15, 30], gap: [0.2, 0.5], gapf: [0.3, 0.6], ema: [9, 2
   vixup: [0, 0.03], vixdn: [0, 0.03], vixlo: [13, 16], vixhi: [16, 20], tw: [1, 2, 3], dtelo: [0, 1], dtehi: [2, 3] };
 export const EX = { sl: [25, 40], tp: [40, 80, 150], hold: [6, 12, 24] }; // premium % stop/target, max bars (5 min)
 const pick = (a, R) => a[Math.floor(R() * a.length)];
-export const hashO = sp => 'o' + createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0, 10);
+export const hashO = sp => 'q' + createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0, 10);
 export const atomsOf = sp => sp.atoms.map(a => a.k + ':' + a.v).join('|');
 export const exOf = sp => `${sp.dir} ${sp.otm ? 'OTM1' : 'ATM'} sl${sp.exit.sl}/tp${sp.exit.tp}/h${sp.exit.hold}`;
 export const famOf = sp => sp.dir + ':' + sp.atoms.map(a => a.k).join('+');
@@ -351,10 +359,12 @@ const nearestContract = (C, d, K, type) => C.filter(q => q.exp >= d && q.K === K
 const ivMultNow = async () => (await sb.select('lab_kv', 'k=eq.opt_model'))[0]?.v?.ivMult || 1;
 
 // ---------- Discovery ----------
-async function allHashes() { const out = new Set(); for (let off = 0; ; off += 1000) { const r = await sb.select('lab_experiments', `h=like.o*&select=h&order=h&limit=1000&offset=${off}`); for (const x of r) out.add(x.h); if (r.length < 1000) return out; } }
+async function allHashes() { const out = new Set(); for (let off = 0; ; off += 1000) { const r = await sb.select('lab_experiments', `h=like.q*&select=h&order=h&limit=1000&offset=${off}`); for (const x of r) out.add(x.h); if (r.length < 1000) return out; } }
 async function famRegistry() { return (await sb.select('lab_kv', 'k=eq.opt_famlock'))[0]?.v || {}; }
 async function discover() {
-  const D = attachReal(await loadOpt()), ivMult = await ivMultNow(), { N, lb, a0, mid } = span(D), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 20) * 6e4, flushMs = 180e3;
+  const D0 = await loadOpt(), lack = await realMissing(D0);
+  if (lack.length) return console.log(`REAL option data adhoora: ${lack.length} expiries baaki (${lack.slice(0, 3).join(', ')}...) — discovery skip, model-only validation nahi karenge.`);
+  const D = attachReal(D0), ivMult = await ivMultNow(), { N, lb, a0, mid } = span(D), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 20) * 6e4, flushMs = 180e3;
   const [kv] = await sb.select('lab_kv', 'k=eq.opt_trials'), n0 = kv?.v?.n || 0, R = rng((Date.now() / 1000 | 0) % 1e9), seen = await allHashes(), space = spaceSize();
   const [fk] = await sb.select('lab_kv', 'k=eq.opt_funnel'), F = fk?.v || {};
   console.log(`days ${N}, bars ${D.c.length}, ivMult ${ivMult}, screen(model) ${D.days[a0].d}..${D.days[mid].d}, validation(real) ..${D.days[lb].d}, lockbox(real) ..${D.days[N - 1].d}, tested ${seen.size}/${space}`);

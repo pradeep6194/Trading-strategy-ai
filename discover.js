@@ -97,7 +97,7 @@ async function lockboxPhase(D){const{N,lb}=span(D),lbFrom=D.cal[lb],FL=await fam
  await sb.upsert('lab_kv',[{k:'famlock',v:FL}],'k')}
 // Lamba run: data ek baar load, phir budget khatam hone tak experiments; har FLUSH_SEC pe Supabase mein save (crash pe kam nuksaan).
 // Pehle test ho chuke specs (lab_experiments.h) skip hote hain, taaki 24h chalne pe repeat na ho.
-async function allHashes(){const out=new Set();for(let off=0;;off+=1000){const r=await sb.select('lab_experiments',`select=h&order=h&limit=1000&offset=${off}`);for(const x of r)out.add(x.h);if(r.length<1000)return out}}
+async function allHashes(){const out=new Set();for(let off=0;;off+=1000){const r=await sb.select('lab_experiments',`h=lt.g&select=h&order=h&limit=1000&offset=${off}`);for(const x of r)out.add(x.h);if(r.length<1000)return out}}
 async function discover(){const D=await load(),N=D.cal.length,t0=Date.now(),budget=(+process.env.BUDGET_MIN||20)*6e4,max=+process.env.MAX_EXP||Infinity,flushMs=(+process.env.FLUSH_SEC||180)*1e3;
  const[kv]=await sb.select('lab_kv','k=eq.trials'),n0=kv?.v?.n||0,R=rng((Date.now()/1000|0)%1e9),acc={},w={};
  for(const e of await sb.select('lab_experiments','select=atoms,t&order=created_at.desc&limit=1000'))for(const a of e.atoms.split('|'))(acc[a.split(':')[0]]??=[]).push(e.t);
