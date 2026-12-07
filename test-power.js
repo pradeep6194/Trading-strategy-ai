@@ -3,6 +3,7 @@
 // Random-data tests sirf "jhooth reject hota hai" dikhate hain; ye test dikhata hai ki "sach pass hota hai".
 import { prep } from './data.js';
 import { rng } from './stats.js';
+import { metrics } from './engine.js';
 import { validate, screenOnly } from './discover.js';
 import { normInv } from './stats.js';
 import * as O from './options.js';
@@ -67,4 +68,12 @@ for (const edge of [0, 0.3, 0.6, 1]) {
 }
 if (resO[0]) fail('options: bina edge ke pass hua');
 if (!resO[1]) fail('options: 1% ka saaf intraday edge bhi nahi pakda — gates zarurat se zyada sakht ya engine mein bug');
+// Clustering: 150 trades par same average/spread. (a) sirf 6 hafton mein (crash ke baad ek saath rebound) vs (b) 150 alag hafton mein.
+// (a) independent evidence nahi hai -> clustered t chhoti aur k < minWeeks; (b) asli faila hua edge -> t bada rehna chahiye.
+{ const Rc = rng(9), mk = wk => Array.from({ length: 150 }, (_, j) => ({ ei: wk(j) * 5, netBps: 80 + (Rc() - 0.5) * 600, net: 1, grossBps: 180, costBps: 100 }));
+  const ev = [0, 1, 2, 3, 4, 5].map(() => (Rc() - 0.5) * 1500), A = mk(j => j % 6).map(t => ({ ...t, netBps: t.netBps + ev[t.ei / 5] })), B = mk(j => j);
+  const a = metrics(A), b = metrics(B);
+  console.log(`Clustering: 6 hafton mein jude trades -> t ${a.t.toFixed(1)} (raw ${a.tRaw.toFixed(1)}), k ${a.k}; 150 alag hafte -> t ${b.t.toFixed(1)}, k ${b.k}`);
+  if (!(a.k < 20 && a.t < a.tRaw && b.t > 2 && Math.abs(b.t - b.tRaw) < 0.01)) fail('clustered t galat');
+}
 console.log('OK: power test — saaf edge pakda gaya, bina edge ke kuch pass nahi hua');
