@@ -1,6 +1,6 @@
 name: discover
 # Discovery cycle (discover.js v3): screen -> family validation -> lockbox. Lamba kaam chain se (har run ~4h, phir agla).
-# Cycle poora hone par runs turant exit karte hain (sirf ek kv read); review/paper/diagnose din mein ek baar.
+# Cycle poora hone par runs turant exit karte hain (sirf ek kv read); review/paper/diagnose/baskets din mein ek baar.
 # Hourly cron backup hai. Pehli baar universe pool banane mein ~35 min (Upstox rate limit), phir cache se.
 # concurrency ki wajah se ek samay par sirf ek run chalta hai; baaki queue mein wait karte hain.
 on:
@@ -60,6 +60,8 @@ jobs:
       - run: node discover.js diagnose
         if: always()
       - run: node discover.js paper
+        if: always()
+      - run: node factors.js run
         if: always()
       - name: Save stock data cache
         if: always()

@@ -23,3 +23,13 @@ export async function daily(key, from, to) {
   const j = await upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/days/1/${to}/${from}`);
   return (j.data?.candles || []).map(c => ({ d: c[0].slice(0, 10), o: c[1], h: c[2], l: c[3], c: c[4], v: c[5] })).sort((a, b) => a.d < b.d ? -1 : 1);
 }
+// NSE index keys: normalized naam (lowercase, bina space) aur trading symbol dono se.
+export async function indexMap() {
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  try {
+    const r = await fetch('https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz');
+    const l = JSON.parse(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString()), m = {};
+    for (const x of l) if (x.segment === 'NSE_INDEX') { m[norm(x.name)] = x.instrument_key; m[norm(x.trading_symbol)] = x.instrument_key; }
+    return { get: n => m[norm(n)] };
+  } catch { return { get: () => null }; }
+}
