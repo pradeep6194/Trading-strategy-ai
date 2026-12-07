@@ -3,6 +3,7 @@
 // Paper = REAL Upstox option candles. Model ka error roz real premium se 'calib' step mein naapa jaata hai.
 // Gates stock discovery jaise: screen -> validation (Bonferroni) -> random entries -> stability -> family lockbox (ek window mein ek baar).
 import zlib from 'node:zlib';
+import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { sb } from './sb.js';
 import { metrics } from './engine.js';
@@ -12,16 +13,16 @@ import { advise } from './discover.js';
 const r1 = x => Math.round(x * 10) / 10;
 const H = () => ({ Authorization: 'Bearer ' + process.env.UPSTOX_ANALYTICS_TOKEN, Accept: 'application/json' });
 const NIFTY = 'NSE_INDEX|Nifty 50', VIX = 'NSE_INDEX|India VIX';
-export const OPT = { lot: 65, step: 50, years: 4, lockboxDays: 126, warmDays: 60, spreadPct: 1, spreadAbs: 0.5, rate: 0.065,
+export const OPT = { lot: 65, step: 50, years: 5, lockboxDays: 126, warmDays: 60, spreadPct: 1, spreadAbs: 0.5, rate: 0.065,
   entryFrom: 570, entryTo: 870, eod: 915 }; // minutes IST: 9:30-14:30 entry window, 15:15 forced exit
 
 // ---------- Data ----------
 const day = d => d.toISOString().slice(0, 10);
 async function fetchJson(url) {
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 8; k++) {
     const r = await fetch(url, { headers: H() });
     if (r.ok) return r.json();
-    if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 1500 * (k + 1))); continue; }
+    if (r.status === 429 || r.status >= 500) { await new Promise(s => setTimeout(s, 1000 * 2 ** k)); continue; }
     throw new Error('upstox ' + r.status + ' ' + (await r.text()).slice(0, 160));
   }
   throw new Error('upstox retries exhausted');
@@ -41,6 +42,56 @@ export async function loadOpt(days = OPT.years * 365) {
   const to = day(new Date()), from = day(new Date(Date.now() - days * 864e5));
   const [n, v] = await Promise.all([candles5(NIFTY, from, to), candles5(VIX, from, to)]);
   return prepOpt(n, v);
+}
+
+// ---------- REAL premium (Upstox Plus expired options), cache: optdata/<expiry>.json.gz ----------
+const RDIR = process.env.OPT_DATA_DIR || 'optdata';
+const enc = encodeURIComponent;
+async function pool(items, n, fn) { const q = [...items]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await fn(q.shift()); })); }
+export async function expiredList() { return ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/expiries?instrument_key=${enc(NIFTY)}`)).data || []).sort(); }
+// Har din ka "front" expiry = sabse nazdeek expired expiry >= din. Ussi hafte ke din us expiry ke contract se trade karte hain.
+function weeksOf(D, L) {
+  const W = {}; let p = 0;
+  D.days.forEach((Y, j) => { while (p < L.length && L[p] < Y.d) p++; if (p < L.length && (p > 0 || Date.parse(L[0]) - Date.parse(Y.d) <= 7 * 864e5)) (W[L[p]] ??= []).push(j); });
+  return W;
+}
+// Zaroori contracts download (sirf jo cache mein nahi). Strikes: us hafte ki Nifty range ± 150.
+export async function fetchReal(D) {
+  const L = await expiredList(), W = weeksOf(D, L); fs.mkdirSync(RDIR, { recursive: true }); let got = 0;
+  for (const [E, js] of Object.entries(W)) {
+    const f = `${RDIR}/${E}.json.gz`; if (fs.existsSync(f)) continue;
+    const lo = Math.min(...js.map(j => D.days[j].low)), hi = Math.max(...js.map(j => D.days[j].high));
+    const C = ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/option/contract?instrument_key=${enc(NIFTY)}&expiry_date=${E}`)).data || [])
+      .filter(x => x.strike_price >= lo - 150 && x.strike_price <= hi + 150 && (x.instrument_type === 'CE' || x.instrument_type === 'PE'));
+    const out = { E, lot: C[0]?.lot_size, from: D.days[js[0]].d, c: {} };
+    await pool(C, 3, async x => {
+      const j = await fetchJson(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(x.instrument_key)}/5minute/${E}/${out.from}`);
+      out.c[x.instrument_type + '|' + x.strike_price] = (j.data?.candles || []).map(parse).filter(b => b.m >= 555 && b.m <= 925 && b.d >= out.from).map(b => [b.d, b.m, b.o, b.h, b.l, b.c, b.v]);
+    });
+    fs.writeFileSync(f, zlib.gzipSync(JSON.stringify(out))); got++;
+    console.log('fetched', E, C.length, 'contracts');
+  }
+  console.log('real option cache:', Object.keys(W).length, 'expiries,', got, 'naye download');
+}
+// Cache se load: contract -> Float32Array [o,h,l,c,v] D ke global bar index par aligned.
+export function attachReal(D, dir = RDIR) {
+  if (!fs.existsSync(dir)) return D;
+  const files = fs.readdirSync(dir).filter(f => f.endsWith('.json.gz')).sort(), idx = new Map(D.d.map((d, i) => [d + ' ' + D.m[i], i])), dIdx = new Map(D.days.map((Y, j) => [Y.d, j]));
+  const L = files.map(f => f.slice(0, 10)), W = weeksOf(D, L); D.RD = new Map();
+  for (const f of files) {
+    const x = JSON.parse(zlib.gunzipSync(fs.readFileSync(`${dir}/${f}`))), js = W[x.E]; if (!js?.length) continue;
+    const s0 = D.days[js[0]].s, s1 = D.days[js[js.length - 1]].e, ej = dIdx.get(x.E);
+    for (const [k, bars] of Object.entries(x.c)) {
+      const a = new Float32Array((s1 - s0) * 5).fill(NaN);
+      for (const b of bars) { const i = idx.get(b[0] + ' ' + b[1]); if (i == null || i < s0 || i >= s1 || !(b[6] > 0)) continue; a.set([b[2], b[3], b[4], b[5], b[6]], (i - s0) * 5); }
+      D.RD.set(x.E + '|' + k, { s0, a });
+    }
+    for (const j of js) { const Y = D.days[j]; Y.rexp = x.E; Y.real = true; if (ej != null) Y.dte = ej - j; }
+  }
+  const r = D.days.findIndex(Y => Y.real); D.rStart = r >= 0 ? r : null;
+  for (const [k] of cache) cache.delete(k); // dte badla, signals dobara
+  console.log('real premium days', D.days.filter(Y => Y.real).length, 'from', D.days[D.rStart]?.d, 'contracts', D.RD.size);
+  return D;
 }
 
 // Weekly NIFTY expiry: Thursday (31 Aug 2025 tak), uske baad Tuesday. Holiday ho to us hafte ka pichhla trading day.
@@ -166,8 +217,31 @@ export function entries(D, sp) {
   if (cache.size > 20000) cache.clear();
   cache.set(key, out); return out;
 }
-// Ek trade simulate: bar i par signal, i+1 open par entry, strike entry par fix. Stop pehle check (conservative).
+// Real premium bars par exit logic (backtest real + paper dono). bars[0] = entry bar; null = us 5 min koi trade nahi.
+export function walk(bars, sp) {
+  const p0 = bars[0].o, entry = fillBuy(p0), stop = entry * (1 - sp.exit.sl / 100), tgt = entry * (1 + sp.exit.tp / 100);
+  let x = null, why = 'eod', k = 0, last = bars[0];
+  for (; k < bars.length; k++) {
+    const b = bars[k]; if (!b) continue; last = b;
+    if (fillSell(b.l) <= stop) { x = Math.min(stop, fillSell(b.o)); why = 'stop'; break; }
+    if (fillSell(b.h) >= tgt) { x = tgt; why = 'target'; break; }
+    if (k + 1 >= sp.exit.hold) { x = fillSell(b.c); why = 'time'; break; }
+    if (b.m >= OPT.eod) { x = fillSell(b.c); why = 'eod'; break; }
+  }
+  if (x === null) { x = fillSell(last.c); k = bars.length - 1; }
+  return { p0, entry, x, why, k };
+}
+const strikeOf = (S0, sp) => Math.round(S0 / OPT.step) * OPT.step + (sp.otm ? (sp.dir === 'CE' ? 1 : -1) * OPT.step : 0);
+function tradeReal(D, sp, j, i) {
+  const Y = D.days[j], e = i + 1, K = strikeOf(D.o[e], sp), C = D.RD.get(`${Y.rexp}|${sp.dir}|${K}`); if (!C) return null;
+  const bars = []; for (let k = e; k < Y.e; k++) { const o = (k - C.s0) * 5; bars.push(C.a[o] > 0 ? { m: D.m[k], o: C.a[o], h: C.a[o + 1], l: C.a[o + 2], c: C.a[o + 3] } : null); }
+  if (!bars[0] || !(bars[0].o > 1)) return null;
+  const w = walk(bars, sp), q = OPT.lot, gross = (w.x - w.entry) * q, cost = optCost(w.entry, w.x, q), net = gross - cost, n = w.entry * q;
+  return { s: 'NIFTY', j, ei: e, xi: e + w.k, e: w.entry, ex: w.x, K, q, gross, cost, net, why: w.why, real: true, netBps: net / n * 1e4, grossBps: gross / n * 1e4, costBps: cost / n * 1e4 };
+}
+// Ek trade: bar i par signal, i+1 open par entry, strike entry par fix. Real premium ho to real, warna MODEL (sirf screen period mein).
 export function trade(D, sp, j, i, ivMult) {
+  if (D.rStart != null && j >= D.rStart) return D.days[j].real ? tradeReal(D, sp, j, i) : null;
   const Y = D.days[j], call = sp.dir === 'CE', e = i + 1, S0 = D.o[e];
   const atm = Math.round(S0 / OPT.step) * OPT.step, K = atm + (sp.otm ? (call ? 1 : -1) * OPT.step : 0);
   const px = (S, m) => premium(S, K, Y.dte, m, D.vix[e], call, ivMult); // IV entry ke VIX par fix (sirf theta + spot asar)
@@ -190,7 +264,8 @@ export function sim(D, sp, from, to, ivMult, ent = entries(D, sp)) {
   for (let j = from; j < to; j++) if (ent[j] >= 0) { const t = trade(D, sp, j, ent[j], ivMult); if (t) T.push(t); }
   return T;
 }
-export const span = D => { const N = D.days.length, lb = N - OPT.lockboxDays, a0 = OPT.warmDays; return { N, lb, a0, mid: a0 + Math.floor((lb - a0) * 0.6) }; };
+// Screen = [a0,mid) (real data ho to MODEL period), Validation = [mid,lb) REAL, Lockbox = [lb,N) REAL.
+export const span = D => { const N = D.days.length, lb = N - OPT.lockboxDays, a0 = OPT.warmDays; return { N, lb, a0, mid: D.rStart != null && D.rStart > a0 + 200 && D.rStart < lb - 150 ? D.rStart : a0 + Math.floor((lb - a0) * 0.6) }; };
 function randBase(D, sp, from, to, R, ivMult) {
   const ent = entries(D, sp); let n = 0; for (let j = from; j < to; j++) if (ent[j] >= 0) n++;
   const m = [];
@@ -233,10 +308,11 @@ export function diagnose(D, sp, T, from, to) {
   for (const k in ex) ex[k].bps = r1(ex[k].bps / ex[k].n);
   const ent = entries(D, sp); let f = 0, up = 0, lowV = 0, exp = 0;
   for (let j = from; j < to; j++) { const Y = D.days[j]; f += ent[j] >= 0; up += Y.prevClose > Y.sma20; lowV += Y.vixOpen < 16; exp += Y.dte === 0; }
+  const miss = f ? r1((1 - T.length / f) * 100) : 0, real = T.filter(t => t.real).length;
   const n = Math.max(1, to - from);
   return { n: T.length, from: D.days[from].d, to: D.days[to - 1].d, exits: ex, months: Object.entries(mo).map(([k, v]) => [k, v.n, r1(v.bps / v.n)]), conc: 0, top: [],
     firePer1k: r1(f / n * 1000), niftyPct: r1((D.days[to - 1].close / D.days[from].open - 1) * 100),
-    regime: { 'Nifty > 20-DMA': r1(up / n * 100), 'VIX < 16': r1(lowV / n * 100), 'expiry din': r1(exp / n * 100) } };
+    regime: { 'Nifty > 20-DMA': r1(up / n * 100), 'VIX < 16': r1(lowV / n * 100), 'expiry din': r1(exp / n * 100), 'REAL premium trades': T.length ? r1(real / T.length * 100) : 0, 'signal par trade nahi bana (liquidity/data)': miss } };
 }
 const wfOf = m => ({ n: m.n, netBps: r1(m.netBps), grossBps: r1(m.grossBps), costBps: r1(m.costBps), t: r1(m.t), pf: r1(m.pf), dd: r1(m.dd), win: r1(m.win), net: Math.round(m.net),
   curve: m.curve.filter((_, j) => j % Math.ceil(m.curve.length / 50 || 1) === 0).map(Math.round) });
@@ -278,10 +354,10 @@ const ivMultNow = async () => (await sb.select('lab_kv', 'k=eq.opt_model'))[0]?.
 async function allHashes() { const out = new Set(); for (let off = 0; ; off += 1000) { const r = await sb.select('lab_experiments', `h=like.o*&select=h&order=h&limit=1000&offset=${off}`); for (const x of r) out.add(x.h); if (r.length < 1000) return out; } }
 async function famRegistry() { return (await sb.select('lab_kv', 'k=eq.opt_famlock'))[0]?.v || {}; }
 async function discover() {
-  const D = await loadOpt(), ivMult = await ivMultNow(), { N, lb, a0, mid } = span(D), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 20) * 6e4, flushMs = 180e3;
+  const D = attachReal(await loadOpt()), ivMult = await ivMultNow(), { N, lb, a0, mid } = span(D), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 20) * 6e4, flushMs = 180e3;
   const [kv] = await sb.select('lab_kv', 'k=eq.opt_trials'), n0 = kv?.v?.n || 0, R = rng((Date.now() / 1000 | 0) % 1e9), seen = await allHashes(), space = spaceSize();
   const [fk] = await sb.select('lab_kv', 'k=eq.opt_funnel'), F = fk?.v || {};
-  console.log(`days ${N}, bars ${D.c.length}, ivMult ${ivMult}, tested ${seen.size}/${space}`);
+  console.log(`days ${N}, bars ${D.c.length}, ivMult ${ivMult}, screen(model) ${D.days[a0].d}..${D.days[mid].d}, validation(real) ..${D.days[lb].d}, lockbox(real) ..${D.days[N - 1].d}, tested ${seen.size}/${space}`);
   let rows = [], cnt = {}, i = 0, miss = 0, last = Date.now();
   async function flush() {
     for (const s in cnt) F[s] = (F[s] || 0) + cnt[s];
@@ -289,7 +365,7 @@ async function discover() {
     const n = n0 + i, need = Math.max(2, r1(normInv(0.05 / Math.max(1, n)))), pass = (F.rand || 0) + (F.cand || 0) + (F.fragile || 0);
     if (rows.length) await sb.upsert('lab_experiments', rows, 'h');
     await sb.upsert('lab_strategies', [{ id: '_opt_discovery', name: 'Option discovery engine', stage: 'research', wf: { n },
-      verdict: `${n} experiments · screen pass ${(F.val || 0) + pass} · validation pass ${pass} · fragile ${F.fragile || 0} · best t ${F.bestT || 0} (chahiye ≥ ${need}) · searched ${seen.size}/${space} · model ivMult ${ivMult}`,
+      verdict: `${n} experiments · screen=MODEL ${D.days[a0].d}→${D.days[mid].d}, validation+lockbox=REAL ${D.days[mid].d}→ · screen pass ${(F.val || 0) + pass} · validation pass ${pass} · fragile ${F.fragile || 0} · best t ${F.bestT || 0} (chahiye ≥ ${need}) · searched ${seen.size}/${space} · model ivMult ${ivMult}`,
       updated_at: new Date().toISOString() }], 'id');
     await sb.upsert('lab_kv', [{ k: 'opt_funnel', v: F }, { k: 'opt_trials', v: { n } }, { k: 'opt_hb', v: { at: new Date().toISOString(), lastDay: D.days[N - 1].d } }], 'k');
     console.log(new Date().toISOString().slice(11, 19), 'experiments', i, 'total', n, JSON.stringify(cnt)); rows = []; cnt = {}; last = Date.now();
@@ -302,11 +378,11 @@ async function discover() {
     if (stage === 'cand') {
       const stab = stability(D, sp, a0, lb, ivMult), vd = diagnose(D, sp, sim(D, sp, mid, lb, ivMult), mid, lb), m = r.m, f = famOf(sp);
       if (!stab.ok) stage = 'fragile';
-      const checks = [{ id: 'val', label: `Validation t ≥ ${r1(r.z)} (${n0 + i} trials)`, ok: true, value: r1(m.t) },
+      const checks = [{ id: 'val', label: `Validation (REAL premium) t ≥ ${r1(r.z)} (${n0 + i} trials)`, ok: true, value: r1(m.t) },
         { id: 'rand', label: 'Random entry time ke 95th pct se upar', ok: true, value: `${r1(m.netBps)} vs ${r1(r.p95)} bps` },
         { id: 'stab', label: 'Stability: 60%+ padosi settings positive, median t ≥ 1.5', ok: stab.ok, value: `${stab.share}% · t ${stab.med}` }];
       const advice = advise({ stab, vd });
-      await sb.upsert('lab_strategies', [{ id: 'opt_' + h, name: `Option ${sp.dir}: ` + sp.atoms.map(a => a.k).join('+'), hypothesis: `Option buy: ${atomsOf(sp)} | ${exOf(sp)} | family ${f} | premium = MODEL`,
+      await sb.upsert('lab_strategies', [{ id: 'opt_' + h, name: `Option ${sp.dir}: ` + sp.atoms.map(a => a.k).join('+'), hypothesis: `Option buy: ${atomsOf(sp)} | ${exOf(sp)} | family ${f} | screen MODEL, validation+lockbox REAL premium`,
         stage: stab.ok ? 'testing' : 'rejected', params: sp, verdict: stab.ok ? `Candidate: family '${f}' ka lockbox run ke end par` : 'Rejected: ' + advice[0], checks,
         wf: { ...wfOf(m), diag: vd, stab, advice, ivMult }, lockbox_from: D.days[lb].d, updated_at: new Date().toISOString() }], 'id');
       console.log(stab.ok ? 'CANDIDATE' : 'FRAGILE', 'opt_' + h, atomsOf(sp), exOf(sp), 't', r1(m.t), 'bps', r1(m.netBps));
@@ -327,7 +403,7 @@ async function lockboxPhase(D, ivMult) {
     const advice = advise({ stab: best.wf?.stab, vd: best.wf?.diag, ld, lockOk: ok, reopen: addDays(D.days[N - 1].d, 183) });
     const checks = [...(best.checks || []).filter(c => c.id !== 'lock'), { id: 'lock', label: `Lockbox (family '${f}' ka ek hi baar, ${rs.length} siblings mein best): net>0, PF≥1.1`, ok, value: `${L.n} trades, ${Math.round(L.netBps)} bps, PF ${r1(L.pf)}` }];
     await sb.upsert('lab_strategies', [{ id: best.id, stage: ok ? 'paper' : 'rejected', checks, lockbox_from: lbFrom, lockbox_opened_at: now, ...(ok ? { frozen_at: D.days[N - 1].d } : {}),
-      verdict: ok ? 'Model backtest + lockbox pass. Ab REAL premium par forward paper.' : `Rejected: lockbox fail. ${advice[0] || ''}`,
+      verdict: ok ? 'Real-premium validation + lockbox pass. Ab live REAL premium par forward paper.' : `Rejected: lockbox fail. ${advice[0] || ''}`,
       wf: { ...best.wf, lockDiag: ld, lock: { n: L.n, netBps: r1(L.netBps), pf: r1(L.pf) }, advice }, updated_at: now }], 'id');
     for (const r of rs.slice(1)) await sb.upsert('lab_strategies', [{ id: r.id, stage: 'rejected', verdict: `Family sibling: lockbox sirf ${best.id} ne dekha (${ok ? 'pass' : 'fail'}).`, updated_at: now }], 'id');
     FL[f] = { end: D.days[N - 1].d, by: best.id, ok }; console.log('LOCKBOX', f, best.id, ok ? 'PASS' : 'FAIL', L.n, r1(L.netBps));
@@ -350,24 +426,15 @@ async function paper() {
       if (!c) { console.log(r.id, Y.d, 'contract nahi mila (expired list se hat gaya?)', Y.exp, K); continue; }
       const bars = (await candles5(c.key, Y.d, Y.d)).filter(b => b.d === Y.d), bi = bars.findIndex(b => b.m === D.m[e]);
       if (bi < 0) { console.log(r.id, Y.d, 'option candle nahi mila'); continue; }
-      const p0 = bars[bi].o, entry = fillBuy(p0), stop = entry * (1 - sp.exit.sl / 100), tgt = entry * (1 + sp.exit.tp / 100);
-      errs.push(r1((premium(D.o[e], K, Y.dte, D.m[e], D.vix[e], call, ivMult) / p0 - 1) * 100));
-      let xp = null, why = 'eod', k = bi;
-      for (; k < bars.length; k++) {
-        const b = bars[k];
-        if (fillSell(b.l) <= stop) { xp = Math.min(stop, fillSell(b.o)); why = 'stop'; break; }
-        if (fillSell(b.h) >= tgt) { xp = tgt; why = 'target'; break; }
-        if (k - bi + 1 >= sp.exit.hold) { xp = fillSell(b.c); why = 'time'; break; }
-        if (b.m >= OPT.eod) { xp = fillSell(b.c); why = 'eod'; break; }
-      }
-      if (xp === null) { k = bars.length - 1; xp = fillSell(bars[k].c); }
+      const w = walk(bars.slice(bi), sp), entry = w.entry, xp = w.x, why = w.why;
+      errs.push(r1((premium(D.o[e], K, Y.dte, D.m[e], D.vix[e], call, ivMult) / w.p0 - 1) * 100));
       const q = c.lot || OPT.lot, gross = (xp - entry) * q, cost = optCost(entry, xp, q);
       await sb.upsert('lab_trades', [{ key, strategy_id: r.id, symbol: c.sym, entry_at: Y.d, exit_at: Y.d, entry: x(entry), exit: x(xp), qty: q, gross: x(gross), cost: x(cost), net: x(gross - cost), reason: why, source: 'paper' }], 'key');
       console.log(r.id, Y.d, c.sym, why, x(gross - cost));
     }
     const T = (await sb.select('lab_trades', `strategy_id=eq.${r.id}&source=eq.paper&order=exit_at&select=*`)).map(t => ({ net: +t.net, netBps: t.net / (t.entry * t.qty) * 1e4, grossBps: t.gross / (t.entry * t.qty) * 1e4, costBps: t.cost / (t.entry * t.qty) * 1e4 }));
     const m = metrics(T); let stage = 'paper', verdict = r.verdict;
-    if (m.n >= 30 && (m.netBps <= 0 || m.netBps < 0.5 * (r.wf?.netBps || 0))) { stage = 'paused'; verdict = `Paper fail (REAL premium): ${x(m.netBps)} bps vs model backtest ${r.wf?.netBps} bps`; }
+    if (m.n >= 30 && (m.netBps <= 0 || m.netBps < 0.5 * (r.wf?.netBps || 0))) { stage = 'paused'; verdict = `Paper fail (live REAL premium): ${x(m.netBps)} bps vs backtest ${r.wf?.netBps} bps`; }
     await sb.upsert('lab_strategies', [{ id: r.id, stage, verdict, paper: { n: m.n, netBps: x(m.netBps), pf: x(m.pf), dd: x(m.dd), win: x(m.win), net: Math.round(m.net), open: 0, pending: [],
       modelErr: errs.slice(-50), curve: m.curve.map(Math.round) }, updated_at: new Date().toISOString() }], 'id');
   }
@@ -375,6 +442,6 @@ async function paper() {
 
 if (process.argv[1]?.split('/').pop() === 'options.js') {
   const cmd = process.argv[2];
-  if (cmd === 'calib') await calib(); else if (cmd === 'discover') await discover(); else if (cmd === 'paper') await paper();
-  else console.log('usage: node options.js calib|discover|paper');
+  if (cmd === 'fetch') await fetchReal(await loadOpt()); else if (cmd === 'calib') await calib(); else if (cmd === 'discover') await discover(); else if (cmd === 'paper') await paper();
+  else console.log('usage: node options.js fetch|calib|discover|paper');
 }

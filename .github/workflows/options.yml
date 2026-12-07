@@ -1,6 +1,7 @@
 name: options
 # Option BUYING lab (paper-only). Roz market band hone ke baad (15:55 IST):
-# 1) calib: model premium vs real premium  2) paper: REAL option candles par forward test  3) discover: naye ideas (model premium)
+# 0) fetch: expired option candles (Upstox Plus), cache mein  1) calib: model vs real premium
+# 2) paper: live REAL premium par forward test  3) discover: screen = model (2022-Sep 2024), validation + lockbox = REAL premium
 on:
   workflow_dispatch:
     inputs:
@@ -37,7 +38,22 @@ jobs:
           test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL" && exit 1)
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY" && exit 1)
           test -n "$UPSTOX_ANALYTICS_TOKEN" || (echo "Missing UPSTOX_ANALYTICS_TOKEN" && exit 1)
+      - name: Restore real option data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: optdata
+          key: optdata-${{ github.run_id }}
+          restore-keys: optdata-
+      - name: Download missing expired option candles (Upstox Plus)
+        run: node options.js fetch
+      - name: Save real option data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: optdata
+          key: optdata-${{ github.run_id }}
       - run: node options.js calib
+        if: always()
       - run: node options.js paper
         if: always()
       - run: node options.js discover
