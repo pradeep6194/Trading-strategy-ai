@@ -47,12 +47,15 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: optdata
-          key: optdata-${{ steps.dt.outputs.d }}
+          # Key kabhi exact match nahi hota -> restore-keys se SABSE NAYA optdata-* cache aata hai.
+          # (Pehle din-wala key exact match karke subah ka chhota cache laata tha -> har run 90 expiries dobara, ~54 min.)
+          key: optdata-r${{ github.run_id }}
           restore-keys: optdata-
       - name: Download missing expired option candles (Upstox Plus)
+        id: fetch
         run: node options.js fetch
       - name: Save real option data cache
-        if: always()
+        if: ${{ always() && steps.fetch.outputs.new == '1' }}
         uses: actions/cache/save@v4
         with:
           path: optdata

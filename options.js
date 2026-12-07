@@ -77,6 +77,7 @@ export async function fetchReal(D) {
     console.log('fetched', E, C.length, 'contracts');
   } } catch (e) { console.log('fetch ruka (agle run mein yahin se):', e.message); }
   console.log('real option cache:', Object.keys(W).length, 'expiries,', got, 'naye download');
+  if (got && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'new=1\n'); // sirf naya data ho tab cache save
 }
 // Real data poora hai? (D ki range ke saare expired expiries cache mein)
 export async function realMissing(D) {
