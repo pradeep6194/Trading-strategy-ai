@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { sb } from './sb.js';
 import { metrics } from './engine.js';
 import { mean, rng, normInv } from './stats.js';
+import { regimes, regimeCheck } from './regime.js';
 import { advise } from './discover.js';
 
 const r1 = x => Math.round(x * 10) / 10;
@@ -377,12 +378,15 @@ export function specAt(idx) {
 const gcd = (a, b) => b ? gcd(b, a % b) : a, PERM = (() => { let p = Math.floor(SPACE * 0.618) | 1; while (gcd(p, SPACE) !== 1) p += 2; return p; })();
 export const permuted = i => (i * PERM + 12345) % SPACE;
 export function screenOnly(D, sp, ivMult) { const { a0, mid } = span(D), S = metrics(sim(D, sp, a0, mid, ivMult)); return { S, pass: S.n >= 30 && S.netBps > 0 && S.t >= 1.5 }; }
+// Regime: trade wale din se PICHHLE din ke Nifty close par teji/mandi/sideways.
+export const regCheck = (D, T) => regimeCheck(T.map(t => ({ i: t.j - 1, r: t.netBps })), D.reg ??= regimes(D.days.map(Y => D.c[Y.e - 1])), 20);
 export function validate(D, sp, z, R, ivMult) {
   const { a0, mid, lb } = span(D), T = sim(D, sp, mid, lb, ivMult), B = metrics(T);
   if (B.n < 30 || B.netBps <= 0 || B.t < z) return { stage: 'val', m: B, z };
   const p95 = randBase(D, sp, mid, lb, R, ivMult); if (!(B.netBps > p95)) return { stage: 'rand', m: B, z, p95 };
   if (B.dd > 20) return { stage: 'port', m: B, z, p95 }; // ek hi underlying: trades sequential, metrics ka DD hi portfolio DD
-  const stab = stability(D, sp, a0, lb, ivMult); return { stage: stab.ok ? 'cand' : 'fragile', m: B, z, p95, stab, vd: diagnose(D, sp, T, mid, lb) };
+  const reg = regCheck(D, T); if (!reg.ok) return { stage: 'regime', m: B, z, p95, reg };
+  const stab = stability(D, sp, a0, lb, ivMult); return { stage: stab.ok ? 'cand' : 'fragile', m: B, z, p95, reg, stab, vd: diagnose(D, sp, T, mid, lb) };
 }
 const kvGet = async k => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, kvSet = (k, v) => sb.upsert('lab_kv', [{ k, v }], 'k');
 async function discover() {
@@ -398,7 +402,7 @@ async function discover() {
     const fams = Object.keys(st.best).length, z = Math.max(2, normInv(0.05 / Math.max(1, st.looks0 + fams))), vals = Object.values(st.validated), c = x => vals.filter(v => v === x).length;
     await kvSet('opt_state', st); await kvSet('opt_hb', { at: new Date().toISOString(), lastDay: D.days[N - 1].d });
     await sb.upsert('lab_strategies', [{ id: '_opt_discovery', name: 'Option discovery engine', stage: 'research', wf: { n: st.cursor }, updated_at: new Date().toISOString(),
-      verdict: `Cycle ${VER} · ${st.phase} · screened ${st.cursor}/${SPACE} (MODEL ${D.days[a0].d}→${D.days[mid].d}) · screen pass ${st.screenPass} (${fams} families) · validated on REAL ${vals.length}/${fams} · candidates ${c('cand')} · fragile ${c('fragile')} · bar t ≥ ${r1(z)} · model ivMult ${ivMult}` }], 'id');
+      verdict: `Cycle ${VER} · ${st.phase} · screened ${st.cursor}/${SPACE} (MODEL ${D.days[a0].d}→${D.days[mid].d}) · screen pass ${st.screenPass} (${fams} families) · validated on REAL ${vals.length}/${fams} · candidates ${c('cand')} · fragile ${c('fragile')} · regime fail ${c('regime')} · bar t ≥ ${r1(z)} · model ivMult ${ivMult}` }], 'id');
   };
   let last = Date.now();
   if (st.phase === 'screen') {
@@ -416,15 +420,16 @@ async function discover() {
       if (st.validated[f] || Date.now() - t0 > budget) continue;
       const sp = specAt(b.i), h = VER + '_' + hashO(sp).slice(1), r = validate(D, sp, z, R, ivMult), m = r.m; st.validated[f] = r.stage;
       await sb.upsert('lab_experiments', [{ h, atoms: atomsOf(sp), ex: exOf(sp), stage: r.stage, t: r1(m.t), n: m.n, net: r1(m.netBps) }], 'h');
-      if (r.stage === 'cand' || r.stage === 'fragile') {
+      if (['cand', 'fragile', 'regime'].includes(r.stage)) {
         const checks = [{ id: 'screen', label: `Screen MODEL (family '${f}' ka best)`, ok: true, value: `t ${b.t} · ${b.n} trades` },
           { id: 'val', label: `Validation REAL premium t ≥ ${r1(z)} (${st.looks0 + fams.length} family looks)`, ok: true, value: r1(m.t) },
           { id: 'rand', label: 'Random entry time ke 95th pct se upar', ok: true, value: `${r1(m.netBps)} vs ${r1(r.p95)} bps` },
-          { id: 'stab', label: 'Stability: 60%+ padosi settings positive, median t ≥ 1.5', ok: r.stab.ok, value: `${r.stab.share}% · t ${r.stab.med}` }];
-        const advice = advise({ stab: r.stab, vd: r.vd });
+          { id: 'regime', label: 'Regime: teji/mandi/sideways mein saaf nuksaan nahi (2+ regime, 20+ trades each)', ok: r.reg.ok, value: r.reg.value + ' bps' },
+          ...(r.stab ? [{ id: 'stab', label: 'Stability: 60%+ padosi settings positive, median t ≥ 1.5', ok: r.stab.ok, value: `${r.stab.share}% · t ${r.stab.med}` }] : [])];
+        const advice = r.stab ? advise({ stab: r.stab, vd: r.vd }) : [`Regime test fail: ${r.reg.why}. Edge sirf ek market haalat ki lagti hai.`], pass = r.stage === 'cand';
         await sb.upsert('lab_strategies', [{ id: 'opt_' + hashO(sp).slice(1), name: `Option ${sp.dir}: ` + sp.atoms.map(a => a.k).join('+'), hypothesis: `Option buy: ${atomsOf(sp)} | ${exOf(sp)} | family ${f} | screen MODEL, validation+lockbox REAL | ${VER}`,
-          stage: r.stab.ok ? 'testing' : 'rejected', params: sp, verdict: r.stab.ok ? `Candidate: family '${f}' ka lockbox validation ke end par` : 'Rejected: ' + advice[0], checks,
-          wf: { ...wfOf(m), diag: r.vd, stab: r.stab, advice, ivMult }, lockbox_from: D.days[lb].d, updated_at: new Date().toISOString() }], 'id');
+          stage: pass ? 'testing' : 'rejected', params: sp, verdict: pass ? `Candidate: family '${f}' ka lockbox validation ke end par` : 'Rejected: ' + advice[0], checks,
+          wf: { ...wfOf(m), diag: r.vd, stab: r.stab, reg: r.reg, advice, ivMult }, lockbox_from: D.days[lb].d, updated_at: new Date().toISOString() }], 'id');
       }
       console.log('VALIDATE', f, atomsOf(sp), exOf(sp), '→', r.stage, 't', r1(m.t), 'bps', r1(m.netBps));
       if (Date.now() - last > 180e3) { await save(); last = Date.now(); }

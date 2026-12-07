@@ -75,21 +75,21 @@ async function cachedDaily(sym, key) {
   fs.writeFileSync(f, zlib.gzipSync(JSON.stringify(bars.map(b => [b.d, b.o, b.h, b.l, b.c, b.v]))));
   return bars;
 }
-// Pool (hafte mein ek baar): saare NSE EQ stocks mein se jo kabhi bhi top CFG.top turnover mein rahe.
+// Pool (hafte mein ek baar): saare NSE EQ stocks mein se jo pichhle CFG.poolYears saal mein kabhi bhi top CFG.top turnover mein rahe.
 async function buildPool(map, cal) {
   const syms = Object.keys(map), S = {}; limiter.gap = Math.max(limiter.gap, 950);
   console.log('pool rebuild:', syms.length, 'NSE EQ symbols (pehli baar ~30-40 min, Upstox rate limit)');
   await pool(syms, 1, async s => { const b = await cachedDaily(s, map[s]); const a = b.length >= 120 ? align(b.filter(x => x.d >= cal[0]), cal) : null; if (a) S[s] = { c: a.map(x => x.c), v: a.map(x => x.v) }; });
   const E = eligibility(S), keys = Object.keys(S), ever = keys.filter((s, k) => E[k].some(x => x));
-  fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(`${DIR}/pool.json`, JSON.stringify({ at: new Date().toISOString(), top: CFG.top, symbols: ever }));
+  fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(`${DIR}/pool.json`, JSON.stringify({ at: new Date().toISOString(), top: CFG.top, yrs: CFG.poolYears, symbols: ever }));
   limiter.gap = 250; console.log('pool:', ever.length, 'stocks kabhi top', CFG.top, 'mein rahe'); return ever;
 }
 export async function load({ years = CFG.years } = {}) {
   const map = await instrumentMap(), to = day(Date.now()), from = day(Date.now() - years * 365.25 * 864e5);
   const nifty = await daily('NSE_INDEX|Nifty 50', from, to), vix = await daily('NSE_INDEX|India VIX', from, to), cal = nifty.map(b => b.d), S = {};
   const pf = `${DIR}/pool.json`, pj = fs.existsSync(pf) ? JSON.parse(fs.readFileSync(pf)) : null;
-  let syms = pj && pj.top === CFG.top && Date.now() - Date.parse(pj.at) < CFG.poolDays * 864e5 ? pj.symbols : null;
-  if (!syms) { const c5 = (await daily('NSE_INDEX|Nifty 50', day(Date.now() - CFG.years * 365.25 * 864e5), to)).map(b => b.d); syms = await buildPool(map, c5); }
+  let syms = pj && pj.top === CFG.top && pj.yrs === CFG.poolYears && Date.now() - Date.parse(pj.at) < CFG.poolDays * 864e5 ? pj.symbols : null;
+  if (!syms) { const c5 = (await daily('NSE_INDEX|Nifty 50', day(Date.now() - CFG.poolYears * 365.25 * 864e5), to)).map(b => b.d); syms = await buildPool(map, c5); }
   await pool(syms.filter(s => map[s]), 2, async s => { const b = (await cachedDaily(s, map[s])).filter(x => x.d >= from); if (b.length >= 120) S[s] = align(b, cal); });
   console.log('universe: pool', syms.length, 'loaded', Object.keys(S).length, 'symbols,', cal.length, 'bars');
   return prep({ cal, S, N: align(nifty, cal), V: align(vix, cal) });
