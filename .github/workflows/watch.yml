@@ -37,3 +37,20 @@ jobs:
           test -n "$UPSTOX_ANALYTICS_TOKEN" || (echo "Missing UPSTOX_ANALYTICS_TOKEN" && exit 1)
       - name: Start live market watcher
         run: node watch.js
+
+  spreads:
+    # NIFTY ATM / ±50 options ka asli best bid-ask har 5 min (options.js spreads) -> option cost model (calib)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      RUN_MIN: ${{ github.event.inputs.minutes || '355' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Option bid-ask spread samples
+        run: node options.js spreads
