@@ -13,15 +13,18 @@ http.createServer(async (req, res) => {
     if (req.url === '/api/summary') {
       const [strategies, heartbeatRows] = await Promise.all([
         sb.select('lab_strategies', 'select=id,name,stage,verdict,wf,paper&order=updated_at.desc'),
-        sb.select('lab_kv', 'k=eq.hb')
+        sb.select('lab_kv', 'k=in.(hb,opt_model,opt_hb)')
       ]);
-      const lastBar = heartbeatRows[0]?.v?.lastBar;
+      const kv = Object.fromEntries(heartbeatRows.map(row => [row.k, row.v]));
+      const lastBar = kv.hb?.lastBar;
       const trades = lastBar
         ? await sb.select('lab_trades', `source=eq.paper&exit_at=eq.${lastBar}&select=net`)
         : [];
       return J(res, {
         s: strategies,
-        hb: heartbeatRows[0]?.v || null,
+        hb: kv.hb || null,
+        optModel: kv.opt_model || null,
+        optHb: kv.opt_hb || null,
         today: trades.reduce((sum, trade) => sum + Number(trade.net || 0), 0)
       });
     }

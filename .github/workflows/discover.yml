@@ -1,29 +1,39 @@
 name: discover
+# 24x7 discovery: har run ~5h chalta hai, phir khud agla run start karta hai (chain).
+# Hourly cron sirf backup hai: agar chain toot jaye to agle ghante phir shuru ho jaata hai.
+# concurrency ki wajah se ek samay par sirf ek run chalta hai; baaki queue mein wait karte hain.
 on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: "kitne minute research (default 20)"
+        description: "kitne minute research (default 300)"
         required: false
-        default: "20"
+        default: "300"
+      chain:
+        description: "khatam hone par agla run khud start kare?"
+        required: false
+        default: "true"
   schedule:
-    # Explicit minute list: 00, 20 and 40 of every hour, UTC.
-    - cron: '0,20,40 * * * *'
+    - cron: '17 * * * *'
 
 concurrency:
   group: discover-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 350
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      BUDGET_MIN: ${{ github.event.inputs.minutes || '20' }}
-      MAX_EXP: "150"
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '300' }}
+      FLUSH_SEC: "180"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,5 +47,14 @@ jobs:
       - run: node discover.js discover
       - run: node discover.js review
         if: always()
+      - run: node discover.js diagnose
+        if: always()
       - run: node discover.js paper
         if: always()
+      - name: Start next run (chain)
+        if: ${{ !cancelled() && github.event.inputs.chain != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f .exhausted ]; then echo "Search space exhausted - chain band. Naye blocks add karne par phir chalega."; exit 0; fi
+          gh workflow run discover.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
