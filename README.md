@@ -32,3 +32,16 @@ Koi real order nahi lagta. Teen labs hain: **stocks (cash, daily signals)**, **b
 
 ## Commands
 `npm start` (dashboard) · `npm test` · `node discover.js discover|review|diagnose|paper` · `node options.js fetch|calib|discover|paper|spreads` · `node factors.js run|paper|mix`
+
+## Option-buying paper engine (`optionbuy.js`, `ob_*.js`)
+A separate live paper engine. It does not use discovery: it runs a fixed set of rule-based strategies.
+- **Factors:** a composite of trend, levels/candles, flow, options chain, macro/news and fundamentals.
+- **Strategies:** 19 triggers (ORB, VWAP reclaim, OI wall, sweep reversal, and others). A trade fires only when its trigger fires **and** the composite agrees.
+- **Fail-closed:** it does not trade when data coverage is below 0.60, when the bid-ask spread is wide, or when R:R is below 1.5.
+- **Sizing:** risk is 0.5% of capital per trade.
+- **Schedule:** `ticker.yml` starts `optionbuy.yml` every weekday (03:30–09:30 UTC window). One run covers the full session (09:15–15:30 IST).
+- **Restart rule:** a crashed run is restarted within 20 minutes. Once a run has finished with success that day, it is not started again.
+- **Storage:** Supabase `ob_trades`, `ob_signals`, `ob_iv_hist`, and lab_kv `ob_state` / `ob_report`.
+- **Dashboard:** `/ob` (the "⚡ Live buying" button).
+- **Verdict:** a strategy becomes a 'candidate' only after ≥100 paper trades, a multiple-testing-adjusted t, a positive bootstrap CI, and both halves positive. A strategy with t ≤ −1.5 is suspended automatically.
+- **Tests:** `node ob_test.js` (73 checks, no network, no DB), which is part of `npm test`.

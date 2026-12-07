@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { sb } from './sb.js';
+import { handleOb } from './ob_view.js';
 
 const page = fs.readFileSync(new URL('./index.html', import.meta.url));
 const J = (res, value, status = 200) => {
@@ -16,6 +17,7 @@ http.createServer(async (req, res) => {
     return res.end('Login chahiye');
   }
   try {
+    if (await handleOb(req, res)) return; // /ob + /api/ob: option-buying paper engine (optionbuy.js)
     if (req.url === '/api/summary') {
       const [strategies, heartbeatRows] = await Promise.all([
         sb.select('lab_strategies', 'select=id,name,stage,verdict,wf,paper&order=updated_at.desc'),
