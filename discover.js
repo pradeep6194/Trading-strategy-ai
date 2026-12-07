@@ -137,7 +137,8 @@ async function discover(){const st0=await kvGet('disc_state');
    verdict:`Cycle ${VER} · ${st.phase} · screened ${st.cursor}/${SPACE} · screen pass ${st.screenPass} (${fams} families) · validated ${vals.length}/${fams} · candidates ${c('cand')} · fragile ${c('fragile')} · portfolio fail ${c('port')} · regime fail ${c('regime')} · incubating ${c('incub')} · validation bar t ≥ ${r1(z)} (${st.looks0+fams} looks) · universe ${Object.keys(D.S).length} stocks (point-in-time top ${CFG.top})`}],'id')};
  let last=Date.now();
  if(st.phase==='screen'){
-  while(st.cursor<SPACE&&Date.now()-t0<budget){const sp=specAt(permuted(st.cursor++)),r=screenOnly(D,sp);
+  const maxExp=+process.env.MAX_EXP||Infinity,c0=st.cursor; // ek run mein max itne experiments (MAX_EXP), aur time budget
+  while(st.cursor<SPACE&&Date.now()-t0<budget&&st.cursor-c0<maxExp){const sp=specAt(permuted(st.cursor++)),r=screenOnly(D,sp);
    if(r.pass){st.screenPass++;const f=famOf(sp),b=st.best[f];if(!b||r.S.t>b.t)st.best[f]={i:permuted(st.cursor-1),t:r1(r.S.t),n:r.S.n,net:r1(r.S.netBps)}}
    if(Date.now()-last>180e3){await save();last=Date.now();console.log(new Date().toISOString().slice(11,19),'screened',st.cursor,'pass',st.screenPass,'families',Object.keys(st.best).length)}}
   if(st.cursor>=SPACE){st.phase='validate';const fams=Object.keys(st.best).length;await kvSet('val_looks',{n:st.looks0+fams});console.log('SCREEN DONE: pass',st.screenPass,'families',fams)}

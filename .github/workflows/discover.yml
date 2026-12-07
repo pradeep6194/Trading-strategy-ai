@@ -1,19 +1,20 @@
 name: discover
-# Discovery cycle (discover.js v3): screen -> family validation -> lockbox. Lamba kaam chain se (har run ~4h, phir agla).
-# Cycle poora hone par runs turant exit karte hain (sirf ek kv read); review/paper/diagnose/baskets din mein ek baar.
-# Har 20 min cron: chain toot jaye to bhi 20 min mein naya run (ek samay par ek hi chalta hai, baaki queue). Pehli baar universe pool banane mein ~35 min (Upstox rate limit), phir cache se.
-# concurrency ki wajah se ek samay par sirf ek run chalta hai; baaki queue mein wait karte hain.
+# Discovery cycle (discover.js v3): screen -> family validation -> lockbox.
+# Har 20 min ek run (cron). Har run: data load (cache se) + ~15 min research, max MAX_EXP experiments; cursor Supabase mein
+# save hota hai, agla run wahin se. Cycle poora hone par runs turant exit karte hain. review/paper/diagnose/baskets din mein ek baar.
+# Pehli baar universe pool banane mein ~35-40 min (Upstox rate limit), phir cache se.
+# concurrency: ek samay par ek hi run; koi run 20 min se lamba chale to agla queue mein wait karta hai.
 on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: "kitne minute research (default 240)"
+        description: "kitne minute research (default 15)"
         required: false
-        default: "240"
+        default: "15"
       chain:
-        description: "khatam hone par agla run khud start kare?"
+        description: "khatam hone par agla run turant khud start kare? (sirf manual run)"
         required: false
-        default: "true"
+        default: "false"
   schedule:
     - cron: '*/20 * * * *'
 
@@ -33,7 +34,8 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      BUDGET_MIN: ${{ github.event.inputs.minutes || '240' }}
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '15' }}
+      MAX_EXP: "300000"
       FLUSH_SEC: "180"
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +49,7 @@ jobs:
           test -n "$UPSTOX_ANALYTICS_TOKEN" || (echo "Missing UPSTOX_ANALYTICS_TOKEN" && exit 1)
       - name: Date key
         id: dt
-        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        run: echo "d=$(date -u +%F-%H)" >> "$GITHUB_OUTPUT"
       - name: Restore stock data cache
         uses: actions/cache/restore@v4
         with:
@@ -70,7 +72,7 @@ jobs:
           path: stockdata
           key: stockdata-${{ steps.dt.outputs.d }}
       - name: Start next run (chain)
-        if: ${{ !cancelled() && github.event.inputs.chain != 'false' }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.event.inputs.chain == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
