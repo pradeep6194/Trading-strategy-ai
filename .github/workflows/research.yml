@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: strategy-research
+  group: stock-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -21,9 +21,24 @@ jobs:
           node-version: 20
       - name: Install
         run: npm install
+      - name: Date key
+        id: dt
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Restore stock data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: stockdata
+          key: stockdata-${{ steps.dt.outputs.d }}
+          restore-keys: stockdata-
       - name: Run historical strategy research
         run: npm run research
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      - name: Save stock data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: stockdata
+          key: stockdata-${{ steps.dt.outputs.d }}

@@ -1,5 +1,5 @@
 // Autonomous discovery loop (paper-only). Har run ek chhota resumable batch hai; state Supabase mein (lab_experiments, lab_kv).
-import{createHash}from'node:crypto';import{sb}from'./sb.js';import{load}from'./data.js';import{CFG}from'./config.js';import{sim,metrics}from'./engine.js';import{mean,rng,normInv}from'./stats.js';
+import{createHash}from'node:crypto';import{sb}from'./sb.js';import{load}from'./data.js';import{CFG}from'./config.js';import{sim,metrics,portfolio}from'./engine.js';import{mean,rng,normInv}from'./stats.js';
 const r1=x=>Math.round(x*10)/10,pick=(a,R)=>a[Math.floor(R()*a.length)];
 // Building blocks (daily bar i ke close tak ka data). Naya concept = yahan ek line.
 const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v,mom:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>1,
@@ -88,47 +88,75 @@ async function lockboxPhase(D){const{N,lb}=span(D),lbFrom=D.cal[lb],FL=await fam
  const C=await sb.select('lab_strategies','id=like.disc_*&stage=eq.testing&select=*'),fams={};for(const r of C)(fams[famOf(r.params)]??=[]).push(r);
  for(const[f,rs]of Object.entries(fams)){rs.sort((a,b)=>(b.wf?.t||0)-(a.wf?.t||0));const best=rs[0];
   if(!famOpen(FL,f,lbFrom)){const re=addDays(FL[f].end,183);for(const r of rs)await sb.upsert('lab_strategies',[{id:r.id,verdict:`Wait: family '${f}' ka lockbox ${FL[f].end} ko use ho chuka. Naya unseen window ~${re} ke baad.`,updated_at:now}],'id');continue}
-  const sp=best.params,sig=signals(D,sp),T=sim(D,sig,sp.exit,lb,N),L=metrics(T),ok=L.n>=15&&L.netBps>0&&L.pf>=1.1,ld=diagnose(D,sp,T,lb,N),vd=best.wf?.diag,re=addDays(D.cal[N-1],183);
+  const sp=best.params,sig=signals(D,sp),T=sim(D,sig,sp.exit,lb,N),L=metrics(T),ok=L.n>=15&&L.netBps>0&&L.pf>=1.1,ld=diagnose(D,sp,T,lb,N),lport=portfolio(T),vd=best.wf?.diag,re=addDays(D.cal[N-1],183);
   const advice=advise({stab:best.wf?.stab,vd,ld,lockOk:ok,reopen:re}),checks=[...(best.checks||[]).filter(c=>c.id!=='lock'),{id:'lock',label:`Lockbox (family '${f}' ka ek hi baar, ${rs.length} siblings mein best): net>0, PF≥1.1`,ok,value:`${L.n} trades, ${Math.round(L.netBps)} bps, PF ${r1(L.pf)}`}];
   await sb.upsert('lab_strategies',[{id:best.id,stage:ok?'paper':'rejected',verdict:ok?'Validation + random + stability + family lockbox pass. Forward paper.':`Rejected: lockbox fail. ${advice[0]||''}`,checks,
-   wf:{...best.wf,lockDiag:ld,lock:{n:L.n,netBps:r1(L.netBps),pf:r1(L.pf)},advice},lockbox_from:lbFrom,lockbox_opened_at:now,...(ok?{frozen_at:D.cal[N-1]}:{}),updated_at:now}],'id');
+   wf:{...best.wf,lockDiag:ld,lock:{n:L.n,netBps:r1(L.netBps),pf:r1(L.pf),port:lport},advice},lockbox_from:lbFrom,lockbox_opened_at:now,...(ok?{frozen_at:D.cal[N-1]}:{}),updated_at:now}],'id');
   for(const r of rs.slice(1))await sb.upsert('lab_strategies',[{id:r.id,stage:'rejected',verdict:`Family sibling: lockbox sirf best member ${best.id} ne dekha (${ok?'pass':'fail'}). Duplicate idea, alag test nahi.`,updated_at:now}],'id');
   FL[f]={end:D.cal[N-1],by:best.id,ok,looks:1};console.log('LOCKBOX',f,best.id,ok?'PASS':'FAIL',L.n,'trades',r1(L.netBps),'bps',`(${rs.length} siblings)`)}
  await sb.upsert('lab_kv',[{k:'famlock',v:FL}],'k')}
-// Lamba run: data ek baar load, phir budget khatam hone tak experiments; har FLUSH_SEC pe Supabase mein save (crash pe kam nuksaan).
-// Pehle test ho chuke specs (lab_experiments.h) skip hote hain, taaki 24h chalne pe repeat na ho.
-async function allHashes(){const out=new Set();for(let off=0;;off+=1000){const r=await sb.select('lab_experiments',`h=lt.g&select=h&order=h&limit=1000&offset=${off}`);for(const x of r)out.add(x.h);if(r.length<1000)return out}}
-async function discover(){const D=await load(),N=D.cal.length,t0=Date.now(),budget=(+process.env.BUDGET_MIN||20)*6e4,max=+process.env.MAX_EXP||Infinity,flushMs=(+process.env.FLUSH_SEC||180)*1e3;
- const[kv]=await sb.select('lab_kv','k=eq.trials'),n0=kv?.v?.n||0,R=rng((Date.now()/1000|0)%1e9),acc={},w={};
- for(const e of await sb.select('lab_experiments','select=atoms,t&order=created_at.desc&limit=1000'))for(const a of e.atoms.split('|'))(acc[a.split(':')[0]]??=[]).push(e.t);
- for(const k in A)w[k]=acc[k]?.length>=10?Math.min(3,Math.max(.3,1+mean(acc[k])/2)):1; // failure se seekh: jin blocks ka screen-t achha, unhe zyada sample
- const seen=await allHashes(),space=spaceSize();console.log(`data bars ${N}, symbols ${Object.keys(D.S).length}, already tested ${seen.size}/${space} possible specs`);
- let rows=[],cnt={},i=0,miss=0,lastFlush=Date.now(),inc=(await sb.select('lab_strategies','id=like.inc_*&stage=eq.testing&select=id')).length;
- const[fk]=await sb.select('lab_kv','k=eq.funnel'),F=fk?.v||{screen:0,val:0,rand:0,lock:0,paper:0,bestT:0},tot={};
- async function flush(){if(!rows.length)return;for(const s in cnt){F[s]=(F[s]||0)+cnt[s];tot[s]=(tot[s]||0)+cnt[s]}
-  F.bestT=Math.max(F.bestT||0,...rows.filter(x=>x.stage==='val'||x.stage==='incub').map(x=>x.t));
-  const n=n0+i,need=Math.max(2,r1(normInv(.05/n)));
-  await sb.upsert('lab_experiments',rows,'h');
-  await sb.upsert('lab_strategies',[{id:'_discovery',name:'Discovery engine',stage:'research',verdict:`${n} experiments · screen pass ${F.val+(F.incub||0)+F.rand+F.lock+F.paper+(F.cand||0)+(F.fragile||0)} · incubating ${F.incub||0} · validation pass ${F.rand+F.lock+F.paper+(F.cand||0)+(F.fragile||0)} · fragile ${F.fragile||0} · best t ${F.bestT} (chahiye ≥ ${need}) · searched ${seen.size}/${space}`,wf:{n},updated_at:new Date().toISOString()}],'id');
-  await sb.upsert('lab_kv',[{k:'funnel',v:F},{k:'trials',v:{n}},{k:'hb',v:{at:new Date().toISOString(),lastBar:D.cal[N-1]}}],'k');
-  console.log(new Date().toISOString().slice(11,19),'experiments',i,'total',n,JSON.stringify(cnt));rows=[];cnt={};lastFlush=Date.now()}
- while(i<max&&Date.now()-t0<budget){const sp=sample(R,w),h=hash(sp);
-  if(seen.has(h)){if(++miss>20000){console.log('EXHAUSTED: search space (lagbhag) poora test ho gaya — naye blocks add karo');(await import('node:fs')).writeFileSync('.exhausted',String(seen.size));break}continue}
-  miss=0;seen.add(h);i++;
-  const r=experiment(D,sp,n0+i,R);cnt[r.stage]=(cnt[r.stage]||0)+1;
-  rows.push({h,atoms:atomsOf(sp),ex:exOf(sp.exit),stage:r.stage,t:r1(r.m.t),n:r.m.n,net:r1(r.m.netBps)});
-  if(r.stage==='incub'&&inc<10){inc++;const m=r.m;await sb.upsert('lab_strategies',[{id:'inc_'+h,name:'Incubating: '+sp.atoms.map(a=>a.k).join('+'),hypothesis:`Near-miss: ${atomsOf(sp)} | stop/target/hold ${exOf(sp.exit)}`,stage:'testing',params:{...sp,dstart:D.cal[0]},verdict:'Incubation: independent purane data ka intezaar',checks:[],wf:{n:m.n,netBps:r1(m.netBps),grossBps:r1(m.grossBps),costBps:r1(m.costBps),t:r1(m.t),pf:r1(m.pf),dd:r1(m.dd),win:r1(m.win),net:Math.round(m.net),curve:[]},lockbox_from:D.cal[N-CFG.lockboxBars],frozen_at:D.cal[N-1],updated_at:new Date().toISOString()}],'id')}
-  if(r.stage==='cand'){const{a0,mid,lb}=span(D),m=r.m,stab=stability(D,sp,a0,lb),vd=diagnose(D,sp,sim(D,signals(D,sp),sp.exit,mid,lb),mid,lb),f=famOf(sp);
-   if(!stab.ok){r.stage='fragile';rows[rows.length-1].stage='fragile';cnt.cand--;cnt.fragile=(cnt.fragile||0)+1}
-   const checks=[{id:'val',label:`Validation t ≥ ${r1(r.z)} (${n0+i} trials ke hisaab se)`,ok:true,value:r1(m.t)},{id:'gross',label:'Gross edge ≥ 2× cost',ok:true,value:`${r1(m.grossBps)} vs ${r1(m.costBps)} bps`},
-    {id:'rand',label:'Random entries ke 95th pct se upar',ok:true,value:`${r1(m.netBps)} vs ${r1(r.p95)} bps`},{id:'stab',label:'Stability: 60%+ padosi settings positive, median t ≥ 1.5',ok:stab.ok,value:`${stab.share}% · t ${stab.med}`}];
-   const advice=advise({stab,vd});
-   await sb.upsert('lab_strategies',[{id:'disc_'+h,name:'Discovered: '+sp.atoms.map(a=>a.k).join('+'),hypothesis:`Auto-discovered: ${atomsOf(sp)} | stop/target/hold ${exOf(sp.exit)} | family ${f}`,stage:stab.ok?'testing':'rejected',params:sp,
-    verdict:stab.ok?`Candidate: family '${f}' ka lockbox run ke end par (sirf best sibling)`:'Rejected: '+advice[0],checks,wf:{...wfOf(m),diag:vd,stab,advice},lockbox_from:D.cal[lb],updated_at:new Date().toISOString()}],'id');
-   console.log(stab.ok?'CANDIDATE':'FRAGILE','disc_'+h,atomsOf(sp),exOf(sp.exit),'t',r1(m.t),'net bps',r1(m.netBps),'stab',stab.share+'%')}
-  if(Date.now()-lastFlush>flushMs)await flush()}
- await flush();console.log('DONE experiments',i,'total',n0+i,JSON.stringify(tot));await lockboxPhase(D)}
-async function paper(){const rows=await sb.select('lab_strategies','or=(id.like.disc_*,id.like.inc_*)&stage=eq.paper&select=*');if(!rows.length)return console.log('no discovered paper strategies');
+// ================= Discovery cycle (v3) =================
+// 1) SCREEN: poora search space ek fixed (permuted) order mein enumerate — random sampling/hash dedupe nahi, sirf cursor save.
+//    Screen period par har FAMILY (same blocks) ka sirf best spec yaad rakho.
+// 2) VALIDATE: sirf har family ka best spec validation data dekhta hai. Bonferroni = validation looks (families) par,
+//    na ki saare screen specs par (jinhone validation data kabhi dekha hi nahi). Power test: test-power.js.
+// 3) LOCKBOX: family-level, ek window mein ek baar. Cycle tab tak dobara nahi chalta jab tak VER na badle ya
+//    ~6 mahine naya data (naya unseen lockbox window) na aa jaaye. Usse zyada chalana = same data ko baar baar khodna.
+export const VER='s3'; // engine/universe/gates badlein to badlo: poora cycle naye sire se
+const KEYS=Object.keys(PV).sort(),EXL=[];for(const s of EX.stopATR)for(const t of EX.targetATR)for(const h of EX.hold)EXL.push({stopATR:s,targetATR:t,hold:h});
+const COMBOS=[];{let off=0;const add=ks=>{const size=ks.reduce((p,k)=>p*PV[k].length,1)*EXL.length;COMBOS.push({ks,off,size});off+=size};
+ for(let a=0;a<KEYS.length;a++)for(let b=a+1;b<KEYS.length;b++){add([KEYS[a],KEYS[b]]);for(let c=b+1;c<KEYS.length;c++)add([KEYS[a],KEYS[b],KEYS[c]])}}
+export const SPACE=COMBOS.reduce((s,c)=>s+c.size,0);
+export function specAt(idx){let lo=0,hi=COMBOS.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(COMBOS[m].off<=idx)lo=m;else hi=m-1}
+ const C=COMBOS[lo];let r=idx-C.off;const exit=EXL[r%EXL.length];r=Math.floor(r/EXL.length);
+ const atoms=C.ks.map(k=>{const v=PV[k][r%PV[k].length];r=Math.floor(r/PV[k].length);return{k,v}});return{atoms,exit}}
+const gcd=(a,b)=>b?gcd(b,a%b):a,PERM=(()=>{let p=Math.floor(SPACE*0.618)|1;while(gcd(p,SPACE)!==1)p+=2;return p})();
+export const permuted=i=>(i*PERM+12345)%SPACE; // bijection: har family jaldi cover ho, crash ke baad cursor se resume
+export function screenOnly(D,sp){const{a0,mid}=span(D),S=metrics(sim(D,signals(D,sp),sp.exit,a0,mid));return{S,pass:S.n>=30&&S.netBps>0&&S.t>=1.5&&S.grossBps>=1.5*S.costBps}}
+// Validation (family ka best spec): t >= z, random baseline, portfolio, stability.
+export function validate(D,sp,z,R){const{a0,mid,lb}=span(D),sig=signals(D,sp),T=sim(D,sig,sp.exit,mid,lb),B=metrics(T);
+ if(B.n<30||B.netBps<=0||B.t<z||B.grossBps<2*B.costBps)return{stage:B.n>=15&&B.netBps>0&&B.pf>=1.3&&B.t>=1.5&&B.grossBps>=2*B.costBps?'incub':'val',m:B,z};
+ const p95=randBase(D,sig,sp.exit,mid,lb,R);if(!(B.netBps>p95))return{stage:'rand',m:B,z,p95};
+ const port=portfolio(T);if(port.net<=0||port.dd>CFG.gates.maxDD)return{stage:'port',m:B,z,p95,port};
+ const stab=stability(D,sp,a0,lb);return{stage:stab.ok?'cand':'fragile',m:B,z,p95,port,stab,vd:diagnose(D,sp,T,mid,lb)}}
+const kvGet=async k=>(await sb.select('lab_kv','k=eq.'+k))[0]?.v,kvSet=(k,v)=>sb.upsert('lab_kv',[{k,v}],'k');
+// Roz ek baar wale kaam (review/paper/diagnose): hourly runs mein dobara data load na ho.
+export async function due(key,hours){const v=await kvGet('due_'+key);if(v&&Date.now()-Date.parse(v.at)<hours*36e5&&!process.env.FORCE)return false;await kvSet('due_'+key,{at:new Date().toISOString()});return true}
+async function discover(){const st0=await kvGet('disc_state');
+ if(st0?.ver===VER&&st0.phase==='done'&&Date.now()-Date.parse(st0.doneAt)<183*864e5&&!process.env.FORCE){
+  console.log(`Cycle ${VER} poora (${st0.doneAt.slice(0,10)}). Naya cycle ~${addDays(st0.doneAt.slice(0,10),183)} (naya lockbox window) ya naye blocks/VER par.`);(await import('node:fs')).writeFileSync('.exhausted','done');return}
+ const D=await load(),N=D.cal.length,{a0,mid,lb}=span(D),t0=Date.now(),budget=(+process.env.BUDGET_MIN||20)*6e4,R=rng(11);
+ let st=st0?.ver===VER&&st0.phase!=='done'?st0:{ver:VER,phase:'screen',cursor:0,best:{},screenPass:0,started:new Date().toISOString(),validated:{},looks0:(await kvGet('val_looks'))?.n||0};
+ console.log(`cycle ${VER} phase ${st.phase} cursor ${st.cursor}/${SPACE}, symbols ${Object.keys(D.S).length}, screen ${D.cal[a0]}→${D.cal[mid]}, validation →${D.cal[lb]}, lockbox →${D.cal[N-1]}`);
+ const save=async()=>{const fams=Object.keys(st.best).length,z=Math.max(2,normInv(.05/Math.max(1,st.looks0+fams))),vals=Object.values(st.validated),c=s=>vals.filter(x=>x===s).length;
+  await kvSet('disc_state',st);await kvSet('hb',{at:new Date().toISOString(),lastBar:D.cal[N-1]});
+  await sb.upsert('lab_strategies',[{id:'_discovery',name:'Discovery engine',stage:'research',wf:{n:st.cursor},updated_at:new Date().toISOString(),
+   verdict:`Cycle ${VER} · ${st.phase} · screened ${st.cursor}/${SPACE} · screen pass ${st.screenPass} (${fams} families) · validated ${vals.length}/${fams} · candidates ${c('cand')} · fragile ${c('fragile')} · portfolio fail ${c('port')} · incubating ${c('incub')} · validation bar t ≥ ${r1(z)} (${st.looks0+fams} looks) · universe ${Object.keys(D.S).length} stocks (point-in-time top ${CFG.top})`}],'id')};
+ let last=Date.now();
+ if(st.phase==='screen'){
+  while(st.cursor<SPACE&&Date.now()-t0<budget){const sp=specAt(permuted(st.cursor++)),r=screenOnly(D,sp);
+   if(r.pass){st.screenPass++;const f=famOf(sp),b=st.best[f];if(!b||r.S.t>b.t)st.best[f]={i:permuted(st.cursor-1),t:r1(r.S.t),n:r.S.n,net:r1(r.S.netBps)}}
+   if(Date.now()-last>180e3){await save();last=Date.now();console.log(new Date().toISOString().slice(11,19),'screened',st.cursor,'pass',st.screenPass,'families',Object.keys(st.best).length)}}
+  if(st.cursor>=SPACE){st.phase='validate';const fams=Object.keys(st.best).length;await kvSet('val_looks',{n:st.looks0+fams});console.log('SCREEN DONE: pass',st.screenPass,'families',fams)}
+  await save()}
+ if(st.phase==='validate'){const fams=Object.entries(st.best).sort((a,b)=>b[1].t-a[1].t),z=Math.max(2,normInv(.05/Math.max(1,st.looks0+fams.length)));
+  let inc=(await sb.select('lab_strategies','id=like.inc_*&stage=eq.testing&select=id')).length;
+  for(const[f,b]of fams){if(st.validated[f]||Date.now()-t0>budget)continue;const sp=specAt(b.i),h=VER+'_'+hash(sp),r=validate(D,sp,z,R),m=r.m;st.validated[f]=r.stage;
+   await sb.upsert('lab_experiments',[{h,atoms:atomsOf(sp),ex:exOf(sp.exit),stage:r.stage,t:r1(m.t),n:m.n,net:r1(m.netBps)}],'h');
+   if(r.stage==='incub'&&inc<10){inc++;await sb.upsert('lab_strategies',[{id:'inc_'+hash(sp),name:'Incubating: '+sp.atoms.map(a=>a.k).join('+'),hypothesis:`Near-miss: ${atomsOf(sp)} | stop/target/hold ${exOf(sp.exit)}`,stage:'testing',params:{...sp,dstart:D.cal[0]},verdict:'Incubation: independent purane data ka intezaar',checks:[],wf:{...wfOf(m),curve:[]},lockbox_from:D.cal[lb],frozen_at:D.cal[N-1],updated_at:new Date().toISOString()}],'id')}
+   if(['port','fragile','cand'].includes(r.stage)){const ck=(id,label,ok,value)=>({id,label,ok,value});
+    const checks=[ck('screen',`Screen (family '${f}' ka best, ${D.cal[a0]}→${D.cal[mid]})`,true,`t ${b.t} · ${b.n} trades`),ck('val',`Validation t ≥ ${r1(z)} (${st.looks0+fams.length} family looks)`,true,r1(m.t)),ck('gross','Gross edge ≥ 2× cost',true,`${r1(m.grossBps)} vs ${r1(m.costBps)} bps`),
+     ck('rand','Random entries ke 95th pct se upar',true,`${r1(m.netBps)} vs ${r1(r.p95)} bps`),ck('port',`Portfolio (max ${CFG.maxPos} positions, ₹${CFG.capital/1e3}k): net>0, DD ≤ ${CFG.gates.maxDD}%`,r.stage!=='port',`₹${r.port.net} · DD ${r.port.dd}% · ${r.port.taken} liye/${r.port.skipped} chhoote`),
+     ...(r.stab?[ck('stab','Stability: 60%+ padosi settings positive, median t ≥ 1.5',r.stab.ok,`${r.stab.share}% · t ${r.stab.med}`)]:[])];
+    const advice=r.stab?advise({stab:r.stab,vd:r.vd}):[`Portfolio mein nuksaan/DD zyada: ${r.port.dd}% (ek saath ${CFG.maxPos} se zyada signal, ya bade losing streaks).`];
+    await sb.upsert('lab_strategies',[{id:'disc_'+hash(sp),name:'Discovered: '+sp.atoms.map(a=>a.k).join('+'),hypothesis:`Auto-discovered: ${atomsOf(sp)} | stop/target/hold ${exOf(sp.exit)} | family ${f} | ${VER}`,stage:r.stage==='cand'?'testing':'rejected',params:sp,
+     verdict:r.stage==='cand'?`Candidate: family '${f}' ka lockbox validation ke end par`:'Rejected: '+advice[0],checks,wf:{...wfOf(m),diag:r.vd,stab:r.stab,advice,port:r.port},lockbox_from:D.cal[lb],updated_at:new Date().toISOString()}],'id')}
+   console.log('VALIDATE',f,atomsOf(sp),exOf(sp.exit),'→',r.stage,'t',r1(m.t),'bps',r1(m.netBps));
+   if(Date.now()-last>180e3){await save();last=Date.now()}}
+  if(fams.every(([f])=>st.validated[f])){await lockboxPhase(D);st.phase='done';st.doneAt=new Date().toISOString();(await import('node:fs')).writeFileSync('.exhausted','done')}
+  await save()}
+ console.log('run khatam: phase',st.phase,'cursor',st.cursor)}
+async function paper(){if(!await due('paper',20))return console.log('paper: aaj ho chuka');const rows=await sb.select('lab_strategies','or=(id.like.disc_*,id.like.inc_*)&stage=eq.paper&select=*');if(!rows.length)return console.log('no discovered paper strategies');
  const D=await load(),N=D.cal.length,x=v=>Math.round(v*10)/10;
  for(const r of rows){const sp=r.params,sig=signals(D,sp);let fz=D.cal.findIndex(d=>d>=r.frozen_at);if(fz<0)fz=N;
   const T=sim(D,sig,sp.exit,Math.max(1,fz),N),cl=T.filter(t=>t.why!=='window'),m=metrics(cl);
@@ -148,8 +176,8 @@ export function reviewOne(D,sp,z,R,lbFrom,canLock=true){const sig=signals(D,sp),
   const lb=D.cal.findIndex(d=>d>=lbFrom),LT=sim(D,sig,sp.exit,lb,D.cal.length),L=metrics(LT),ok=L.n>=15&&L.netBps>0&&L.pf>=1.1;
   return{decision:ok?'paper':'reject',lockOk:ok,m,cons,stab,vd,ld:diagnose(D,sp,LT,lb,D.cal.length),checks:[...checks,ck('lock','Lockbox (family ka ek hi baar): net>0, PF≥1.1',ok,`${L.n} trades, ${Math.round(L.netBps)} bps`)]}}
  return{decision:m.t<.5||m.netBps<=0||!stab.ok?'reject':'wait',m,cons,checks,stab,vd}}
-async function review(){const rows=await sb.select('lab_strategies','id=like.inc_*&stage=eq.testing&select=*');if(!rows.length)return console.log('no incubating strategies');
- const all=await sb.select('lab_strategies','id=like.inc_*&select=id'),z=Math.max(2,normInv(.05/Math.max(1,all.length)));CFG.years=9;const D=await load(),N=D.cal.length,R=rng(3),FL=await famRegistry();
+async function review(){if(!await due('review',20))return console.log('review: aaj ho chuka');const rows=await sb.select('lab_strategies','id=like.inc_*&stage=eq.testing&select=*');if(!rows.length)return console.log('no incubating strategies');
+ const all=await sb.select('lab_strategies','id=like.inc_*&select=id'),z=Math.max(2,normInv(.05/Math.max(1,all.length)));const D=await load({years:9}),N=D.cal.length,R=rng(3),FL=await famRegistry();
  for(const r of rows){const f=famOf(r.params),o=reviewOne(D,r.params,z,R,r.lockbox_from,famOpen(FL,f,r.lockbox_from)),m=o.m,up={id:r.id,name:r.name,updated_at:new Date().toISOString()};
   if(m)up.wf={n:m.n,netBps:r1(m.netBps),grossBps:r1(m.grossBps),costBps:r1(m.costBps),t:r1(m.t),pf:r1(m.pf),dd:r1(m.dd),win:r1(m.win),net:Math.round(m.net),curve:m.curve.filter((_,j)=>j%Math.ceil(m.curve.length/50||1)===0).map(Math.round)};
   if(o.checks)up.checks=o.checks;if(up.wf){up.wf.stab=o.stab;up.wf.diag=o.vd;if(o.ld)up.wf.lockDiag=o.ld;up.wf.advice=advise({stab:o.stab,vd:o.vd,ld:o.ld,lockOk:o.lockOk,reopen:addDays(D.cal[N-1],183)})}
@@ -159,9 +187,10 @@ async function review(){const rows=await sb.select('lab_strategies','id=like.inc
   else up.verdict='Incubation: '+(o.why||('abhi pass nahi: '+o.checks.filter(c=>!c.ok).map(c=>c.label).join(', ')));
   await sb.upsert('lab_strategies',[up],'id');console.log(r.id,o.decision,up.verdict)}}
 // Purane (pehle se lockbox khule) strategies ka sirf diagnosis — stage/decision nahi badalta.
-async function diagnoseOld(){const rows=(await sb.select('lab_strategies','or=(id.like.disc_*,id.like.inc_*)&lockbox_opened_at=not.is.null&select=id,params,wf,stage,lockbox_from')).filter(r=>r.params?.atoms&&!r.wf?.lockDiag);
+async function diagnoseOld(){if(!await due('diagnose',20))return console.log('diagnose: aaj ho chuka');const rows=(await sb.select('lab_strategies','or=(id.like.disc_*,id.like.inc_*)&lockbox_opened_at=not.is.null&select=id,params,wf,stage,lockbox_from')).filter(r=>r.params?.atoms&&!r.wf?.lockDiag);
  if(!rows.length)return console.log('diagnose: kuch baaki nahi');const D=await load(),{N,lb,mid,a0}=span(D);
  for(const r of rows){const sp=r.params,sig=signals(D,sp),lf=Math.max(lb,D.cal.findIndex(d=>d>=r.lockbox_from)),vd=diagnose(D,sp,sim(D,sig,sp.exit,mid,lb),mid,lb),
    ld=diagnose(D,sp,sim(D,sig,sp.exit,lf,N),lf,N),stab=stability(D,sp,a0,lb),ok=r.stage==='paper';
   await sb.upsert('lab_strategies',[{id:r.id,wf:{...r.wf,diag:vd,lockDiag:ld,stab,advice:advise({stab,vd,ld,lockOk:ok,reopen:addDays(D.cal[N-1],183)})},updated_at:new Date().toISOString()}],'id');console.log('diagnosed',r.id,stab.ok?'stable':'fragile')}}
-if(process.argv[1]?.endsWith('discover.js')){if(process.argv[2]==='diagnose'){await diagnoseOld();process.exit(0)}if(process.argv[2]==='paper')await paper();else if(process.argv[2]==='discover')await discover();else if(process.argv[2]==='review')await review();else console.log('usage: node discover.js discover|paper')}
+if(process.argv[1]?.split('/').pop()==='discover.js'){const{tracked}=await import('./health.js'),cmd=process.argv[2],F={discover,review,paper,diagnose:diagnoseOld}[cmd];
+ if(!F)console.log('usage: node discover.js discover|review|diagnose|paper');else{await tracked('stock_'+cmd,F);process.exit(0)}}

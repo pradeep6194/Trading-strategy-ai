@@ -1,5 +1,5 @@
 // Sanity: option lab. (1) BS put-call parity (2) expiry calendar (3) random-walk data par koi option strategy stability tak pass na ho.
-import { bs, expiryCalendar, prepOpt, sample, experiment, hashO, span, stability, sim, OPT, attachReal, premium } from './options.js';
+import { bs, expiryCalendar, prepOpt, sample, experiment, hashO, span, stability, sim, OPT, attachReal, premium, SPACE, specAt, permuted, spaceSize } from './options.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import os from 'node:os';
@@ -52,5 +52,8 @@ if (sp2.mid !== D2.rStart) fail('validation real period se shuru nahi hua ' + sp
 const avg = a => a.reduce((s, t) => s + t.netBps, 0) / a.length;
 console.log('real path: trades', TR.length, 'avg bps real', avg(TR).toFixed(0), 'vs model', avg(TM).toFixed(0));
 if (Math.abs(avg(TR) - avg(TM)) > 400) fail('real vs model alignment bahut alag');
+if (SPACE !== spaceSize()) fail('SPACE ' + SPACE + ' vs ' + spaceSize());
+{ const seen = new Uint8Array(SPACE), hs = new Set(); for (let c = 0; c < SPACE; c++) { const i = permuted(c); if (seen[i]) fail('perm repeat'); seen[i] = 1; }
+  for (let i = 0; i < SPACE; i += 11) { const h = hashO(specAt(i)); if (hs.has(h)) fail('specAt dup'); hs.add(h); } console.log('enumeration ok:', SPACE); }
 console.log(passed ? 'FAIL: random data par option strategy pass hui' : 'OK: random data par option sab reject');
 process.exit(passed ? 1 : 0);

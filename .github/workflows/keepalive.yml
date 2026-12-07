@@ -1,0 +1,19 @@
+name: keepalive
+# GitHub public repo mein 60 din commit na ho to scheduled workflows band kar deta hai.
+# Ye har mahine saare scheduled workflows ko dobara "enable" karta hai, jisse timer reset hota hai (koi commit nahi).
+on:
+  schedule:
+    - cron: '41 4 1 * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for wf in discover.yml options.yml research.yml watch.yml intraday.yml keepalive.yml; do
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/enable" && echo "enabled $wf" || echo "skip $wf"
+          done
