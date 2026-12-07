@@ -35,6 +35,16 @@ http.createServer(async (req, res) => {
         today: trades.reduce((sum, trade) => sum + Number(trade.net || 0), 0)
       });
     }
+    // Ek cycle (jaise s4, o3) mein validation tak pahunchi har family: top 40 (t se) + har stage ki ginti
+    const vm = req.url.match(/^\/api\/validated\/([a-z]\d{1,2})$/);
+    if (vm) {
+      const [rows, all] = await Promise.all([
+        sb.select('lab_experiments', `h=like.${vm[1]}%5C_*&select=atoms,ex,stage,t,n,net&order=t.desc&limit=40`),
+        sb.select('lab_experiments', `h=like.${vm[1]}%5C_*&select=stage`)
+      ]);
+      const counts = {}; for (const r of all) counts[r.stage] = (counts[r.stage] || 0) + 1;
+      return J(res, { rows, counts, total: all.length });
+    }
     const match = req.url.match(/^\/api\/strategy\/([\w-]+)/);
     if (match) {
       const [strategies, trades] = await Promise.all([

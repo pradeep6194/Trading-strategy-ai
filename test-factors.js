@@ -52,4 +52,20 @@ for (const seed of [3, 4]) {
   if (!(s15.dd < s0.dd)) fail('vol target ne DD kam nahi kiya');
   if (s0.ann !== s0b.ann || s0.exposure !== 100) fail('vt=0 purane basket jaisa nahi');
 }
+// Achaanak crash (COVID jaisa): shant market, phir ek quarter ke beech 25 din tez girawat + bahut volatility.
+// Quarterly rebalance par bhi weekly exposure update se crash ke dauraan nuksaan kam hona chahiye (3 seeds ka average).
+{ const crashLoss = (seed, vt) => {
+    const R = rng(seed), n = 1400, nst = 60, N = [10000], c = [], crash = 1003; // 1003: rebalance (63) ke beech
+    const nr = []; for (let i = 1; i < n; i++) { const inC = i >= crash && i < crash + 25; nr.push((inC ? -0.012 : 0.0004) + (R() - 0.5) * (inC ? 0.12 : 0.025)); N.push(N[i - 1] * (1 + nr[i - 1])); }
+    for (let s2 = 0; s2 < nst; s2++) { const a = [100], b = 0.8 + R() * 0.4; for (let i = 1; i < n; i++) a.push(a[i - 1] * (1 + b * nr[i - 1] + (R() - 0.5) * 0.03)); c.push(a); }
+    const cal = Array.from({ length: n }, (_, i) => new Date(Date.UTC(2016, 0, 1) + i * 864e5).toISOString().slice(0, 10));
+    const D = { cal, N, STK: { names: c.map((_, i) => 'S' + i), c, elig: null }, SEC: { names: [], c: [], elig: null } };
+    const B = basket(D, { type: 'mom', L: 126, skip: 0, K: 10, reb: 63, filt: 0, vt }, 300, n); let eq = 1;
+    B.idx.forEach((k, j) => { if (k >= crash && k < crash + 25) eq *= 1 + B.ret[j]; });
+    return (1 - eq) * 100;
+  };
+  const avg = vt => [31, 7, 99].reduce((s, sd) => s + crashLoss(sd, vt), 0) / 3, l0 = avg(0), l20 = avg(20);
+  console.log(`  achaanak crash (quarterly rebalance): crash ke 25 din ka loss ${l0.toFixed(1)}% (vt 0) -> ${l20.toFixed(1)}% (vt 20, weekly update)`);
+  if (!(l20 < 0.75 * l0)) fail('weekly vol target ne achaanak crash ka nuksaan kaafi kam nahi kiya');
+}
 console.log('OK: baskets test');

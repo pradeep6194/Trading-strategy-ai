@@ -17,7 +17,7 @@ import { regimes, regimeCheck } from './regime.js';
 import { liveCheck } from './live.js';
 import { indexMap, daily } from './upstox.js';
 
-export const FVER = 'f2'; // f2: momentum ke volatility-target (DD control) versions
+export const FVER = 'f3'; // f3: volatility target har hafte update (21/63-din vol ka max)
 export const YEARS = 10;
 export const GRID = {
   mom: { L: [63, 126, 252], skip: [0, 21], K: [10, 20], reb: [21, 63], filt: [0, 1], vt: [0, 15, 20] },
@@ -90,9 +90,15 @@ function pick(U, sp, i, R, old = [], keep = 0) {
 export const entryCost = K => { const n = CFG.capital / K; return cost(100, 100, n / 100) / CFG.capital; };
 
 // Daily simulation [from, to). R diya ho to ranking ki jagah random K (baseline).
-// vt (sirf momentum): volatility target % (saalana). Har rebalance par pichhle 63 din ki basket volatility se exposure
-// e = min(1, vt / vol); baaki paisa cash. e badalne ka kharcha bhi gina jaata hai. vt=0 = hamesha poora invested.
+// vt (sirf momentum): volatility target % (saalana). Exposure e = min(1, vt / vol), baaki cash. vol = 21-din aur 63-din
+// basket volatility mein se jo zyada ho (crash jaldi pakde). e har rebalance par aur beech mein HAR HAFTE (5 din) update hota hai;
+// har badlaav ka kharcha gina jaata hai. vt=0 = hamesha poora invested.
 const rtCost = n => n > 0 ? cost(100, 100, n / 100) / CFG.capital : 0; // round trip, capital ke fraction mein
+function volNow(raw, N, k) {
+  const v = a => sd(a) * Math.sqrt(252) * 100;
+  let a = raw.slice(-63); if (a.length < 20) { a = []; for (let j = Math.max(1, k - 63); j < k; j++) a.push(N[j] / N[j - 1] - 1); }
+  return Math.max(v(a), a.length >= 21 ? v(a.slice(-21)) : 0);
+}
 export function basket(D, sp, from, to, R = null, keep = 0) {
   const U = universe(D, sp.type), N = D.N, ma = D.ma200 ??= sma200(N), vt = sp.vt || 0, C = CFG.capital;
   let hold = [], entries = 0, rebs = 0, e = 1; const ret = [], ex = [], idx = [], raw = [], ens = [];
@@ -104,13 +110,15 @@ export function basket(D, sp, from, to, R = null, keep = 0) {
       rebs++; const i = k - 1, off = sp.filt && !(N[i] > ma[i]);
       const nw = off ? [] : pick(U, sp, i, R, hold, keep) || []; const old = new Set(hold), add = nw.filter(h => !old.has(h)).length, cont = nw.length - add;
       let eNew = 1;
-      if (vt && nw.length) {
-        let a = raw.slice(-63); if (a.length < 20) { a = []; for (let j = Math.max(1, k - 63); j < k; j++) a.push(N[j] / N[j - 1] - 1); }
-        const vol = sd(a) * Math.sqrt(252) * 100; eNew = vol > 0 ? Math.min(1, vt / vol) : 1;
-      }
+      if (vt && nw.length) { const vol = volNow(raw, N, k); eNew = vol > 0 ? Math.min(1, vt / vol) : 1; }
       const pos = nw.length ? C * eNew / nw.length : 0;
       r -= add * rtCost(pos) + (hold.length && cont ? cont * rtCost(Math.abs(eNew - e) * C / nw.length) / 2 : 0);
       entries += add; hold = nw; e = eNew; if (nw.length) ens.push(eNew);
+    } else if (vt && hold.length && (k - from) % 5 === 0) {
+      // hafte mein ek baar: holdings wahi, sirf exposure (vol ke hisaab se)
+      const vol = volNow(raw, N, k), eNew = vol > 0 ? Math.min(1, vt / vol) : 1;
+      if (Math.abs(eNew - e) >= 0.05) { r -= hold.length * rtCost(Math.abs(eNew - e) * C / hold.length) / 2; e = eNew; }
+      ens.push(e);
     }
     ret.push(r); ex.push(r - (N[k] / N[k - 1] - 1)); idx.push(k);
   }
