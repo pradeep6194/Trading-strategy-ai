@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: "discovery kitne minute (default 200)"
+        description: "discovery kitne minute (default 15)"
         required: false
-        default: "200"
+        default: "15"
   schedule:
     - cron: '25 10 * * 1-5'   # roz 15:55 IST: calib + paper (poore din ka data)
     - cron: '*/20 * * * *'    # har 20 min: missing data fetch + discovery
@@ -28,7 +28,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      BUDGET_MIN: ${{ github.event.inputs.minutes || '200' }}
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '15' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: optdata
-          key: optdata-${{ steps.dt.outputs.d }}
+          key: optdata-${{ github.run_id }}
       - run: node options.js calib
         if: ${{ always() && github.event.schedule != '*/20 * * * *' }}
       - run: node options.js paper
