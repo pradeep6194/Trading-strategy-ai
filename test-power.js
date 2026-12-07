@@ -106,4 +106,38 @@ function sData(edge, seed) {
   if (res['0|21'] || res['0|22']) fail('spread: bina edge ke pass hua');
   if (!res['0.6|21'] || !res['0.6|22']) fail('spread: saaf directional edge nahi pakda');
 }
+// ---------- Iron condor (expiry din) aur positional bull put (expiry tak) ----------
+// volData: VIX = asli vol x vmult (vmult > 1 = option mehenge = bechne ka edge). driftData: har din drift% upar, shukravaar reset.
+function volData(vmult, seed) {
+  const R = rng(seed), nb = [], vb = []; let px = 18000;
+  for (let t = Date.parse('2022-01-03'), n = 0; n < 900; t += 864e5) {
+    const d = new Date(t), w = d.getUTCDay(); if (w < 1 || w > 5) continue; n++; const ds = d.toISOString().slice(0, 10);
+    px *= 1 + (R() - 0.5) * 0.006;
+    for (let m = 555; m <= 925; m += 5) { const o = px; px *= 1 + (R() - 0.5) * 0.0024; const h = Math.max(o, px) * (1 + R() * 4e-4), l = Math.min(o, px) * (1 - R() * 4e-4);
+      nb.push({ d: ds, m, o, h, l, c: px }); vb.push({ d: ds, m, c: 9.9 * vmult }); }
+  }
+  return O.prepOpt(nb, vb);
+}
+// Nifty level ke aas-paas; har din `drift`% upar (bull put positional ka planted edge)
+function driftData(drift, seed) {
+  const R = rng(seed), nb = [], vb = []; let px = 18000;
+  for (let t = Date.parse('2022-01-03'), n = 0; n < 900; t += 864e5) {
+    const d = new Date(t), w = d.getUTCDay(); if (w < 1 || w > 5) continue; n++; const ds = d.toISOString().slice(0, 10);
+    px = w === 5 ? 18000 * (1 + (R() - 0.5) * 0.006) : px * (1 + (R() - 0.5) * 0.006); // shukravaar reset (koi position khuli nahi)
+    for (let m = 555; m <= 925; m += 5) { const o = px; px *= 1 + (R() - 0.5) * 0.0024 + drift / 100 / 75; const h = Math.max(o, px) * (1 + R() * 4e-4), l = Math.min(o, px) * (1 - R() * 4e-4);
+      nb.push({ d: ds, m, o, h, l, c: px }); vb.push({ d: ds, m, c: 11 }); }
+  }
+  return O.prepOpt(nb, vb);
+}
+{ const sp0 = O.OPT.spreadPct; O.OPT.spreadPct = 0.3; const run = (D, sp) => { const sc = O.screenOnly(D, sp, 1); return sc.pass ? O.validate(D, sp, Z, rng(3), 1) : { stage: 'screen', m: sc.S }; };
+  const icS = { atoms: [{ k: 'dtelo', v: 0 }, { k: 'tw', v: 1 }], kind: 'ic', dir: 'IC', otm: 1, exit: { sl: 100, tp: 60, hold: 72 } };
+  const psS = { atoms: [{ k: 'dtehi', v: 3 }], kind: 'cs', dir: 'PE', otm: 0, exit: { sl: 200, tp: 60, hold: O.HOLD_EXP } }, past = st => !['screen', 'val'].includes(st);
+  const r = { ic0: [5, 6].map(sd => run(volData(1, sd), icS)), ic1: [5, 6].map(sd => run(volData(3.5, sd), icS)), p0: [5, 6].map(sd => run(driftData(0, sd), psS)), p1: [5, 6].map(sd => run(driftData(0.3, sd), psS)) };
+  for (const [k, a] of Object.entries(r)) console.log(`  ${k.startsWith('ic') ? 'iron condor OTM1 (expiry din), VIX ' + (k === 'ic0' ? '1x' : '3.5x') : 'positional bull put, drift ' + (k === 'p0' ? '0' : '0.3%/din')}: ${a.map(x => `${x.stage} t ${x.m.t.toFixed(1)}`).join(' | ')}`);
+  O.OPT.spreadPct = sp0;
+  if ([...r.ic0, ...r.p0].some(x => past(x.stage))) fail('condor/positional: bina edge ke validation paar');
+  if (!r.ic1.some(x => past(x.stage))) fail('iron condor: saaf vol premium (3.5x) bhi nahi pakda');
+  if (!r.p1.every(x => past(x.stage))) fail('positional: saaf drift edge nahi pakda');
+  console.log('  (condor ki pakad kamzor: validation mein sirf ~58 expiry din — chhota edge real data par saabit karna mushkil)');
+}
 console.log('OK: power test — saaf edge pakda gaya, bina edge ke kuch pass nahi hua');

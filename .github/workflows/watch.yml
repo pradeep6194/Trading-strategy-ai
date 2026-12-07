@@ -7,7 +7,7 @@ on:
         required: false
         default: "5"
   # Schedule nahi: ticker.yml market ke samay (weekday 03:30-09:30 UTC) main branch se dispatch karta hai.
-  # Apna cron purane commit par chal raha tha (spreads job gayab).
+  # Apna cron GitHub par ~1 ghanta late chalta tha (market ka pehla ghanta chhoot-ta).
 
 concurrency:
   group: market-watch-${{ github.ref }}

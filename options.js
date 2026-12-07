@@ -191,6 +191,8 @@ const A = {
   dtelo: (D, Y, i, v, s) => Y.dte <= v,
   dtehi: (D, Y, i, v, s) => Y.dte >= v,
 };
+// Bina-disha wale blocks (iron condor/fly ke liye)
+export const ND = new Set(['squeeze', 'vixup', 'vixdn', 'vixlo', 'vixhi', 'tw', 'dtelo', 'dtehi']);
 export const PV = { orb: [15, 30], gap: [0.2, 0.5], gapf: [0.3, 0.6], ema: [9, 20], mom: [3, 6], dtr: [10, 20, 50], pdb: [0], pdir: [0], squeeze: [0.4, 0.6],
   vixup: [0, 0.03], vixdn: [0, 0.03], vixlo: [13, 16], vixhi: [16, 20], tw: [1, 2, 3], dtelo: [0, 1], dtehi: [2, 3] };
 export const EX = { sl: [25, 40], tp: [40, 80, 150], hold: [6, 12, 24] }; // premium % stop/target, max bars (5 min)
@@ -200,26 +202,32 @@ export const atomsOf = sp => sp.atoms.map(a => a.k + ':' + a.v).join('|');
 // Credit spread (sp.kind === 'cs'): sp.dir wala option BECHO (ATM ya OTM1) aur width points aage wala kharido (risk limited).
 // Bear call (CE becho) = bearish/sideways signal; bull put (PE becho) = bullish signal. Width: ATM short 100, OTM1 short 50 —
 // taaki wing hamesha ATM se max 100 point par rahe (real data download range ke andar; warna tez move wale hafte chhoot jaate = bias).
-export const isCS = sp => sp.kind === 'cs';
+export const isCS = sp => sp.kind === 'cs', isIC = sp => sp.kind === 'ic', isMulti = sp => isCS(sp) || isIC(sp);
+// Positional: hold >= HOLD_EXP = expiry din (15:15) tak, raat bhar ke gap ke saath.
+export const HOLD_EXP = 9999, isPos = sp => isMulti(sp) && sp.exit.hold >= HOLD_EXP;
 export const widthOf = sp => sp.otm ? 50 : 100;
-export const sideOf = sp => isCS(sp) ? (sp.dir === 'CE' ? -1 : 1) : (sp.dir === 'CE' ? 1 : -1);
-export const EXC = { sl: [50, 100, 200], tp: [30, 60], hold: [12, 72] }; // credit ka % nuksaan/kamaai, max bars (72 = poora din)
-const exGrid = sp => isCS(sp) ? EXC : EX;
-export const exOf = sp => isCS(sp) ? `SELL ${sp.dir} ${sp.otm ? 'OTM1' : 'ATM'} w${widthOf(sp)} sl${sp.exit.sl}/tp${sp.exit.tp}/h${sp.exit.hold}`
+export const sideOf = sp => isIC(sp) ? 1 : isCS(sp) ? (sp.dir === 'CE' ? -1 : 1) : (sp.dir === 'CE' ? 1 : -1);
+export const EXC = { sl: [50, 100, 200], tp: [30, 60], hold: [12, 72, 9999] }; // credit ka % nuksaan/kamaai, max bars (72 = poora din, 9999 = expiry tak positional)
+const exGrid = sp => isMulti(sp) ? EXC : EX;
+const hTxt = sp => isPos(sp) ? 'expiry' : sp.exit.hold;
+export const exOf = sp => isIC(sp) ? `IRON ${sp.otm ? 'CONDOR OTM1' : 'FLY ATM'} w${widthOf(sp)} sl${sp.exit.sl}/tp${sp.exit.tp}/h${hTxt(sp)}`
+  : isCS(sp) ? `SELL ${sp.dir} ${sp.otm ? 'OTM1' : 'ATM'} w${widthOf(sp)} sl${sp.exit.sl}/tp${sp.exit.tp}/h${hTxt(sp)}`
   : `${sp.dir} ${sp.otm ? 'OTM1' : 'ATM'} sl${sp.exit.sl}/tp${sp.exit.tp}/h${sp.exit.hold}`;
-export const famOf = sp => (isCS(sp) ? 'cs' : '') + sp.dir + ':' + sp.atoms.map(a => a.k).join('+');
+export const famOf = sp => (isIC(sp) ? 'ic' : (isCS(sp) ? 'cs' : '') + sp.dir) + ':' + sp.atoms.map(a => a.k).join('+');
 export function sample(R) {
   const ks = Object.keys(A), n = R() < 0.4 ? 2 : 3, at = [];
   while (at.length < n) { const k = pick(ks.filter(k => !at.some(x => x.k === k)), R); at.push({ k, v: pick(PV[k], R) }); }
   at.sort((a, b) => a.k < b.k ? -1 : 1);
   const dir = R() < 0.5 ? 'CE' : 'PE', otm = R() < 0.5 ? 1 : 0;
-  if (R() < 0.5) return { atoms: at, kind: 'cs', dir, otm, exit: { sl: pick(EXC.sl, R), tp: pick(EXC.tp, R), hold: pick(EXC.hold, R) } };
+  const exC = { sl: pick(EXC.sl, R), tp: pick(EXC.tp, R), hold: pick(EXC.hold, R) }, u = R();
+  if (u < 0.25 && at.every(a => ND.has(a.k))) return { atoms: at, kind: 'ic', dir: 'IC', otm, exit: exC };
+  if (u < 0.6) return { atoms: at, kind: 'cs', dir, otm, exit: exC };
   return { atoms: at, dir, otm, exit: { sl: pick(EX.sl, R), tp: pick(EX.tp, R), hold: pick(EX.hold, R) } };
 }
-export function spaceSize() {
-  const m = Object.keys(PV).map(k => PV[k].length), ex = EXC.sl.length * EXC.tp.length * EXC.hold.length * 2 * 2; let s2 = 0, s3 = 0; // o4: sirf spreads
-  for (let a = 0; a < m.length; a++) for (let b = a + 1; b < m.length; b++) { s2 += m[a] * m[b]; for (let c = b + 1; c < m.length; c++) s3 += m[a] * m[b] * m[c]; }
-  return (s2 + s3) * ex;
+export function spaceSize() { // alag tarike se gin kar (test: SPACE se mel)
+  const ex = EXC.sl.length * EXC.tp.length * EXC.hold.length * 2, cnt = ks => { const m = ks.map(k => PV[k].length); let s1 = 0, s2 = 0, s3 = 0;
+    for (let a = 0; a < m.length; a++) { s1 += m[a]; for (let b = a + 1; b < m.length; b++) { s2 += m[a] * m[b]; for (let c = b + 1; c < m.length; c++) s3 += m[a] * m[b] * m[c]; } } return s1 + s2 + s3; };
+  const ks = Object.keys(PV); return cnt(ks) * ex * 2 + cnt(ks.filter(k => ND.has(k))) * ex;
 }
 
 // Har din ka pehla entry bar (ya -1). Ek din mein max ek trade.
@@ -262,47 +270,65 @@ function tradeReal(D, sp, j, i) {
   return { s: 'NIFTY', j, ei: e, xi: e + w.k, e: w.entry, ex: w.x, K, q, gross, cost, net, why: w.why, real: true, netBps: net / n * 1e4, grossBps: gross / n * 1e4, costBps: cost / n * 1e4 };
 }
 // Ek trade: bar i par signal, i+1 open par entry, strike entry par fix. Real premium ho to real, warna MODEL (sirf screen period mein).
-// ---------- Credit spread ----------
-// sb/wb: short aur wing ke bars (same 5-min index), bar = {m,o,h,l,c} ya null. Value = band karne ka kharcha (short wapas kharido, wing becho).
-// Spread ki value underlying ke saath ek hi disha mein chalti hai: bura extreme = dono legs ka high, achha = dono ka low
-// (alag-alag extremes milana, jaise short ka low - wing ka high, nakli munafa deta hai). Stop/target ke bad fill bhi lagte hain.
-export function walkCS(sb, wb, sp) {
-  const W = widthOf(sp); if (!sb[0] || !wb[0]) return null;
-  const eS = fillSell(sb[0].o), eW = fillBuy(wb[0].o), credit = eS - eW; if (!(credit >= 1) || credit >= W) return null;
+// ---------- Multi-leg (credit spread 'cs', iron condor 'ic'), intraday ya positional (expiry tak) ----------
+// legs: [{ bars, sign (+1 becha, -1 kharida), call }], bars[k] = {m,o,h,l,c} ya null; sab legs ka index same 5-min bar.
+// Har bar par do realizable haalat: U = underlying high (CE legs high, PE legs low), Dn = underlying low (ulta).
+// Stop = dono mein se zyada band-karne-ka-kharcha (conservative). Target sirf bar ke CLOSE par (saare legs lagbhag ek saath) —
+// alag-alag legs ke high/low milaakar (ya illiquid leg ka akela spike) nakli target nahi banta.
+export function walkLegs(L, sp, W) {
+  if (!L.every(l => l.bars[0])) return null;
+  const n = L[0].bars.length, open = (x, sgn) => sgn > 0 ? fillSell(x) : -fillBuy(x);
+  const credit = L.reduce((a, l) => a + open(l.bars[0].o, l.sign), 0); if (!(credit >= 1) || credit >= W) return null;
+  const val = (k, f) => L.reduce((a, l) => { const p = f(l.bars[k], l.call); return a + (l.sign > 0 ? fillBuy(p) : -fillSell(p)); }, 0);
   const stopV = credit * (1 + sp.exit.sl / 100), tgtV = credit * (1 - sp.exit.tp / 100), cl = v => Math.min(W, Math.max(0, v));
-  let xv = null, xs = eS, xw = eW, why = 'eod', k = 0, last = 0;
-  for (; k < sb.length; k++) {
-    const a = sb[k], b = wb[k]; if (!a || !b) continue; last = k;
-    if (fillBuy(a.h) - fillSell(b.h) >= stopV) { xv = cl(Math.max(stopV, fillBuy(a.o) - fillSell(b.o))); why = 'stop'; xs = fillBuy(a.h); xw = fillSell(b.h); break; }
-    if (fillBuy(a.l) - fillSell(b.l) <= tgtV) { xv = cl(tgtV); why = 'target'; xs = fillBuy(a.l); xw = fillSell(b.l); break; }
-    if (k + 1 >= sp.exit.hold || a.m >= OPT.eod) { xs = fillBuy(a.c); xw = fillSell(b.c); xv = cl(xs - xw); why = k + 1 >= sp.exit.hold ? 'time' : 'eod'; break; }
+  let xv = null, why = 'eod', k = 0, last = 0, xf = (b) => b.c;
+  for (; k < n; k++) {
+    if (!L.every(l => l.bars[k])) continue; last = k;
+    const vU = val(k, (b, c) => c ? b.h : b.l), vD = val(k, (b, c) => c ? b.l : b.h);
+    if (Math.max(vU, vD) >= stopV) { xv = cl(Math.max(stopV, val(k, b => b.o))); why = 'stop'; xf = b => b.o; break; }
+    if (val(k, b => b.c) <= tgtV) { xv = cl(tgtV); why = 'target'; break; }
+    if (k + 1 >= sp.exit.hold) { xv = cl(val(k, b => b.c)); why = 'time'; break; }
   }
-  if (xv === null) { k = last; xs = fillBuy(sb[k].c); xw = fillSell(wb[k].c); xv = cl(xs - xw); }
-  return { credit, xv, eS, eW, xs, xw, why, k, W };
+  if (xv === null) { k = last; xv = cl(val(k, b => b.c)); why = sp.exit.hold >= HOLD_EXP ? 'expiry' : 'eod'; }
+  const legs = L.map(l => ({ sign: l.sign, e: l.sign > 0 ? fillSell(l.bars[0].o) : fillBuy(l.bars[0].o), x: l.sign > 0 ? fillBuy(xf(l.bars[k], l.call)) : fillSell(xf(l.bars[k], l.call)) }));
+  return { credit, xv, why, k, W, legs };
 }
-// P&L: (credit - band karne ka kharcha) x lot; return = margin (max loss = width - credit) par.
-export function csResult(w, q) {
-  const gross = (w.credit - w.xv) * q, cost = optCost(w.xs, w.eS, q) + optCost(w.eW, w.xw, q), net = gross - cost, n = (w.W - w.credit) * q;
+// P&L: (credit - band karne ka kharcha) x lot; return = margin (max loss = width - credit) par. Cost har leg ka.
+export function legsResult(w, q) {
+  const gross = (w.credit - w.xv) * q, cost = w.legs.reduce((a, l) => a + (l.sign > 0 ? optCost(l.x, l.e, q) : optCost(l.e, l.x, q)), 0), net = gross - cost, n = (w.W - w.credit) * q;
   return { gross, cost, net, netBps: net / n * 1e4, grossBps: gross / n * 1e4, costBps: cost / n * 1e4, margin: n };
 }
-const legKs = (S0, sp) => { const K = strikeOf(S0, sp), Kw = K + (sp.dir === 'CE' ? 1 : -1) * widthOf(sp); return [K, Kw]; };
-function tradeCS(D, sp, j, i, ivMult) {
-  const Y = D.days[j], e = i + 1, [K, Kw] = legKs(D.o[e], sp), call = sp.dir === 'CE'; let sb, wb;
-  if (D.rStart != null && j >= D.rStart) {
-    if (!Y.real) return null;
-    const get = k0 => { const C = D.RD.get(`${Y.rexp}|${sp.dir}|${k0}`); if (!C) return null; const out = [];
-      for (let k = e; k < Y.e; k++) { const o = (k - C.s0) * 5; out.push(C.a[o] > 0 ? { m: D.m[k], o: C.a[o], h: C.a[o + 1], l: C.a[o + 2], c: C.a[o + 3] } : null); } return out; };
-    sb = get(K); wb = get(Kw); if (!sb || !wb) return null;
-  } else {
-    const bars = k0 => { const out = []; for (let k = e; k < Y.e; k++) { const mEnd = D.m[k] + 5, px = (S, m) => premium(S, k0, Y.dte, m, D.vix[k], call, ivMult);
-      out.push({ m: D.m[k], o: px(D.o[k], D.m[k]), h: px(call ? D.h[k] : D.l[k], mEnd), l: px(call ? D.l[k] : D.h[k], mEnd), c: px(D.c[k], mEnd) }); } return out; };
-    sb = bars(K); wb = bars(Kw);
-  }
-  const w = walkCS(sb, wb, sp); if (!w) return null; const r = csResult(w, OPT.lot);
-  return { s: 'NIFTY', j, ei: e, xi: e + w.k, e: w.credit, ex: w.xv, K, Kw, q: OPT.lot, why: w.why, real: !!Y.real && D.rStart != null && j >= D.rStart, ...r };
+// Legs ke strikes: cs = [becha, kharida]; ic = CE [becha, kharida] + PE [becha, kharida]. Wing ATM se max 100 point (real data range ke andar).
+export function legSpecs(S0, sp) {
+  const atm = Math.round(S0 / OPT.step) * OPT.step, W = widthOf(sp), off = sp.otm ? OPT.step : 0;
+  const side = ty => { const c = ty === 'CE', K = atm + (c ? off : -off); return [{ ty, K, sign: 1 }, { ty, K: K + (c ? W : -W), sign: -1 }]; };
+  return isIC(sp) ? [...side('CE'), ...side('PE')] : side(sp.dir);
 }
-export function trade(D, sp, j, i, ivMult) {
-  if (isCS(sp)) return tradeCS(D, sp, j, i, ivMult);
+// Trade kis din tak chalega: intraday = wahi din; positional = expiry din (dte 0). Window (to) se bahar = trade nahi (lockbox leak nahi).
+const endDay = (D, sp, j) => isPos(sp) ? j + Math.max(0, D.days[j].dte) : j;
+function tradeLegs(D, sp, j, i, ivMult, to = D.days.length) {
+  const Y = D.days[j], e = i + 1, jx = endDay(D, sp, j); if (jx >= to || jx >= D.days.length) return null;
+  const end = D.days[jx].e, real = D.rStart != null && j >= D.rStart, LS = legSpecs(D.o[e], sp);
+  const keep = k => D.m[k] <= OPT.eod || D.di[k] < jx; // aakhri din 15:15 ke baad nahi
+  let L;
+  if (real) {
+    if (!Y.real || D.days[jx].rexp !== Y.rexp) return null;
+    L = LS.map(x => { const C = D.RD.get(`${Y.rexp}|${x.ty}|${x.K}`); if (!C) return null; const bars = [];
+      for (let k = e; k < end; k++) if (keep(k)) { const o = (k - C.s0) * 5; bars.push(o >= 0 && C.a[o] > 0 ? { m: D.m[k], o: C.a[o], h: C.a[o + 1], l: C.a[o + 2], c: C.a[o + 3] } : null); }
+      return { bars, sign: x.sign, call: x.ty === 'CE' }; });
+    if (L.some(l => !l)) return null;
+  } else {
+    L = LS.map(x => { const call = x.ty === 'CE', bars = [];
+      for (let k = e; k < end; k++) if (keep(k)) { const dte = D.days[D.di[k]].dte, mEnd = D.m[k] + 5, px = (S, m) => premium(S, x.K, dte, m, D.vix[k], call, ivMult);
+        bars.push({ m: D.m[k], o: px(D.o[k], D.m[k]), h: px(call ? D.h[k] : D.l[k], mEnd), l: px(call ? D.l[k] : D.h[k], mEnd), c: px(D.c[k], mEnd) }); }
+      return { bars, sign: x.sign, call }; });
+  }
+  const w = walkLegs(L, sp, widthOf(sp)); if (!w) return null; const r = legsResult(w, OPT.lot);
+  let xi = e, c = 0; for (let k = e; k < end && c <= w.k; k++) if (keep(k)) { xi = k; c++; }
+  return { s: 'NIFTY', j, jx: D.di[xi], ei: e, xi, e: w.credit, ex: w.xv, K: LS[0].K, Kw: LS[1].K, legs: LS.map(x => x.ty + x.K), q: OPT.lot, why: w.why, real, ...r };
+}
+export function trade(D, sp, j, i, ivMult, to) {
+  if (isMulti(sp)) return tradeLegs(D, sp, j, i, ivMult, to);
   if (D.rStart != null && j >= D.rStart) return D.days[j].real ? tradeReal(D, sp, j, i) : null;
   const Y = D.days[j], call = sp.dir === 'CE', e = i + 1, S0 = D.o[e];
   const atm = Math.round(S0 / OPT.step) * OPT.step, K = atm + (sp.otm ? (call ? 1 : -1) * OPT.step : 0);
@@ -323,7 +349,8 @@ export function trade(D, sp, j, i, ivMult) {
 }
 export function sim(D, sp, from, to, ivMult, ent = entries(D, sp)) {
   const T = [];
-  for (let j = from; j < to; j++) if (ent[j] >= 0) { const t = trade(D, sp, j, ent[j], ivMult); if (t) T.push(t); }
+  // positional trade chal raha ho to naya entry nahi (ek waqt mein ek position)
+  for (let j = from; j < to; j++) if (ent[j] >= 0) { const t = trade(D, sp, j, ent[j], ivMult, to); if (t) { T.push(t); if (t.jx > j) j = t.jx; } }
   return T;
 }
 // Screen = [a0,mid) (real data ho to MODEL period), Validation = [mid,lb) REAL, Lockbox = [lb,N) REAL.
@@ -452,15 +479,19 @@ async function spreads() {
 async function famRegistry() { return (await sb.select('lab_kv', 'k=eq.opt_famlock'))[0]?.v || {}; }
 // ===== Discovery cycle (stock wala design): SCREEN (model, saare specs, family ka best) -> VALIDATE (REAL premium,
 // sirf family ka best, Bonferroni = family looks) -> family LOCKBOX. Cycle VER badalne ya ~6 mahine naye data par hi dobara.
-export const VER = 'o4'; // o4: sirf credit spreads (o3 mein option buying poori parkhi ja chuki — real premium par 16/16 fail)
-const KEYS = Object.keys(PV).sort(), EXL = [];
-for (const dir of ['CE', 'PE']) for (const otm of [0, 1]) for (const sl of EXC.sl) for (const tp of EXC.tp) for (const hold of EXC.hold) EXL.push({ kind: 'cs', dir, otm, exit: { sl, tp, hold } });
-const COMBOS = []; { let off = 0; const add = ks => { const size = ks.reduce((p, k) => p * PV[k].length, 1) * EXL.length; COMBOS.push({ ks, off, size }); off += size; };
-  for (let a = 0; a < KEYS.length; a++) for (let b = a + 1; b < KEYS.length; b++) { add([KEYS[a], KEYS[b]]); for (let c = b + 1; c < KEYS.length; c++) add([KEYS[a], KEYS[b], KEYS[c]]); } }
+export const VER = 'o4'; // o4: credit spreads + iron condor/fly, intraday + positional (o3 mein option buying poori parkhi ja chuki — real premium par 16/16 fail)
+// o4 space: credit spreads (har signal) + iron condor/fly (sirf bina-disha wale signals: VIX, squeeze, time, DTE).
+// 1, 2 ya 3 blocks; exit: sl x tp x hold (12 bars / poora din / expiry tak positional).
+const KEYS = Object.keys(PV).sort(), NDK = KEYS.filter(k => ND.has(k)), EXLcs = [], EXLic = [];
+for (const otm of [0, 1]) for (const sl of EXC.sl) for (const tp of EXC.tp) for (const hold of EXC.hold) {
+  for (const dir of ['CE', 'PE']) EXLcs.push({ kind: 'cs', dir, otm, exit: { sl, tp, hold } });
+  EXLic.push({ kind: 'ic', dir: 'IC', otm, exit: { sl, tp, hold } }); }
+const COMBOS = []; { let off = 0; const add = (ks, ex) => { const size = ks.reduce((p, k) => p * PV[k].length, 1) * ex.length; COMBOS.push({ ks, off, size, ex }); off += size; };
+  for (const [K, ex] of [[KEYS, EXLcs], [NDK, EXLic]]) for (let a = 0; a < K.length; a++) { add([K[a]], ex); for (let b = a + 1; b < K.length; b++) { add([K[a], K[b]], ex); for (let c = b + 1; c < K.length; c++) add([K[a], K[b], K[c]], ex); } } }
 export const SPACE = COMBOS.reduce((s, c) => s + c.size, 0);
 export function specAt(idx) {
   let lo = 0, hi = COMBOS.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (COMBOS[m].off <= idx) lo = m; else hi = m - 1; }
-  const C = COMBOS[lo]; let r = idx - C.off; const x = EXL[r % EXL.length]; r = Math.floor(r / EXL.length);
+  const C = COMBOS[lo]; let r = idx - C.off; const x = C.ex[r % C.ex.length]; r = Math.floor(r / C.ex.length);
   const atoms = C.ks.map(k => { const v = PV[k][r % PV[k].length]; r = Math.floor(r / PV[k].length); return { k, v }; });
   return { atoms, kind: x.kind, dir: x.dir, otm: x.otm, exit: { ...x.exit } };
 }
@@ -532,7 +563,7 @@ async function discover() {
           { id: 'regime', label: 'Regime: teji/mandi/sideways mein saaf nuksaan nahi (2+ regime, 20+ trades each)', ok: r.reg.ok, value: r.reg.value + ' bps' },
           ...(r.stab ? [{ id: 'stab', label: 'Stability: 60%+ padosi settings positive, median t ≥ 1.5', ok: r.stab.ok, value: `${r.stab.share}% · t ${r.stab.med}` }] : [])];
         const advice = r.stab ? advise({ stab: r.stab, vd: r.vd }) : [`Regime test fail: ${r.reg.why}. Edge sirf ek market haalat ki lagti hai.`], pass = r.stage === 'cand';
-        await sb.upsert('lab_strategies', [{ id: 'opt_' + hashO(sp).slice(1), name: `${isCS(sp) ? 'Spread SELL' : 'Option'} ${sp.dir}: ` + sp.atoms.map(a => a.k).join('+'), hypothesis: `${isCS(sp) ? 'Credit spread' : 'Option buy'}: ${atomsOf(sp)} | ${exOf(sp)} | family ${f} | screen MODEL, validation+lockbox REAL | ${VER}`,
+        await sb.upsert('lab_strategies', [{ id: 'opt_' + hashO(sp).slice(1), name: `${isIC(sp) ? 'Iron ' + (sp.otm ? 'condor' : 'fly') : isCS(sp) ? 'Spread SELL ' + sp.dir : 'Option ' + sp.dir}: ` + sp.atoms.map(a => a.k).join('+'), hypothesis: `${isIC(sp) ? 'Iron condor/fly' : isCS(sp) ? 'Credit spread' : 'Option buy'}${isPos(sp) ? ' (positional, expiry tak)' : ''}: ${atomsOf(sp)} | ${exOf(sp)} | family ${f} | screen MODEL, validation+lockbox REAL | ${VER}`,
           stage: pass ? 'testing' : 'rejected', params: sp, verdict: pass ? `Candidate: family '${f}' ka lockbox validation ke end par` : 'Rejected: ' + advice[0], checks,
           wf: { ...wfOf(m), diag: r.vd, stab: r.stab, reg: r.reg, advice, ivMult }, lockbox_from: D.days[lb].d, updated_at: new Date().toISOString() }], 'id');
       }
@@ -569,31 +600,36 @@ async function paper() {
   for (const r of rows) {
     const sp = r.params, call = sp.dir === 'CE', ent = entries(D, sp), done = new Set((await sb.select('lab_trades', `strategy_id=eq.${r.id}&select=key`)).map(t => t.key));
     const errs = r.paper?.modelErr || [];
+    let busy = -1; // positional position khuli ho to naya entry nahi (backtest jaisa)
     for (let j = 0; j < D.days.length; j++) {
-      const Y = D.days[j], i = ent[j]; if (i < 0 || Y.d <= r.frozen_at) continue;
-      const key = `${r.id}|${Y.d}`; if (done.has(key)) continue;
+      const Y = D.days[j], i = ent[j]; if (i < 0 || Y.d <= r.frozen_at || j <= busy) continue;
+      const key = `${r.id}|${Y.d}`; if (done.has(key)) { if (isMulti(sp)) busy = endDay(D, sp, j); continue; }
       const e = i + 1, atm = Math.round(D.o[e] / OPT.step) * OPT.step, K = atm + (sp.otm ? (call ? 1 : -1) * OPT.step : 0);
-      // sahi contract: us din ka sabse nazdeek expiry, chahe ab expire ho chuka ho (Upstox Plus expired API)
-      const leg = async K0 => {
-        let c = nearestContract(C, Y.d, K0, sp.dir); const EL = (expL ??= await expiredList().catch(() => [])), ex = EL.find(x => x >= Y.d);
+      // sahi contract: us din ka sabse nazdeek expiry, chahe ab expire ho chuka ho (Upstox Plus expired API). d0..d1 ke 5-min candles.
+      const leg = async (K0, ty = sp.dir, d1 = Y.d) => {
+        let c = nearestContract(C, Y.d, K0, ty); const EL = (expL ??= await expiredList().catch(() => [])), ex = EL.find(x => x >= Y.d);
         if (ex && (!c || ex < c.exp)) {
-          const x = ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/option/contract?instrument_key=${enc(NIFTY)}&expiry_date=${ex}`)).data || []).find(q => q.strike_price === K0 && q.instrument_type === sp.dir);
+          const x = ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/option/contract?instrument_key=${enc(NIFTY)}&expiry_date=${ex}`)).data || []).find(q => q.strike_price === K0 && q.instrument_type === ty);
           c = x ? { key: x.instrument_key, sym: x.trading_symbol, lot: x.lot_size, exp: ex, expired: true } : null;
         }
         if (!c) return null;
-        const raw = c.expired ? ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(c.key)}/5minute/${Y.d}/${Y.d}`)).data?.candles || []).map(parse) : await candles5(c.key, Y.d, Y.d);
-        return { c, bars: raw.filter(b => b.d === Y.d && b.m >= 555 && b.m <= 925).sort((a, b) => a.m - b.m) };
+        const raw = c.expired ? ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(c.key)}/5minute/${d1}/${Y.d}`)).data?.candles || []).map(parse) : await candles5(c.key, Y.d, d1);
+        return { c, bars: raw.filter(b => b.d >= Y.d && b.d <= d1 && b.m >= 555 && b.m <= 925).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.m - b.m) };
       };
-      if (isCS(sp)) { // dono legs, 5-min minute se align
-        const [Ks, Kw] = legKs(D.o[e], sp), S = await leg(Ks), Wg = await leg(Kw);
-        if (!S || !Wg) { console.log(r.id, Y.d, 'spread contract nahi mila', Ks, Kw); continue; }
-        const wm = new Map(Wg.bars.map(b => [b.m, b])), sb = S.bars.filter(b => b.m >= D.m[e]), wb = sb.map(b => wm.get(b.m) || null);
-        if (!sb.length || sb[0].m !== D.m[e] || !wb[0]) { console.log(r.id, Y.d, 'spread candle nahi mila'); continue; }
-        const w = walkCS(sb, wb, sp); if (!w) { console.log(r.id, Y.d, 'credit bahut kam — trade nahi'); continue; }
-        const q = S.c.lot || OPT.lot, res = csResult(w, q);
-        errs.push(r1((premium(D.o[e], Ks, Y.dte, D.m[e], D.vix[e], call, ivMult) / sb[0].o - 1) * 100));
-        await sb_trade(key, r.id, `${S.c.sym} / ${Wg.c.sym}`, Y.d, x(w.credit), x(w.xv), q, x(res.gross), x(res.cost), w.why);
-        console.log(r.id, Y.d, 'spread', w.why, x(res.net)); continue;
+      if (isMulti(sp)) { // spread / condor: saare legs, (din, minute) se align; positional = expiry din tak
+        const jx = endDay(D, sp, j); if (jx >= D.days.length) { console.log(r.id, Y.d, 'positional: expiry abhi baaki — baad mein'); break; }
+        const d1 = D.days[jx].d, LS = legSpecs(D.o[e], sp), got = [];
+        for (const x of LS) { const g = await leg(x.K, x.ty, d1); if (!g) break; got.push(g); }
+        if (got.length < LS.length) { console.log(r.id, Y.d, 'leg contract nahi mila', LS.map(x => x.ty + x.K).join(',')); continue; }
+        const keyOf = b => b.d + ' ' + b.m, maps = got.map(g => new Map(g.bars.map(b => [keyOf(b), b]))), seq = [];
+        for (let k = e; k < D.days[jx].e; k++) if (D.m[k] <= OPT.eod || D.di[k] < jx) seq.push(D.d[k] + ' ' + D.m[k]);
+        const L = LS.map((x, q) => ({ bars: seq.map(t => maps[q].get(t) || null), sign: x.sign, call: x.ty === 'CE' }));
+        if (!L.every(l => l.bars[0])) { console.log(r.id, Y.d, 'entry candle nahi mila'); continue; }
+        const w = walkLegs(L, sp, widthOf(sp)); if (!w) { console.log(r.id, Y.d, 'credit bahut kam — trade nahi'); continue; }
+        const q = got[0].c.lot || OPT.lot, res = legsResult(w, q);
+        errs.push(r1((premium(D.o[e], LS[0].K, Y.dte, D.m[e], D.vix[e], LS[0].ty === 'CE', ivMult) / L[0].bars[0].o - 1) * 100));
+        await sb.upsert('lab_trades', [{ key, strategy_id: r.id, symbol: got.map(g => g.c.sym).join(' / '), entry_at: Y.d, exit_at: d1, entry: x(w.credit), exit: x(w.xv), qty: q, gross: x(res.gross), cost: x(res.cost), net: x(res.net), reason: w.why, source: 'paper' }], 'key');
+        console.log(r.id, Y.d, '→', d1, exOf(sp), w.why, x(res.net)); busy = jx; continue;
       }
       const L0 = await leg(K); if (!L0) { console.log(r.id, Y.d, 'contract nahi mila', K); continue; }
       const c = L0.c, bars = L0.bars, bi = bars.findIndex(b => b.m === D.m[e]);
@@ -605,7 +641,7 @@ async function paper() {
       console.log(r.id, Y.d, c.sym, why, x(gross - cost));
     }
     // Return ka base: buying = premium x qty; spread = margin (width - credit) x qty
-    const base = t => isCS(sp) ? (widthOf(sp) - t.entry) * t.qty : t.entry * t.qty;
+    const base = t => isMulti(sp) ? (widthOf(sp) - t.entry) * t.qty : t.entry * t.qty;
     const T = (await sb.select('lab_trades', `strategy_id=eq.${r.id}&source=eq.paper&order=exit_at&select=*`)).map(t => ({ net: +t.net, netBps: t.net / base(t) * 1e4, grossBps: t.gross / base(t) * 1e4, costBps: t.cost / base(t) * 1e4 }));
     const m = metrics(T); let stage = 'paper', verdict = r.verdict;
     const lc = liveCheck(T.map(t => t.netBps), { mean: r.wf?.netBps, dd: r.wf?.dd }, m.dd);
@@ -626,7 +662,7 @@ async function explore() {
     for (const i of idx) {
       if (Date.now() - t0 > cap) break;
       const sp = specAt(i), r = screenOnly(D, sp, ivMult); done++; sumBps += r.S.netBps || 0;
-      const kd = `${sp.dir} ${sp.otm ? 'OTM1' : 'ATM'}`, K = kinds[kd] ??= { n: 0, pass: 0, bps: 0 }; K.n++; K.bps += r.S.netBps || 0;
+      const kd = `${isIC(sp) ? 'Iron ' + (sp.otm ? 'condor' : 'fly') : 'Spread ' + sp.dir} ${sp.otm ? 'OTM1' : 'ATM'} ${isPos(sp) ? 'positional' : 'intraday'}`, K = kinds[kd] ??= { n: 0, pass: 0, bps: 0 }; K.n++; K.bps += r.S.netBps || 0;
       if (!r.pass) continue; pass++; K.pass++;
       const f = famOf(sp); if (!best[f] || r.S.t > best[f].t) best[f] = { atoms: atomsOf(sp), ex: exOf(sp), t: r1(r.S.t), n: r.S.n, net: r1(r.S.netBps), win: r1(r.S.win), pf: r1(r.S.pf), dd: r1(r.S.dd) };
     }
