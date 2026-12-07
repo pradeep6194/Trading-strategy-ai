@@ -248,7 +248,7 @@ export async function cycle(D) {
   }
   const c = s => Object.values(res).filter(x => x === s).length;
   await sb.upsert('lab_strategies', [{ id: '_fac_discovery', name: 'Basket discovery', stage: 'research', updated_at: new Date().toISOString(), wf: { devTop, dev: { from: D.cal[a0], to: D.cal[mid] } },
-    verdict: `Cycle ${FVER} · ${specs.length} baskets test (momentum ${allSpecs().filter(s => s.type === 'mom').length}, low-vol ${allSpecs().filter(s => s.type === 'lowvol').length}, sector ${allSpecs().filter(s => s.type === 'sector').length}) · development pass ${devPassN} · families ${fams.length} · validation bar t ≥ ${r1(z)} · candidates ${c('cand')} · regime fail ${c('regime')} · fragile ${c('fragile')} · data ${D.cal[0]}→${D.cal[N - 1]}, ${D.STK.names.length} stocks, ${D.SEC.names.length} sectors` }], 'id');
+    verdict: `${devPassN ? '' : `❌ ${specs.length} mein se 0 basket development (${D.cal[a0]}→${D.cal[mid]}) paar kar payi — isliye Active/Testing/Rejected khaali hain. Wajah neeche 'Development' mein. Agla cycle ~${addDays(new Date().toISOString().slice(0, 10), 183)} (naya data) ya naye versions par. `}Cycle ${FVER} · ${specs.length} baskets test (momentum ${allSpecs().filter(s => s.type === 'mom').length}, low-vol ${allSpecs().filter(s => s.type === 'lowvol').length}, sector ${allSpecs().filter(s => s.type === 'sector').length}) · development pass ${devPassN} · families ${fams.length} · validation bar t ≥ ${r1(z)} · candidates ${c('cand')} · regime fail ${c('regime')} · fragile ${c('fragile')} · data ${D.cal[0]}→${D.cal[N - 1]}, ${D.STK.names.length} stocks, ${D.SEC.names.length} sectors` }], 'id');
   await kvSet('fac_state', { ver: FVER, doneAt: new Date().toISOString(), devPass: devPassN, res });
   await paper(D);
 }

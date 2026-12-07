@@ -81,7 +81,7 @@ export async function fetchReal(D) {
 // Real data poora hai? (D ki range ke saare expired expiries cache mein)
 export async function realMissing(D) {
   const W = weeksOf(D, await expiredList()), have = fs.existsSync(RDIR) ? new Set(fs.readdirSync(RDIR).map(f => f.slice(0, 10))) : new Set();
-  return Object.keys(W).filter(E => !have.has(E));
+  const miss = Object.keys(W).filter(E => !have.has(E)); miss.total = Object.keys(W).length; return miss;
 }
 // Cache se load: contract -> Float32Array [o,h,l,c,v] D ke global bar index par aligned.
 export function attachReal(D, dir = RDIR) {
@@ -428,7 +428,15 @@ async function discover() {
   if (st0?.ver === VER && st0.phase === 'done' && Date.now() - Date.parse(st0.doneAt) < 183 * 864e5 && !process.env.FORCE)
     return console.log(`Option cycle ${VER} poora (${st0.doneAt.slice(0, 10)}). Naya cycle ~6 mahine baad ya VER badalne par.`);
   const D0 = await loadOpt(), lack = await realMissing(D0);
-  if (lack.length) return console.log(`REAL option data adhoora: ${lack.length} expiries baaki (${lack.slice(0, 3).join(', ')}...) — discovery skip, model-only validation nahi karenge.`);
+  if (lack.length) {
+    const have = lack.total - lack.length, pct = Math.round(have / lack.total * 100);
+    console.log(`REAL option data adhoora: ${lack.length} expiries baaki (${lack.slice(0, 3).join(', ')}...) — discovery skip, model-only validation nahi karenge.`);
+    // Dashboard status: kitna data aaya, kitna baaki — discovery tab tak kyun ruki hai
+    await sb.upsert('lab_strategies', [{ id: '_opt_discovery', name: 'Option discovery', stage: 'research', updated_at: new Date().toISOString(),
+      wf: { data: { have, total: lack.total, next: lack.slice(0, 3) } },
+      verdict: `⏳ Real option data download: ${have}/${lack.total} expiries (${pct}%) · ${lack.length} baaki (agla: ${lack.slice(0, 2).join(', ')}) · har 20 min aage badhta hai (Upstox rate limit). Data poora hone par cycle ${VER} (${SPACE} combinations) shuru hoga — tab tak Active/Testing/Rejected khaali rahenge, kyunki model ke andaaze par validation nahi karte.` }], 'id');
+    return;
+  }
   const D = attachReal(D0), ivMult = await ivMultNow(), { N, lb, a0, mid } = span(D), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 20) * 6e4, R = rng(13);
   const st = st0?.ver === VER && st0.phase !== 'done' ? st0 : { ver: VER, phase: 'screen', cursor: 0, best: {}, screenPass: 0, validated: {}, started: new Date().toISOString(), looks0: (await kvGet('opt_val_looks'))?.n || 0 };
   console.log(`option cycle ${VER} ${st.phase} ${st.cursor}/${SPACE} · screen(MODEL, ivMult ${ivMult}) ${D.days[a0].d}→${D.days[mid].d} · validation(REAL) →${D.days[lb].d} · lockbox(REAL) →${D.days[N - 1].d}`);
