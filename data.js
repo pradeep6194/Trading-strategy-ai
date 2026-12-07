@@ -21,10 +21,10 @@ function rsi(c, n = 14) {
   return r;
 }
 function pre(b) {
-  const c = b.map(x => x.c), v = b.map(x => x.v), va = roll(v, 20), h = b.map(x => x.h), l = b.map(x => x.l), sma20 = roll(c, 20);
+  const c = b.map(x => x.c), v = b.map(x => x.v), va = roll(v, 20), va60 = roll(v, 60), h = b.map(x => x.h), l = b.map(x => x.l), sma20 = roll(c, 20);
   const tr = b.map((x, i) => i ? Math.max(x.h - x.l, Math.abs(x.h - b[i - 1].c), Math.abs(x.l - b[i - 1].c)) : x.h - x.l);
   return { o: b.map(x => x.o), h, l, c, v, atr: roll(tr, 14), sma10: roll(c, 10), sma20, sd20: rollSd(c, sma20, 20), sma50: roll(c, 50), sma200: roll(c, 200),
-    rsi14: rsi(c), hh252: rollMax(h, 252), rng: b.map(x => x.h - x.l), vprev: va.map((_, i) => i ? va[i - 1] : NaN) };
+    rsi14: rsi(c), rsi2: rsi(c, 2), hh252: rollMax(h, 252), rng: b.map(x => x.h - x.l), vprev: va.map((_, i) => i ? va[i - 1] : NaN), vprev60: va60.map((_, i) => i ? va60[i - 1] : NaN) };
 }
 // 60-din average turnover (kal tak), split/bad-data jump ke baad 250 din block, price >= 20.
 function turnover(x) {

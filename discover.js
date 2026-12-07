@@ -11,9 +11,16 @@ const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v
  inside:(D,x,v,i)=>x.h[i]<x.h[i-1]&&x.l[i]>x.l[i-1],nr:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<i;j++)if(x.rng[j]<=x.rng[i])return false;return true},
  hi52:(D,x,v,i)=>x.c[i]>=v*x.hh252[i],rs:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>D.N.c[i]/D.N.c[i-v],
  dn:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<=i;j++)if(!(x.c[j]<x.c[j-1]))return false;return true},
- mktdn:(D,x,v,i)=>D.N.c[i]<D.N['sma'+v][i],vixhi:(D,x,v,i)=>D.V.c[i]>v*D.V.sma10[i]};
+ mktdn:(D,x,v,i)=>D.N.c[i]<D.N['sma'+v][i],vixhi:(D,x,v,i)=>D.V.c[i]>v*D.V.sma10[i],
+ // Naye blocks (v4): gap/market-down se alag soch — reversal, calendar, short-term oversold, volume dry-up, trend start, deep value
+ gapdn:(D,x,v,i)=>x.o[i]/x.c[i-1]-1<=-v,tom:(D,x,v,i)=>(D.dom??=D.cal.map(d=>+d.slice(8,10)))[i]>=v,dow:(D,x,v,i)=>(D.dow??=D.cal.map(d=>new Date(d+'T00:00:00Z').getUTCDay()))[i]===v,
+ rsi2:(D,x,v,i)=>x.rsi2[i]<v,volcon:(D,x,v,i)=>x.vprev[i]<v*x.vprev60[i],crossup:(D,x,v,i)=>i>0&&x.c[i]>x['sma'+v][i]&&x.c[i-1]<=x['sma'+v][i-1],
+ off52:(D,x,v,i)=>x.c[i]<=v*x.hh252[i]};
 const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,50],trend:[20,50,200],mkt:[50,200],vixdn:[10],strong:[.7],lowvol:[.02,.03],up:[0],
- rsilo:[30,40],rsihi:[60,70],bbl:[1.5,2],inside:[0],nr:[4,7],hi52:[.95,.98],rs:[20,63],dn:[3,4],mktdn:[50,200],vixhi:[1.1,1.25]};
+ rsilo:[30,40],rsihi:[60,70],bbl:[1.5,2],inside:[0],nr:[4,7],hi52:[.95,.98],rs:[20,63],dn:[3,4],mktdn:[50,200],vixhi:[1.1,1.25],
+ gapdn:[.01,.02],tom:[25,28],dow:[1,5],rsi2:[5,10],volcon:[.7,.8],crossup:[50,200],off52:[.6,.75]};
+// Cycle s4: sirf woh combinations jinme kam se kam ek NAYA block ho (purane combos s3 mein poore dekhe ja chuke).
+export const NEWK=new Set(['gapdn','tom','dow','rsi2','volcon','crossup','off52']);
 const EX={stopATR:[1.5,2,3],targetATR:[2,3,5],hold:[5,10,20]};
 export const hash=sp=>createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0,10);
 export const atomsOf=sp=>sp.atoms.map(a=>a.k+':'+a.v).join('|'),exOf=e=>`${e.stopATR}/${e.targetATR}/${e.hold}`;
@@ -21,8 +28,8 @@ export function sample(R,w={}){const ks=Object.keys(A),n=R()<.3?2:3,at=[];
  while(at.length<n){const left=ks.filter(k=>!at.some(x=>x.k===k));let r=R()*left.reduce((s,k)=>s+(w[k]||1),0),k=left[left.length-1];for(const c of left){r-=w[c]||1;if(r<=0){k=c;break}}at.push({k,v:pick(PV[k],R)})}
  at.sort((a,b)=>a.k<b.k?-1:1);return{atoms:at,exit:{stopATR:pick(EX.stopATR,R),targetATR:pick(EX.targetATR,R),hold:pick(EX.hold,R)}}}
 // Kitne unique specs possible hain (2 ya 3 blocks x values x exits)
-export function spaceSize(){const ks=Object.keys(PV),m=ks.map(k=>PV[k].length),ex=EX.stopATR.length*EX.targetATR.length*EX.hold.length;let s2=0,s3=0;
- for(let a=0;a<m.length;a++)for(let b=a+1;b<m.length;b++){s2+=m[a]*m[b];for(let c=b+1;c<m.length;c++)s3+=m[a]*m[b]*m[c]}return(s2+s3)*ex}
+export function spaceSize(){const ks=Object.keys(PV),m=ks.map(k=>PV[k].length),nw=ks.map(k=>NEWK.has(k)),ex=EX.stopATR.length*EX.targetATR.length*EX.hold.length;let s2=0,s3=0;
+ for(let a=0;a<m.length;a++)for(let b=a+1;b<m.length;b++){if(nw[a]||nw[b])s2+=m[a]*m[b];for(let c=b+1;c<m.length;c++)if(nw[a]||nw[b]||nw[c])s3+=m[a]*m[b]*m[c]}return(s2+s3)*ex}
 const cache=new Map();
 export function signals(D,sp){const out={};for(const s in D.S){const x=D.S[s],g=new Uint8Array(D.cal.length);
  const ar=sp.atoms.map(a=>{const key=`${a.k}|${a.v}|${s}`;let v=cache.get(key);if(!v){v=new Uint8Array(D.cal.length);for(let i=1;i<v.length;i++)v[i]=A[a.k](D,x,a.v,i)?1:0;cache.set(key,v)}return v});
@@ -102,9 +109,9 @@ async function lockboxPhase(D){const{N,lb}=span(D),lbFrom=D.cal[lb],FL=await fam
 //    na ki saare screen specs par (jinhone validation data kabhi dekha hi nahi). Power test: test-power.js.
 // 3) LOCKBOX: family-level, ek window mein ek baar. Cycle tab tak dobara nahi chalta jab tak VER na badle ya
 //    ~6 mahine naya data (naya unseen lockbox window) na aa jaaye. Usse zyada chalana = same data ko baar baar khodna.
-export const VER='s3'; // engine/universe/gates badlein to badlo: poora cycle naye sire se
+export const VER='s4'; // engine/universe/gates badlein to badlo: poora cycle naye sire se
 const KEYS=Object.keys(PV).sort(),EXL=[];for(const s of EX.stopATR)for(const t of EX.targetATR)for(const h of EX.hold)EXL.push({stopATR:s,targetATR:t,hold:h});
-const COMBOS=[];{let off=0;const add=ks=>{const size=ks.reduce((p,k)=>p*PV[k].length,1)*EXL.length;COMBOS.push({ks,off,size});off+=size};
+const COMBOS=[];{let off=0;const add=ks=>{if(!ks.some(k=>NEWK.has(k)))return;const size=ks.reduce((p,k)=>p*PV[k].length,1)*EXL.length;COMBOS.push({ks,off,size});off+=size};
  for(let a=0;a<KEYS.length;a++)for(let b=a+1;b<KEYS.length;b++){add([KEYS[a],KEYS[b]]);for(let c=b+1;c<KEYS.length;c++)add([KEYS[a],KEYS[b],KEYS[c]])}}
 export const SPACE=COMBOS.reduce((s,c)=>s+c.size,0);
 export function specAt(idx){let lo=0,hi=COMBOS.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(COMBOS[m].off<=idx)lo=m;else hi=m-1}
