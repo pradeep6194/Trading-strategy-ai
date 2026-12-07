@@ -5,14 +5,24 @@ const r1=x=>Math.round(x*10)/10,pick=(a,R)=>a[Math.floor(R()*a.length)];
 const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v,mom:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>1,
  dip:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]-1<-.02*Math.sqrt(v/3),brk:(D,x,v,i)=>i>v&&x.c[i]>Math.max(...x.c.slice(i-v,i)),
  trend:(D,x,v,i)=>x.c[i]>x['sma'+v][i],mkt:(D,x,v,i)=>D.N.c[i]>D.N['sma'+v][i],vixdn:(D,x,v,i)=>D.V.c[i]<D.V.sma10[i],
- strong:(D,x,v,i)=>(x.c[i]-x.l[i])/(x.h[i]-x.l[i]||1)>=v,lowvol:(D,x,v,i)=>x.atr[i]/x.c[i]<v,up:(D,x,v,i)=>x.c[i]>x.o[i]};
-const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,50],trend:[50,200],mkt:[50,200],vixdn:[10],strong:[.7],lowvol:[.02,.03],up:[0]};
+ strong:(D,x,v,i)=>(x.c[i]-x.l[i])/(x.h[i]-x.l[i]||1)>=v,lowvol:(D,x,v,i)=>x.atr[i]/x.c[i]<v,up:(D,x,v,i)=>x.c[i]>x.o[i],
+ // Naye blocks (v2)
+ rsilo:(D,x,v,i)=>x.rsi14[i]<v,rsihi:(D,x,v,i)=>x.rsi14[i]>v,bbl:(D,x,v,i)=>x.c[i]<x.sma20[i]-v*x.sd20[i],
+ inside:(D,x,v,i)=>x.h[i]<x.h[i-1]&&x.l[i]>x.l[i-1],nr:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<i;j++)if(x.rng[j]<=x.rng[i])return false;return true},
+ hi52:(D,x,v,i)=>x.c[i]>=v*x.hh252[i],rs:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>D.N.c[i]/D.N.c[i-v],
+ dn:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<=i;j++)if(!(x.c[j]<x.c[j-1]))return false;return true},
+ mktdn:(D,x,v,i)=>D.N.c[i]<D.N['sma'+v][i],vixhi:(D,x,v,i)=>D.V.c[i]>v*D.V.sma10[i]};
+const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,50],trend:[20,50,200],mkt:[50,200],vixdn:[10],strong:[.7],lowvol:[.02,.03],up:[0],
+ rsilo:[30,40],rsihi:[60,70],bbl:[1.5,2],inside:[0],nr:[4,7],hi52:[.95,.98],rs:[20,63],dn:[3,4],mktdn:[50,200],vixhi:[1.1,1.25]};
 const EX={stopATR:[1.5,2,3],targetATR:[2,3,5],hold:[5,10,20]};
 export const hash=sp=>createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0,10);
 export const atomsOf=sp=>sp.atoms.map(a=>a.k+':'+a.v).join('|'),exOf=e=>`${e.stopATR}/${e.targetATR}/${e.hold}`;
 export function sample(R,w={}){const ks=Object.keys(A),n=R()<.3?2:3,at=[];
  while(at.length<n){const left=ks.filter(k=>!at.some(x=>x.k===k));let r=R()*left.reduce((s,k)=>s+(w[k]||1),0),k=left[left.length-1];for(const c of left){r-=w[c]||1;if(r<=0){k=c;break}}at.push({k,v:pick(PV[k],R)})}
  at.sort((a,b)=>a.k<b.k?-1:1);return{atoms:at,exit:{stopATR:pick(EX.stopATR,R),targetATR:pick(EX.targetATR,R),hold:pick(EX.hold,R)}}}
+// Kitne unique specs possible hain (2 ya 3 blocks x values x exits)
+export function spaceSize(){const ks=Object.keys(PV),m=ks.map(k=>PV[k].length),ex=EX.stopATR.length*EX.targetATR.length*EX.hold.length;let s2=0,s3=0;
+ for(let a=0;a<m.length;a++)for(let b=a+1;b<m.length;b++){s2+=m[a]*m[b];for(let c=b+1;c<m.length;c++)s3+=m[a]*m[b]*m[c]}return(s2+s3)*ex}
 const cache=new Map();
 export function signals(D,sp){const out={};for(const s in D.S){const x=D.S[s],g=new Uint8Array(D.cal.length);
  const ar=sp.atoms.map(a=>{const key=`${a.k}|${a.v}|${s}`;let v=cache.get(key);if(!v){v=new Uint8Array(D.cal.length);for(let i=1;i<v.length;i++)v[i]=A[a.k](D,x,a.v,i)?1:0;cache.set(key,v)}return v});
@@ -27,12 +37,26 @@ export function experiment(D,sp,trials,R){const N=D.cal.length,lb=N-CFG.lockboxB
  if(B.n<30||B.netBps<=0||B.t<z||B.grossBps<2*B.costBps)return{stage:B.n>=15&&B.netBps>0&&B.pf>=1.3&&B.t>=1.5&&B.grossBps>=2*B.costBps?'incub':'val',m:B,z};
  const p95=randBase(D,sig,p,mid,lb,R);if(!(B.netBps>p95))return{stage:'rand',m:B,z,p95};
  const L=metrics(sim(D,sig,p,lb,N));return{stage:L.n>=15&&L.netBps>0&&L.pf>=1.1?'paper':'lock',m:B,z,p95,L}}
-async function discover(){const D=await load(),N=D.cal.length,t0=Date.now(),budget=(+process.env.BUDGET_MIN||20)*6e4,max=+process.env.MAX_EXP||150;
+// Lamba run: data ek baar load, phir budget khatam hone tak experiments; har FLUSH_SEC pe Supabase mein save (crash pe kam nuksaan).
+// Pehle test ho chuke specs (lab_experiments.h) skip hote hain, taaki 24h chalne pe repeat na ho.
+async function allHashes(){const out=new Set();for(let off=0;;off+=1000){const r=await sb.select('lab_experiments',`select=h&order=h&limit=1000&offset=${off}`);for(const x of r)out.add(x.h);if(r.length<1000)return out}}
+async function discover(){const D=await load(),N=D.cal.length,t0=Date.now(),budget=(+process.env.BUDGET_MIN||20)*6e4,max=+process.env.MAX_EXP||Infinity,flushMs=(+process.env.FLUSH_SEC||180)*1e3;
  const[kv]=await sb.select('lab_kv','k=eq.trials'),n0=kv?.v?.n||0,R=rng((Date.now()/1000|0)%1e9),acc={},w={};
  for(const e of await sb.select('lab_experiments','select=atoms,t&order=created_at.desc&limit=1000'))for(const a of e.atoms.split('|'))(acc[a.split(':')[0]]??=[]).push(e.t);
  for(const k in A)w[k]=acc[k]?.length>=10?Math.min(3,Math.max(.3,1+mean(acc[k])/2)):1; // failure se seekh: jin blocks ka screen-t achha, unhe zyada sample
- const seen=new Set(),rows=[],cnt={};let i=0,inc=(await sb.select('lab_strategies','id=like.inc_*&stage=eq.testing&select=id')).length;
- while(i<max&&Date.now()-t0<budget){const sp=sample(R,w),h=hash(sp);if(seen.has(h))continue;seen.add(h);i++;
+ const seen=await allHashes(),space=spaceSize();console.log(`data bars ${N}, symbols ${Object.keys(D.S).length}, already tested ${seen.size}/${space} possible specs`);
+ let rows=[],cnt={},i=0,miss=0,lastFlush=Date.now(),inc=(await sb.select('lab_strategies','id=like.inc_*&stage=eq.testing&select=id')).length;
+ const[fk]=await sb.select('lab_kv','k=eq.funnel'),F=fk?.v||{screen:0,val:0,rand:0,lock:0,paper:0,bestT:0},tot={};
+ async function flush(){if(!rows.length)return;for(const s in cnt){F[s]=(F[s]||0)+cnt[s];tot[s]=(tot[s]||0)+cnt[s]}
+  F.bestT=Math.max(F.bestT||0,...rows.filter(x=>x.stage==='val'||x.stage==='incub').map(x=>x.t));
+  const n=n0+i,need=Math.max(2,r1(normInv(.05/n)));
+  await sb.upsert('lab_experiments',rows,'h');
+  await sb.upsert('lab_strategies',[{id:'_discovery',name:'Discovery engine',stage:'research',verdict:`${n} experiments · screen pass ${F.val+(F.incub||0)+F.rand+F.lock+F.paper} · incubating ${F.incub||0} · validation pass ${F.rand+F.lock+F.paper} · best t ${F.bestT} (chahiye ≥ ${need}) · searched ${seen.size}/${space}`,wf:{n},updated_at:new Date().toISOString()}],'id');
+  await sb.upsert('lab_kv',[{k:'funnel',v:F},{k:'trials',v:{n}},{k:'hb',v:{at:new Date().toISOString(),lastBar:D.cal[N-1]}}],'k');
+  console.log(new Date().toISOString().slice(11,19),'experiments',i,'total',n,JSON.stringify(cnt));rows=[];cnt={};lastFlush=Date.now()}
+ while(i<max&&Date.now()-t0<budget){const sp=sample(R,w),h=hash(sp);
+  if(seen.has(h)){if(++miss>20000){console.log('EXHAUSTED: search space (lagbhag) poora test ho gaya — naye blocks add karo');(await import('node:fs')).writeFileSync('.exhausted',String(seen.size));break}continue}
+  miss=0;seen.add(h);i++;
   const r=experiment(D,sp,n0+i,R);cnt[r.stage]=(cnt[r.stage]||0)+1;
   rows.push({h,atoms:atomsOf(sp),ex:exOf(sp.exit),stage:r.stage,t:r1(r.m.t),n:r.m.n,net:r1(r.m.netBps)});
   if(r.stage==='incub'&&inc<10){inc++;const m=r.m;await sb.upsert('lab_strategies',[{id:'inc_'+h,name:'Incubating: '+sp.atoms.map(a=>a.k).join('+'),hypothesis:`Near-miss: ${atomsOf(sp)} | stop/target/hold ${exOf(sp.exit)}`,stage:'testing',params:{...sp,dstart:D.cal[0]},verdict:'Incubation: independent purane data ka intezaar',checks:[],wf:{n:m.n,netBps:r1(m.netBps),grossBps:r1(m.grossBps),costBps:r1(m.costBps),t:r1(m.t),pf:r1(m.pf),dd:r1(m.dd),win:r1(m.win),net:Math.round(m.net),curve:[]},lockbox_from:D.cal[N-CFG.lockboxBars],frozen_at:D.cal[N-1],updated_at:new Date().toISOString()}],'id')}
@@ -41,12 +65,10 @@ async function discover(){const D=await load(),N=D.cal.length,t0=Date.now(),budg
     {id:'rand',label:'Random entries ke 95th pct se upar',ok:r.stage!=='rand',value:`${r1(m.netBps)} vs ${r1(r.p95)} bps`},...(L?[{id:'lock',label:'Lockbox (ek hi baar): net>0, PF≥1.1',ok,value:`${L.n} trades, ${Math.round(L.netBps)} bps`}]:[])];
    await sb.upsert('lab_strategies',[{id:'disc_'+h,name:'Discovered: '+sp.atoms.map(a=>a.k).join('+'),hypothesis:`Auto-discovered: ${atomsOf(sp)} | stop/target/hold ${exOf(sp.exit)}`,stage:ok?'paper':'rejected',params:sp,
     verdict:ok?'Validation + random baseline + lockbox pass. Forward paper.':'Rejected: '+checks.find(c=>!c.ok).label,checks,wf:{n:m.n,netBps:r1(m.netBps),grossBps:r1(m.grossBps),costBps:r1(m.costBps),t:r1(m.t),pf:r1(m.pf),dd:r1(m.dd),win:r1(m.win),net:Math.round(m.net),curve},
-    lockbox_from:D.cal[N-CFG.lockboxBars],...(L?{lockbox_opened_at:new Date().toISOString()}:{}),...(ok?{frozen_at:D.cal[N-1]}:{}),updated_at:new Date().toISOString()}],'id')}}
- const[fk]=await sb.select('lab_kv','k=eq.funnel'),F=fk?.v||{screen:0,val:0,rand:0,lock:0,paper:0,bestT:0};
- for(const s in cnt)F[s]=(F[s]||0)+cnt[s];F.bestT=Math.max(F.bestT||0,...rows.filter(x=>x.stage==='val'||x.stage==='incub').map(x=>x.t));
- const tot=n0+i,need=Math.max(2,r1(normInv(.05/tot)));
- await sb.upsert('lab_strategies',[{id:'_discovery',name:'Discovery engine',stage:'research',verdict:`${tot} experiments · screen pass ${F.val+(F.incub||0)+F.rand+F.lock+F.paper} · incubating ${F.incub||0} · validation pass ${F.rand+F.lock+F.paper} · best t ${F.bestT} (chahiye ≥ ${need})`,wf:{n:tot},updated_at:new Date().toISOString()}],'id');
- await sb.upsert('lab_experiments',rows,'h');await sb.upsert('lab_kv',[{k:'funnel',v:F},{k:'trials',v:{n:n0+i}},{k:'hb',v:{at:new Date().toISOString(),lastBar:D.cal[N-1]}}],'k');console.log('experiments',i,'total',n0+i,JSON.stringify(cnt))}
+    lockbox_from:D.cal[N-CFG.lockboxBars],...(L?{lockbox_opened_at:new Date().toISOString()}:{}),...(ok?{frozen_at:D.cal[N-1]}:{}),updated_at:new Date().toISOString()}],'id');
+   console.log('CANDIDATE',r.stage,'disc_'+h,atomsOf(sp),exOf(sp.exit),'t',r1(m.t),'net bps',r1(m.netBps))}
+  if(Date.now()-lastFlush>flushMs)await flush()}
+ await flush();console.log('DONE experiments',i,'total',n0+i,JSON.stringify(tot))}
 async function paper(){const rows=await sb.select('lab_strategies','or=(id.like.disc_*,id.like.inc_*)&stage=eq.paper&select=*');if(!rows.length)return console.log('no discovered paper strategies');
  const D=await load(),N=D.cal.length,x=v=>Math.round(v*10)/10;
  for(const r of rows){const sp=r.params,sig=signals(D,sp);let fz=D.cal.findIndex(d=>d>=r.frozen_at);if(fz<0)fz=N;
