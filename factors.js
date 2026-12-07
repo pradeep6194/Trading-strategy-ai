@@ -17,12 +17,16 @@ import { regimes, regimeCheck } from './regime.js';
 import { liveCheck } from './live.js';
 import { indexMap, daily } from './upstox.js';
 
-export const FVER = 'f3'; // f3: volatility target har hafte update (21/63-din vol ka max)
+export const FVER = 'f4'; // f4: nayi families rmom (risk-adjusted momentum) + hi52 (52-hafte high ke paas); f3: weekly vol target
 export const YEARS = 10;
 export const GRID = {
   mom: { L: [63, 126, 252], skip: [0, 21], K: [10, 20], reb: [21, 63], filt: [0, 1], vt: [0, 15, 20] },
   lowvol: { L: [126, 252], K: [10, 20], reb: [21, 63], filt: [0, 1] },
   sector: { L: [21, 63, 126], K: [2, 3], reb: [21, 63], filt: [0, 1] },
+  // Risk-adjusted momentum: return / volatility (kam jhatke wale winners) — momentum crash kam hone ke liye jaana jaata hai
+  rmom: { L: [126, 252], skip: [0, 21], K: [10, 20], reb: [21, 63], filt: [0, 1], vt: [0, 15] },
+  // 52-week high: aaj ka price / pichhle 252 din ka high (jo high ke paas hain, unhe kharido)
+  hi52: { K: [10, 20], reb: [21, 63], filt: [0, 1], vt: [0, 15] },
 };
 // Har sector ke possible naam (Upstox list mein jo mile). Na mile to 'NSE_INDEX|<pehla naam>' try; fail ho to sector chhod do.
 export const SECTORS = [['Nifty Bank'], ['Nifty IT'], ['Nifty Pharma'], ['Nifty Auto'], ['Nifty FMCG'], ['Nifty Metal'], ['Nifty Realty'], ['Nifty Energy'],
@@ -31,6 +35,8 @@ export const SECTORS = [['Nifty Bank'], ['Nifty IT'], ['Nifty Pharma'], ['Nifty 
 const r1 = x => Math.round(x * 10) / 10;
 export const hashF = sp => createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0, 10);
 export const nameOf = sp => sp.type === 'mom' ? `Momentum ${Math.round(sp.L / 21)}m${sp.skip ? ' (last month skip)' : ''} · top ${sp.K}`
+  : sp.type === 'rmom' ? `Risk-adjusted momentum ${Math.round(sp.L / 21)}m${sp.skip ? ' (last month skip)' : ''} · top ${sp.K}`
+  : sp.type === 'hi52' ? `52-week high ke paas · top ${sp.K}`
   : sp.type === 'lowvol' ? `Low-volatility ${Math.round(sp.L / 21)}m · top ${sp.K}` : `Sector rotation ${Math.round(sp.L / 21)}m · top ${sp.K}`;
 export const descOf = sp => `${nameOf(sp)} · rebalance har ${sp.reb} din${sp.filt ? ' · Nifty 200-DMA ke neeche cash' : ''}${sp.vt ? ` · volatility target ${sp.vt}%` : ''}`;
 
@@ -70,8 +76,11 @@ function score(U, sp, k, i) {
   const c = U.c[k];
   if (U.elig && !U.elig[k][i]) return NaN;
   if (sp.type === 'lowvol') { const v = rollVol(U, sp.L)[k][i]; return v > 0 ? -v : NaN; } // kam vol = upar
+  if (sp.type === 'hi52') { if (i < 251) return NaN; let h = 0; for (let j = i - 251; j <= i; j++) if (c[j] > h) h = c[j]; const x = c[i] / h; return Number.isFinite(x) && h > 0 ? x : NaN; }
   const a = i - (sp.skip || 0), b = a - sp.L; if (b < 0) return NaN;
-  const x = c[a] / c[b] - 1; return Number.isFinite(x) ? x : NaN;
+  const x = c[a] / c[b] - 1; if (!Number.isFinite(x)) return NaN;
+  if (sp.type === 'rmom') { const v = rollVol(U, sp.L)[k][a]; return v > 0 ? x / (v * Math.sqrt(sp.L)) : NaN; }
+  return x;
 }
 // pick(i): ranking din i (pichhle din) ke data se top K.
 // Random baseline (R diya): utne hi purane rakho jitne asli strategy average mein rakhti hai (keep), baaki random — same turnover, same cost.
@@ -256,7 +265,7 @@ export async function cycle(D) {
   }
   const c = s => Object.values(res).filter(x => x === s).length;
   await sb.upsert('lab_strategies', [{ id: '_fac_discovery', name: 'Basket discovery', stage: 'research', updated_at: new Date().toISOString(), wf: { devTop, dev: { from: D.cal[a0], to: D.cal[mid] } },
-    verdict: `${devPassN ? '' : `❌ ${specs.length} mein se 0 basket development (${D.cal[a0]}→${D.cal[mid]}) paar kar payi — isliye Active/Testing/Rejected khaali hain. Wajah neeche 'Development' mein. Agla cycle ~${addDays(new Date().toISOString().slice(0, 10), 183)} (naya data) ya naye versions par. `}Cycle ${FVER} · ${specs.length} baskets test (momentum ${allSpecs().filter(s => s.type === 'mom').length}, low-vol ${allSpecs().filter(s => s.type === 'lowvol').length}, sector ${allSpecs().filter(s => s.type === 'sector').length}) · development pass ${devPassN} · families ${fams.length} · validation bar t ≥ ${r1(z)} · candidates ${c('cand')} · regime fail ${c('regime')} · fragile ${c('fragile')} · data ${D.cal[0]}→${D.cal[N - 1]}, ${D.STK.names.length} stocks, ${D.SEC.names.length} sectors` }], 'id');
+    verdict: `${devPassN ? '' : `❌ ${specs.length} mein se 0 basket development (${D.cal[a0]}→${D.cal[mid]}) paar kar payi — isliye Active/Testing/Rejected khaali hain. Wajah neeche 'Development' mein. Agla cycle ~${addDays(new Date().toISOString().slice(0, 10), 183)} (naya data) ya naye versions par. `}Cycle ${FVER} · ${specs.length} baskets test (${Object.keys(GRID).map(t => `${t} ${allSpecs().filter(s => s.type === t).length}`).join(', ')}) · development pass ${devPassN} · families ${fams.length} · validation bar t ≥ ${r1(z)} · candidates ${c('cand')} · regime fail ${c('regime')} · fragile ${c('fragile')} · data ${D.cal[0]}→${D.cal[N - 1]}, ${D.STK.names.length} stocks, ${D.SEC.names.length} sectors` }], 'id');
   await kvSet('fac_state', { ver: FVER, doneAt: new Date().toISOString(), devPass: devPassN, res });
   await paper(D);
 }

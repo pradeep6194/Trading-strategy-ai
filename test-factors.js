@@ -44,6 +44,8 @@ for (const seed of [3, 4]) {
 { const { out, D, best } = runAll(0.8, 9), r = out.mom;
   console.log('  momentum edge (alpha spread 80%/saal) ->', r ? `${r.stage} t ${r.S.t} excess ${r.S.annEx}%/saal DD ${r.S.dd}% ${r.reg ? 'regime ' + r.reg.value : ''}` : 'dev mein hi fail');
   if (!r || r.stage !== 'cand') fail('baskets: saaf momentum edge nahi pakda');
+  for (const f of ['rmom', 'hi52']) { const q = out[f]; console.log(`  ${f} (same momentum edge) ->`, q ? `${q.stage} t ${q.S.t} excess ${q.S.annEx}%/saal DD ${q.S.dd}%` : 'dev mein fail'); }
+  if (!out.rmom || out.rmom.stage !== 'cand') fail('baskets: risk-adjusted momentum ne saaf momentum edge nahi pakda');
   const { a0, lb } = span(D), S = stats(basket(D, best.mom.sp, a0, lb)); if (!(S.entries > 0)) fail('baskets: koi trade nahi'); }
 // Volatility target: same momentum basket, vt=15 ka drawdown vt=0 se kam, aur vt=0 purane jaisa (exposure 100%)
 { const D = market(0.8, 9, 2.5), { a0, lb } = span(D), base = { type: 'mom', L: 126, skip: 0, K: 10, reb: 21, filt: 0 };
