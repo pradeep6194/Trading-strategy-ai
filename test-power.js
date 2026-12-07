@@ -76,4 +76,34 @@ if (!resO[1]) fail('options: 1% ka saaf intraday edge bhi nahi pakda — gates z
   console.log(`Clustering: 6 hafton mein jude trades -> t ${a.t.toFixed(1)} (raw ${a.tRaw.toFixed(1)}), k ${a.k}; 150 alag hafte -> t ${b.t.toFixed(1)}, k ${b.k}`);
   if (!(a.k < 20 && a.t < a.tRaw && b.t > 2 && Math.abs(b.t - b.tRaw) < 0.01)) fail('clustered t galat');
 }
+// ---------- Credit spread (bull put): Nifty ek level ke aas-paas (raat mein wapas), ORB-15 upar toote to agle 1 ghante edge% upar ----------
+// Bid-ask 0.3% (asli NIFTY ATM jaisa; live mein naapa hua lagta hai). Bina edge = reject, saaf directional edge = pakda.
+// Nifty ~18000 ke aas-paas (raat mein 18000 ki taraf wapas), din mein random; ORB-15 upar toote to agle 12 bars mein edge% upar.
+function sData(edge, seed) {
+  const R = rng(seed), nb = [], vb = []; let px = 18000, vx = 14;
+  for (let t = Date.parse('2022-01-03'), n = 0; n < 900; t += 864e5) {
+    const d = new Date(t), w = d.getUTCDay(); if (w < 1 || w > 5) continue; n++; const ds = d.toISOString().slice(0, 10);
+    px = px * (18000 / px) ** 0.3 * (1 + (R() - 0.5) * 0.006); let hi = -Infinity, push = 0, fired = false;
+    for (let m = 555, b = 0; m <= 925; m += 5, b++) {
+      const o = px; px *= 1 + (R() - 0.5) * 0.0024 + (push > 0 ? edge / 100 / 12 : 0); if (push > 0) push--;
+      vx = Math.min(30, Math.max(9, vx * (1 + (R() - 0.5) * 0.01)));
+      const h = Math.max(o, px) * (1 + R() * 4e-4), l = Math.min(o, px) * (1 - R() * 4e-4);
+      nb.push({ d: ds, m, o, h, l, c: px }); vb.push({ d: ds, m, c: vx });
+      if (b < 3) hi = Math.max(hi, h); else if (!fired && m >= 570 && m <= 860 && px > hi) { fired = true; push = 12; }
+    }
+  }
+  return O.prepOpt(nb, vb);
+}
+{ const sp0 = O.OPT.spreadPct; O.OPT.spreadPct = 0.3;
+  const spC = { atoms: [{ k: 'orb', v: 15 }, { k: 'tw', v: 1 }], kind: 'cs', dir: 'PE', otm: 0, exit: { sl: 100, tp: 60, hold: 12 } }, res = {};
+  console.log(`Credit spread (bull put ATM w100, bid-ask 0.3%): planted edge = ORB-15 upar toote to 1 ghante drift`);
+  for (const edge of [0, 0.6]) for (const seed of [21, 22]) {
+    const D = sData(edge, seed), sc = O.screenOnly(D, spC, 1), r = sc.pass ? O.validate(D, spC, Z, rng(3), 1) : { stage: 'screen', m: sc.S };
+    res[edge + '|' + seed] = r.stage === 'cand';
+    console.log(`  edge ${edge}% seed ${seed} -> ${r.stage.padEnd(6)} t ${r.m.t.toFixed(1).padStart(5)} net ${r.m.netBps.toFixed(0).padStart(5)} bps => ${r.stage === 'cand' ? 'PAKDA' : 'nahi'}`);
+  }
+  O.OPT.spreadPct = sp0;
+  if (res['0|21'] || res['0|22']) fail('spread: bina edge ke pass hua');
+  if (!res['0.6|21'] || !res['0.6|22']) fail('spread: saaf directional edge nahi pakda');
+}
 console.log('OK: power test — saaf edge pakda gaya, bina edge ke kuch pass nahi hua');

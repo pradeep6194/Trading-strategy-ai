@@ -1,6 +1,6 @@
 name: ticker
 # GitHub ka cron bahut late ho jaata hai (1-2 ghante tak). Ye ticker khud ek lamba job hai jo har 20 min
-# discover.yml aur options.yml ko workflow_dispatch se start karta hai, ~5h50m baad apna agla ticker start karke band hota hai.
+# discover.yml, options.yml (aur market ke samay watch.yml) ko workflow_dispatch se start karta hai, ~5h50m baad apna agla ticker start karke band hota hai.
 # Cron sirf backup: ticker chain toot jaye to dobara chalu. Ek samay par ek hi ticker (concurrency).
 on:
   workflow_dispatch:
@@ -29,6 +29,12 @@ jobs:
             echo "$(date -u +%H:%M) tick"
             gh workflow run discover.yml --repo "$GITHUB_REPOSITORY" --ref main || echo "discover dispatch fail"
             gh workflow run options.yml --repo "$GITHUB_REPOSITORY" --ref main -f mode=tick || echo "options dispatch fail"
+            # Market session watcher (live paper + option bid-ask samples): weekday 03:30-09:30 UTC, koi active run na ho to start.
+            # (watch.yml ka apna cron purane commit par chal raha tha — spreads job hi nahi chala. main se dispatch = latest code.)
+            now=$(date -u +%H%M); if [ "$(date -u +%u)" -le 5 ] && [ "$now" -ge 0330 ] && [ "$now" -lt 0930 ]; then
+              act=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/watch.yml/runs?per_page=10" --jq '[.workflow_runs[]|select(.status!="completed")]|length' || echo 1)
+              if [ "$act" = "0" ]; then mins=$(( ( $(date -u -d 10:00 +%s) - $(date +%s) ) / 60 )); gh workflow run watch.yml --repo "$GITHUB_REPOSITORY" --ref main -f minutes=$mins && echo "watch start ($mins min)"; fi
+            fi
             [ $(( $(date +%s) + 20*60 )) -ge $end ] && break
             sleep 1200
           done

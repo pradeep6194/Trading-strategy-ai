@@ -1,4 +1,5 @@
 // Sanity: option lab. (1) BS put-call parity (2) expiry calendar (3) random-walk data par koi option strategy stability tak pass na ho.
+import { walkCS, csResult } from './options.js';
 import { bs, expiryCalendar, prepOpt, sample, experiment, hashO, span, stability, sim, OPT, attachReal, premium, SPACE, specAt, permuted, spaceSize } from './options.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -51,6 +52,25 @@ if (!TR.length || !TR.every(t => t.real)) fail('real trades nahi bane ' + TR.len
 if (sp2.mid !== D2.rStart) fail('validation real period se shuru nahi hua ' + sp2.mid + ' ' + D2.rStart);
 const avg = a => a.reduce((s, t) => s + t.netBps, 0) / a.length;
 console.log('real path: trades', TR.length, 'avg bps real', avg(TR).toFixed(0), 'vs model', avg(TM).toFixed(0));
+// (5) Credit spread real path: download range (week ki range ± 150) mein wing hamesha mile — koi signal din chhoote nahi
+// (chhoot-te to tez move wale (ghaate ke) din gayab = nakli munafa). Real aur model ka average paas ho.
+for (const dir of ['CE', 'PE']) for (const otm of [0, 1]) {
+  const spC = { atoms: [{ k: 'tw', v: 1 }], kind: 'cs', dir, otm, exit: { sl: 100, tp: 60, hold: 72 } };
+  const CR = sim(D2, spC, D2.rStart, D2.days.length, 1), CM = sim(D, spC, D2.rStart, D2.days.length, 1);
+  console.log(`spread real path SELL ${dir} ${otm ? 'OTM1' : 'ATM'}: trades real ${CR.length} vs model ${CM.length} · avg bps real ${avg(CR).toFixed(0)} vs model ${avg(CM).toFixed(0)}`);
+  if (CR.length < TR.length) fail(`spread: real path par ${TR.length - CR.length} trade chhoote (wing/short data nahi mila) — buying (same signal) ${TR.length}`);
+  if (!CR.every(t => t.real && t.Kw === t.K + (dir === 'CE' ? 1 : -1) * (otm ? 50 : 100))) fail('spread strikes galat');
+}
+// (6) walkCS: haath se bane bars par exit ka hisaab
+{ const b = (o, h, l, c, m = 600) => ({ m, o, h, l, c }), spT = { kind: 'cs', dir: 'CE', otm: 0, exit: { sl: 100, tp: 50, hold: 72 } };
+  const flat = walkCS([b(100, 100, 100, 100), b(60, 60, 40, 45)], [b(50, 50, 50, 50), b(30, 30, 25, 28)], spT); // value 50 -> 20: target (<=25)
+  const up = walkCS([b(100, 100, 100, 100), b(150, 190, 150, 180)], [b(50, 50, 50, 50), b(80, 95, 80, 90)], spT); // value 50 -> 95+: stop (>=100 nahi, par width cap)
+  const mixed = walkCS([b(100, 100, 100, 100), b(100, 101, 70, 100)], [b(50, 50, 50, 50), b(50, 90, 45, 50)], spT); // short low + wing high alag-alag: target NAHI
+  console.log('walkCS:', flat?.why, up?.why, mixed?.why);
+  if (flat?.why !== 'target' || !(flat.credit > 45 && flat.credit < 50)) fail('walkCS target galat');
+  if (mixed?.why === 'target') fail('walkCS: alag-alag extremes milaakar nakli target');
+  const r = csResult(flat, 65); if (!(r.net < r.gross && r.netBps > 0)) fail('csResult galat');
+}
 if (Math.abs(avg(TR) - avg(TM)) > 400) fail('real vs model alignment bahut alag');
 if (SPACE !== spaceSize()) fail('SPACE ' + SPACE + ' vs ' + spaceSize());
 { const seen = new Uint8Array(SPACE), hs = new Set(); for (let c = 0; c < SPACE; c++) { const i = permuted(c); if (seen[i]) fail('perm repeat'); seen[i] = 1; }

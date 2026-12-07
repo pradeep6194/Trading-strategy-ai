@@ -6,10 +6,8 @@ on:
         description: "kitne minute chalana hai (test ke liye 5)"
         required: false
         default: "5"
-  schedule:
-    # Start before the NSE open; keep one watcher alive through most of the session.
-    # 09:15 IST = 03:45 UTC, Monday-Friday.
-    - cron: '45 3 * * 1-5'
+  # Schedule nahi: ticker.yml market ke samay (weekday 03:30-09:30 UTC) main branch se dispatch karta hai.
+  # Apna cron purane commit par chal raha tha (spreads job gayab).
 
 concurrency:
   group: market-watch-${{ github.ref }}
