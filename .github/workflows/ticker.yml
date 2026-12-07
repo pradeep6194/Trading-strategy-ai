@@ -1,0 +1,37 @@
+name: ticker
+# GitHub ka cron bahut late ho jaata hai (1-2 ghante tak). Ye ticker khud ek lamba job hai jo har 20 min
+# discover.yml aur options.yml ko workflow_dispatch se start karta hai, ~5h50m baad apna agla ticker start karke band hota hai.
+# Cron sirf backup: ticker chain toot jaye to dobara chalu. Ek samay par ek hi ticker (concurrency).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7 * * * *'
+
+concurrency:
+  group: ticker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Har 20 min discover + options start karo
+        run: |
+          end=$(( $(date +%s) + 350*60 ))
+          while :; do
+            echo "$(date -u +%H:%M) tick"
+            gh workflow run discover.yml --repo "$GITHUB_REPOSITORY" --ref main || echo "discover dispatch fail"
+            gh workflow run options.yml --repo "$GITHUB_REPOSITORY" --ref main -f mode=tick || echo "options dispatch fail"
+            [ $(( $(date +%s) + 20*60 )) -ge $end ] && break
+            sleep 1200
+          done
+      - name: Agla ticker
+        if: ${{ !cancelled() }}
+        run: gh workflow run ticker.yml --repo "$GITHUB_REPOSITORY" --ref main

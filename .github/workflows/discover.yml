@@ -1,6 +1,6 @@
 name: discover
 # Discovery cycle (discover.js v3): screen -> family validation -> lockbox.
-# Har 20 min ek run (cron). Har run: data load (cache se) + ~15 min research, max MAX_EXP experiments; cursor Supabase mein
+# Har 20 min ek run (ticker.yml dispatch karta hai; cron backup). Har run: data load (cache se) + ~15 min research, max MAX_EXP experiments; cursor Supabase mein
 # save hota hai, agla run wahin se. Cycle poora hone par runs turant exit karte hain. review/paper/diagnose/baskets din mein ek baar.
 # Pehli baar universe pool banane mein ~35-40 min (Upstox rate limit), phir cache se.
 # concurrency: ek samay par ek hi run; koi run 20 min se lamba chale to agla queue mein wait karta hai.
