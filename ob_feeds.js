@@ -28,7 +28,8 @@ const soft = async (label, fn) => { try { return await fn(); } catch (e) { log('
 
 // ───────────────────────── Supabase (tiny REST client) ─────────────────────────
 const SU = process.env.SUPABASE_URL, SK = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const sbH = (extra = {}) => ({ apikey: SK, Authorization: `Bearer ${SK}`, 'Content-Type': 'application/json', ...extra });
+// User-Agent override zaroori: Supabase secret key browser jaisa UA dekh kar 401 deta hai (http() default Chrome UA bhejta hai).
+const sbH = (extra = {}) => ({ apikey: SK, Authorization: `Bearer ${SK}`, 'Content-Type': 'application/json', 'User-Agent': 'trading-lab-ob', ...extra });
 export const db = {
   enabled: !!(SU && SK),
   async select(table, qs = '') { if (!this.enabled) return []; return http(`${SU}/rest/v1/${table}?${qs}`, { headers: sbH() }); },
@@ -111,8 +112,9 @@ export async function yahooQuote(sym) {
     if (!ok(last) || !ok(prev) || !prev) return null; return { sym, last, prev, chgPct: (last / prev - 1) * 100, chgAbs: last - prev, asOf: (r.meta?.regularMarketTime || 0) * 1000 };
   });
 }
+// Ek-ek karke (15 parallel calls par Yahoo 429 deta tha)
 export async function globalCues() {
-  const ks = Object.keys(YH); const res = await Promise.all(ks.map((k) => yahooQuote(YH[k]))); const o = {}; ks.forEach((k, i) => { if (res[i]) o[k] = res[i]; }); return o;
+  const o = {}; for (const k of Object.keys(YH)) { const r = await yahooQuote(YH[k]); if (r) o[k] = r; await sleep(300); } return o;
 }
 
 // ───────────────────────── NSE: FII/DII participant OI + cash ─────────────────────────
