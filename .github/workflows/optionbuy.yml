@@ -1,0 +1,41 @@
+name: optionbuy-paper
+
+# PAPER ONLY. Runs one whole trading session (09:10 -> 15:30 IST), scans NIFTY/BANKNIFTY/SENSEX + liquid F&O stocks,
+# opens/manages paper option-buying trades, writes state to Supabase (lab_kv ob_state / ob_report, tables ob_trades/ob_signals).
+# Start: ticker.yml (weekday 03:30-09:30 UTC, har 20 min check) — GitHub cron ~1 ghanta late chalta hai, isliye cron nahi.
+# Ticker tab start karta hai jab koi run active na ho aur aaj ka run success se khatam na hua ho (crash = 20 min mein restart).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'live | once (one scan, prints analysis, no trades) | report | test'
+        default: 'live'
+
+concurrency:
+  group: optionbuy
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 400
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Self-test (only when mode=test)
+        if: ${{ github.event.inputs.mode == 'test' }}
+        run: node ob_test.js
+      - name: Run
+        if: ${{ github.event.inputs.mode != 'test' }}
+        run: node optionbuy.js ${{ github.event.inputs.mode || 'live' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          # optional tuning (defaults shown):
+          # OB_INDICES: NIFTY,BANKNIFTY,SENSEX
+          # OB_STOCKS: RELIANCE,HDFCBANK,ICICIBANK,SBIN,INFY,TCS   # comma list; empty string = indices only
+          # OB_CAPITAL: 500000
+          # OB_EXTRA_EVENTS: '[{"date":"2026-12-11","time":"10:00","name":"RBI policy","impact":3}]'
