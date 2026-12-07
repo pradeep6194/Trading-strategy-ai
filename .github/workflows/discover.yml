@@ -6,7 +6,7 @@ on:
         description: "kitne minute research (default 20)"
         default: "20"
   schedule:
-    - cron: "7,27,47 * * * *"
+    - cron: "*/20 * * * *"
 
 concurrency:
   group: discover
