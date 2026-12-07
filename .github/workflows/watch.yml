@@ -1,0 +1,25 @@
+name: watch
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "kitne minute chalana hai (test ke liye 5)"
+        default: "5"
+  schedule:
+    - cron: '35 3 * * 1-5'
+    - cron: '20 9 * * 1-5'
+    - cron: '35 14 * * 1-5'
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      RUN_MIN: ${{ github.event.inputs.minutes || '345' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - run: node watch.js
