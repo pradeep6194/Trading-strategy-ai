@@ -4,12 +4,14 @@ on:
     inputs:
       minutes:
         description: "kitne minute research (default 20)"
+        required: false
         default: "20"
   schedule:
-    - cron: "*/20 * * * *"
+    # Explicit minute list: 00, 20 and 40 of every hour, UTC.
+    - cron: '0,20,40 * * * *'
 
 concurrency:
-  group: discover
+  group: discover-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -27,6 +29,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Verify required secrets
+        run: |
+          test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL" && exit 1)
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY" && exit 1)
+          test -n "$UPSTOX_ANALYTICS_TOKEN" || (echo "Missing UPSTOX_ANALYTICS_TOKEN" && exit 1)
       - run: node discover.js discover
       - run: node discover.js review
         if: always()
