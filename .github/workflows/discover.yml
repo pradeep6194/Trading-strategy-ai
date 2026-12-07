@@ -15,6 +15,10 @@ on:
         description: "khatam hone par agla run turant khud start kare? (sirf manual run)"
         required: false
         default: "false"
+      force_baskets:
+        description: "baskets cycle abhi dobara chalao (true/false)"
+        required: false
+        default: "false"
   schedule:
     - cron: '*/20 * * * *'
 
@@ -65,6 +69,8 @@ jobs:
         if: always()
       - run: node factors.js run
         if: always()
+        env:
+          FORCE: ${{ github.event.inputs.force_baskets == 'true' && '1' || '' }}
       - name: Save stock data cache
         if: always()
         uses: actions/cache/save@v4

@@ -118,8 +118,8 @@ export function stats(B) {
 export const span = D => { const N = D.N.length, lb = N - CFG.lockboxBars, a0 = 260; return { N, lb, a0, mid: a0 + Math.floor((lb - a0) * 0.6) }; };
 // Development pass: Nifty se upar (t ≥ 1.5), net > 0, DD ≤ maxDD, aur development data par bhi regime test (taaki family ka "best" wahi ho jo mandi mein bhi tike).
 export function devPass(D, sp) {
-  const { a0, mid } = span(D), B = basket(D, sp, a0, mid), S = stats(B);
-  return { S, pass: S.ann > 0 && S.annEx > 0 && S.t >= 1.5 && S.dd <= CFG.gates.maxDD && regCheck(D, B).ok };
+  const { a0, mid } = span(D), B = basket(D, sp, a0, mid), S = stats(B), reg = regCheck(D, B);
+  return { S, reg, pass: S.ann > 0 && S.annEx > 0 && S.t >= 1.5 && S.dd <= CFG.gates.maxDD && reg.ok };
 }
 // keep = asli strategy mein ek rebalance se agle tak kitna hissa wahi rehta hai (invested rebalances par).
 export function keepFrac(D, sp, from, to) {
@@ -196,7 +196,15 @@ export async function cycle(D) {
   if (lb - a0 < 1000) throw new Error('baskets: data kam hai (' + D.cal.length + ' din)');
   // 1) Development: har family (type) ka best spec
   const best = {}; let devPassN = 0;
-  for (const sp of specs) { const r = devPass(D, sp); if (r.pass) { devPassN++; if (!best[sp.type] || r.S.t > best[sp.type].S.t) best[sp.type] = { sp, S: r.S }; } }
+  const dev = [];
+  for (const sp of specs) { const r = devPass(D, sp); dev.push({ sp, ...r }); if (r.pass) { devPassN++; if (!best[sp.type] || r.S.t > best[sp.type].S.t) best[sp.type] = { sp, S: r.S }; } }
+  // Diagnosis: har type ke top 3 (Nifty-se-upar t se) — kaun si shart fail hui
+  const devTop = {};
+  for (const type in GRID) devTop[type] = dev.filter(x => x.sp.type === type).sort((a, b) => b.S.t - a.S.t).slice(0, 3).map(x => {
+    const fails = [x.S.ann > 0 ? null : 'return ≤ 0', x.S.annEx > 0 ? null : 'Nifty se neeche', x.S.t >= 1.5 ? null : `t ${x.S.t} < 1.5`, x.S.dd <= CFG.gates.maxDD ? null : `DD ${x.S.dd}%`, x.reg && !x.reg.ok ? 'regime: ' + x.reg.why : null].filter(Boolean);
+    return { spec: descOf(x.sp), ann: x.S.ann, annEx: x.S.annEx, t: x.S.t, dd: x.S.dd, reg: x.reg?.value, fails: fails.length ? fails : ['pass'] };
+  });
+  for (const type in devTop) for (const x of devTop[type]) console.log('DEV', type, '|', x.spec, '| ret', x.ann + '%', 'excess', x.annEx + '%', 't', x.t, 'DD', x.dd + '%', '|', x.fails.join('; '));
   const looks0 = (await kvGet('fac_val_looks'))?.n || 0, fams = Object.keys(best), looks = looks0 + fams.length, z = Math.max(2, normInv(0.05 / Math.max(1, looks)));
   await kvSet('fac_val_looks', { n: looks });
   console.log(`development: ${specs.length} specs, ${devPassN} pass, families ${fams.join(',') || '-'} | validation bar t ≥ ${r1(z)} (${looks} looks)`);
@@ -228,7 +236,7 @@ export async function cycle(D) {
     console.log('VALIDATE', f, descOf(sp), '→', r.stage, 't', r.S.t, 'excess', r.S.annEx + '%', r.reg ? 'regime ' + r.reg.value : '');
   }
   const c = s => Object.values(res).filter(x => x === s).length;
-  await sb.upsert('lab_strategies', [{ id: '_fac_discovery', name: 'Basket discovery', stage: 'research', updated_at: new Date().toISOString(),
+  await sb.upsert('lab_strategies', [{ id: '_fac_discovery', name: 'Basket discovery', stage: 'research', updated_at: new Date().toISOString(), wf: { devTop, dev: { from: D.cal[a0], to: D.cal[mid] } },
     verdict: `Cycle ${FVER} · ${specs.length} baskets test (momentum ${allSpecs().filter(s => s.type === 'mom').length}, low-vol ${allSpecs().filter(s => s.type === 'lowvol').length}, sector ${allSpecs().filter(s => s.type === 'sector').length}) · development pass ${devPassN} · families ${fams.length} · validation bar t ≥ ${r1(z)} · candidates ${c('cand')} · regime fail ${c('regime')} · fragile ${c('fragile')} · data ${D.cal[0]}→${D.cal[N - 1]}, ${D.STK.names.length} stocks, ${D.SEC.names.length} sectors` }], 'id');
   await kvSet('fac_state', { ver: FVER, doneAt: new Date().toISOString(), devPass: devPassN, res });
   await paper(D);
