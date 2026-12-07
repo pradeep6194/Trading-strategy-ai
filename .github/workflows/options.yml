@@ -1,18 +1,44 @@
 name: options
+# Option BUYING lab (paper-only). Roz market band hone ke baad (15:55 IST):
+# 1) calib: model premium vs real premium  2) paper: REAL option candles par forward test  3) discover: naye ideas (model premium)
 on:
   workflow_dispatch:
+    inputs:
+      minutes:
+        description: "discovery kitne minute (default 200)"
+        required: false
+        default: "200"
+  schedule:
+    - cron: '25 10 * * 1-5'
   push:
     branches: ['claude/**']
-    paths: ['options*.js', '.github/workflows/options.yml']
+    paths: ['options.js', '.github/workflows/options.yml']
+
+concurrency:
+  group: options-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 300
     env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '200' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node options-probe.js
+      - name: Verify required secrets
+        run: |
+          test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL" && exit 1)
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY" && exit 1)
+          test -n "$UPSTOX_ANALYTICS_TOKEN" || (echo "Missing UPSTOX_ANALYTICS_TOKEN" && exit 1)
+      - run: node options.js calib
+      - run: node options.js paper
+        if: always()
+      - run: node options.js discover
+        if: always()
