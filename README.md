@@ -10,6 +10,9 @@ Koi real order nahi lagta. Teen labs hain: **stocks (cash, daily signals)**, **b
   Cycle poora hone par dobara tabhi chalta hai jab `VER` badle ya ~6 mahine naya data aaye.
 - **Regime test** (`regime.js`): Nifty 200-DMA se har din teji / mandi / sideways. Validation trades ko regime se baanto; kisi regime mein saaf nuksaan (avg < 0 aur t ≤ -1) ya 2 se kam regime dikhe = reject. Stocks, options, baskets teeno par.
 - **Baskets** (`factors.js`, din mein ek baar `discover.yml` se): 88 versions (momentum 48, low-vol 16, sector 24), 10 saal data. Development -> validation (family ka best; Nifty se upar t ≥ bar; turnover-matched random basket; DD ≤ 20%; regime; stability) -> lockbox (family ka ek window mein ek baar) -> paper. Cycle ~6 mahine mein ek baar.
+- **Live vs backtest** (`live.js`): paper DD > 1.5× backtest DD, ya 10+ trades par live average backtest se saaf neeche (t ≤ −2.5), ya 30+ trades par net ≤ 0 / backtest ka < 50% → strategy apne aap PAUSED. Stocks, options, baskets.
+- **Mix** (`node factors.js mix`, roz baskets ke saath): saari testing/paper stock + basket strategies barabar paisa, pichhle ~3 saal: mila-jula return, DD, correlation (sirf jaankari, gate nahi).
+- **Option spread** (`node options.js spreads`, `watch.yml` market ke dauran): ATM ±50 CE/PE ka asli bid-ask har 5 min. 200+ samples par option kharcha = live 75th percentile half-spread (tab tak 1% andaaza).
 - **Universe**: poore NSE EQ mein se har din pichhle 60 din ke turnover ke top 150 (point-in-time, pool pichhle 10 saal se), survivorship bias kam karne ke liye.
 - **Options** (`options.js`, `options.yml`, roz 15:55 IST): screen = calibrated model premium; validation + lockbox = real expired option prices (Upstox Plus); paper = live real premium.
 - **Tests** (`npm test`): random data par kuch pass na ho; `test-power.js` — jaan-boojh kar daala gaya asli edge pakda jaaye.
@@ -21,4 +24,4 @@ Koi real order nahi lagta. Teen labs hain: **stocks (cash, daily signals)**, **b
 - `keepalive.yml` har mahine scheduled workflows ko chalu rakhta hai.
 
 ## Commands
-`npm start` (dashboard) · `npm test` · `node discover.js discover|review|diagnose|paper` · `node options.js fetch|calib|discover|paper` · `node factors.js run|paper`
+`npm start` (dashboard) · `npm test` · `node discover.js discover|review|diagnose|paper` · `node options.js fetch|calib|discover|paper|spreads` · `node factors.js run|paper|mix`

@@ -9,6 +9,7 @@ import { sb } from './sb.js';
 import { metrics } from './engine.js';
 import { mean, rng, normInv } from './stats.js';
 import { regimes, regimeCheck } from './regime.js';
+import { liveCheck } from './live.js';
 import { advise } from './discover.js';
 
 const r1 = x => Math.round(x * 10) / 10;
@@ -352,12 +353,45 @@ async function calib() {
     const e = pts.map(p => Math.abs(Math.log(p.real / Math.max(0.05, premium(p.S, p.K, p.dte, p.m, p.vix, p.call, iv))))).sort((a, b) => a - b), med = e[e.length >> 1];
     if (!best || med < best.med) best = { iv: Math.round(iv * 100) / 100, med };
   }
-  const v = { ivMult: best.iv, medAbsErrPct: r1((Math.exp(best.med) - 1) * 100), n: pts.length, expiries: exps, at: new Date().toISOString() };
+  const sp = (await sb.select('lab_kv', 'k=eq.opt_spreads'))[0]?.v?.s || [];
+  const v = { ivMult: best.iv, medAbsErrPct: r1((Math.exp(best.med) - 1) * 100), n: pts.length, expiries: exps, spread: spreadStats(sp), at: new Date().toISOString() };
   await sb.upsert('lab_kv', [{ k: 'opt_model', v }], 'k'); console.log('calib', JSON.stringify(v));
 }
 function tradingDaysTo(d, exp) { let n = 0; for (let t = Date.parse(d + 'T00:00:00Z') + 864e5; t <= Date.parse(exp + 'T00:00:00Z'); t += 864e5) { const w = new Date(t).getUTCDay(); if (w >= 1 && w <= 5) n++; } return n; }
 const nearestContract = (C, d, K, type) => C.filter(q => q.exp >= d && q.K === K && q.type === type).sort((a, b) => a.exp < b.exp ? -1 : 1)[0];
-const ivMultNow = async () => (await sb.select('lab_kv', 'k=eq.opt_model'))[0]?.v?.ivMult || 1;
+// Model: IV multiplier + (200+ live samples hon to) asli bid-ask spread. Spread = live samples ka 75th percentile
+// half-spread % (mid se ek taraf), kam se kam 0.25%; tab tak andaaza 1%. spreadAbs (0.5 Rs slippage) waisa hi.
+export function applySpread(v) { if (v?.spread?.n >= 200) OPT.spreadPct = Math.max(0.25, v.spread.p75); return OPT.spreadPct; }
+const ivMultNow = async () => { const v = (await sb.select('lab_kv', 'k=eq.opt_model'))[0]?.v; applySpread(v); console.log('option cost: half-spread', OPT.spreadPct + '%', v?.spread?.n >= 200 ? '(live measured)' : '(andaaza)'); return v?.ivMult || 1; };
+// Spread stats: [{h: half-spread %, mid}] -> median, p75, premium buckets
+export function spreadStats(S) {
+  const q = (a, p) => { const b = a.map(x => x.h).sort((x, y) => x - y); return b.length ? r1(b[Math.min(b.length - 1, Math.floor(p * b.length))] * 100) / 100 : null; };
+  const B = { 'premium < 50': S.filter(x => x.mid < 50), '50-150': S.filter(x => x.mid >= 50 && x.mid <= 150), '> 150': S.filter(x => x.mid > 150) };
+  return { n: S.length, med: q(S, 0.5), p75: q(S, 0.75), buckets: Object.fromEntries(Object.entries(B).map(([k, a]) => [k, { n: a.length, med: q(a, 0.5) }])) };
+}
+// Market ke dauran har 5 min: nazdeek expiry ke ATM aur ±50 CE/PE ka best bid/ask (Upstox full quote). lab_kv 'opt_spreads' (aakhri 5000).
+async function spreads() {
+  const end = Date.now() + (+process.env.RUN_MIN || 360) * 6e4, C = await contracts(), istMin = () => { const d = new Date(Date.now() + 19800000); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+  while (Date.now() < end) {
+    const m = istMin(); if (m > 930) break;
+    if (m >= 560) {
+      try {
+        const q0 = (await fetchJson(`https://api.upstox.com/v2/market-quote/ltp?instrument_key=${enc(NIFTY)}`)).data || {}, spot = Object.values(q0)[0]?.last_price;
+        if (spot) {
+          const today = day(new Date()), exp = [...new Set(C.map(x => x.exp))].filter(e => e >= today).sort()[0], atm = Math.round(spot / OPT.step) * OPT.step;
+          const cs = C.filter(x => x.exp === exp && [atm - OPT.step, atm, atm + OPT.step].includes(x.K));
+          const q = (await fetchJson(`https://api.upstox.com/v2/market-quote/quotes?instrument_key=${cs.map(c => enc(c.key)).join(',')}`)).data || {}, add = [];
+          for (const v of Object.values(q)) {
+            const bid = v.depth?.buy?.[0]?.price, ask = v.depth?.sell?.[0]?.price;
+            if (bid > 0 && ask > bid) { const mid = (bid + ask) / 2; add.push({ t: new Date().toISOString().slice(0, 16), mid: r1(mid), h: Math.round((ask - bid) / 2 / mid * 1e4) / 100, dte: tradingDaysTo(today, exp) }); }
+          }
+          if (add.length) { const old = (await sb.select('lab_kv', 'k=eq.opt_spreads'))[0]?.v?.s || [], all = [...old, ...add].slice(-5000); await sb.upsert('lab_kv', [{ k: 'opt_spreads', v: { s: all } }], 'k'); console.log(new Date().toISOString().slice(11, 16), 'spread samples', add.map(a => a.h + '%').join(' '), 'total', all.length); }
+        }
+      } catch (e) { console.log('spread error', e.message); if (/401/.test(e.message)) throw e; }
+    }
+    await new Promise(r => setTimeout(r, 300e3));
+  }
+}
 
 // ---------- Discovery ----------
 async function famRegistry() { return (await sb.select('lab_kv', 'k=eq.opt_famlock'))[0]?.v || {}; }
@@ -485,14 +519,15 @@ async function paper() {
     }
     const T = (await sb.select('lab_trades', `strategy_id=eq.${r.id}&source=eq.paper&order=exit_at&select=*`)).map(t => ({ net: +t.net, netBps: t.net / (t.entry * t.qty) * 1e4, grossBps: t.gross / (t.entry * t.qty) * 1e4, costBps: t.cost / (t.entry * t.qty) * 1e4 }));
     const m = metrics(T); let stage = 'paper', verdict = r.verdict;
-    if (m.n >= 30 && (m.netBps <= 0 || m.netBps < 0.5 * (r.wf?.netBps || 0))) { stage = 'paused'; verdict = `Paper fail (live REAL premium): ${x(m.netBps)} bps vs backtest ${r.wf?.netBps} bps`; }
+    const lc = liveCheck(T.map(t => t.netBps), { mean: r.wf?.netBps, dd: r.wf?.dd }, m.dd);
+    if (lc.pause) { stage = 'paused'; verdict = 'Paper fail (live REAL premium): ' + lc.why; }
     await sb.upsert('lab_strategies', [{ id: r.id, stage, verdict, paper: { n: m.n, netBps: x(m.netBps), pf: x(m.pf), dd: x(m.dd), win: x(m.win), net: Math.round(m.net), open: 0, pending: [],
-      modelErr: errs.slice(-50), curve: m.curve.map(Math.round) }, updated_at: new Date().toISOString() }], 'id');
+      modelErr: errs.slice(-50), live: lc, curve: m.curve.map(Math.round) }, updated_at: new Date().toISOString() }], 'id');
   }
 }
 
 if (process.argv[1]?.split('/').pop() === 'options.js') {
   const cmd = process.argv[2];
-  const { tracked } = await import('./health.js'), F = { fetch: async () => fetchReal(await loadOpt()), calib, discover, paper }[cmd];
-  if (!F) console.log('usage: node options.js fetch|calib|discover|paper'); else await tracked('opt_' + cmd, F);
+  const { tracked } = await import('./health.js'), F = { fetch: async () => fetchReal(await loadOpt()), calib, discover, paper, spreads }[cmd];
+  if (!F) console.log('usage: node options.js fetch|calib|discover|paper|spreads'); else await tracked('opt_' + cmd, F);
 }

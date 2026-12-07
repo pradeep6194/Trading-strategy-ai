@@ -1,5 +1,5 @@
 // Autonomous discovery loop (paper-only). Har run ek chhota resumable batch hai; state Supabase mein (lab_experiments, lab_kv).
-import{createHash}from'node:crypto';import{sb}from'./sb.js';import{load}from'./data.js';import{CFG}from'./config.js';import{sim,metrics,portfolio}from'./engine.js';import{mean,rng,normInv}from'./stats.js';import{regimes,regimeCheck}from'./regime.js';
+import{createHash}from'node:crypto';import{sb}from'./sb.js';import{load}from'./data.js';import{CFG}from'./config.js';import{sim,metrics,portfolio}from'./engine.js';import{mean,rng,normInv}from'./stats.js';import{regimes,regimeCheck}from'./regime.js';import{liveCheck}from'./live.js';
 const r1=x=>Math.round(x*10)/10,pick=(a,R)=>a[Math.floor(R()*a.length)];
 // Building blocks (daily bar i ke close tak ka data). Naya concept = yahan ek line.
 const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v,mom:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>1,
@@ -166,8 +166,8 @@ async function paper(){if(!await due('paper',20))return console.log('paper: aaj 
  for(const r of rows){const sp=r.params,sig=signals(D,sp);let fz=D.cal.findIndex(d=>d>=r.frozen_at);if(fz<0)fz=N;
   const T=sim(D,sig,sp.exit,Math.max(1,fz),N),cl=T.filter(t=>t.why!=='window'),m=metrics(cl);
   await sb.upsert('lab_trades',cl.map(t=>({key:`${r.id}|${t.s}|${D.cal[t.ei]}`,strategy_id:r.id,symbol:t.s,entry_at:D.cal[t.ei],exit_at:D.cal[t.xi],entry:t.e,exit:t.ex,qty:t.q,gross:x(t.gross),cost:x(t.cost),net:x(t.net),reason:t.why,source:'paper'})),'key');
-  let stage='paper',verdict=r.verdict;if(m.n>=CFG.paperMinTrades&&(m.netBps<=0||m.netBps<.5*(r.wf?.netBps||0))){stage='paused';verdict=`Paper fail: ${x(m.netBps)} bps vs backtest ${r.wf?.netBps} bps`}
-  await sb.upsert('lab_strategies',[{id:r.id,name:r.name,stage,verdict,paper:{n:m.n,netBps:x(m.netBps),pf:x(m.pf),dd:x(m.dd),win:x(m.win),net:Math.round(m.net),open:T.length-cl.length,pending:Object.keys(sig).filter(s=>sig[s][N-1]),curve:m.curve.filter((_,j)=>j%Math.ceil(m.curve.length/50||1)===0).map(Math.round)},updated_at:new Date().toISOString()}],'id');console.log(r.id,stage,m.n)}}
+  const lc=liveCheck(cl.map(t=>t.netBps),{mean:r.wf?.netBps,dd:r.wf?.dd},m.dd);let stage='paper',verdict=r.verdict;if(lc.pause){stage='paused';verdict='Paper fail: '+lc.why}
+  await sb.upsert('lab_strategies',[{id:r.id,name:r.name,stage,verdict,paper:{n:m.n,netBps:x(m.netBps),pf:x(m.pf),dd:x(m.dd),win:x(m.win),net:Math.round(m.net),open:T.length-cl.length,pending:Object.keys(sig).filter(s=>sig[s][N-1]),live:lc,curve:m.curve.filter((_,j)=>j%Math.ceil(m.curve.length/50||1)===0).map(Math.round)},updated_at:new Date().toISOString()}],'id');console.log(r.id,stage,m.n)}}
 // Incubation review: near-miss strategy ko NAYE (independent) data par parkho: discovery se pehle ka purana data. Rule pehle se fixed.
 export function reviewOne(D,sp,z,R,lbFrom,canLock=true){const sig=signals(D,sp),ds=D.cal.findIndex(d=>d>=sp.dstart);if(ds<300)return{decision:'wait',why:'purana data abhi kam'};
  const T=sim(D,sig,sp.exit,260,ds),m=metrics(T),q={};for(const t of T){const d=D.cal[t.xi],k=d.slice(0,4)+'Q'+Math.ceil(+d.slice(5,7)/3);(q[k]??=[]).push(t.net)}
