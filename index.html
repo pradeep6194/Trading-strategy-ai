@@ -27,13 +27,19 @@ async function home(){C=C||await J('/api/summary').then(c=>{c.d=c.s.find(x=>x.id
  ${!O&&C.d?`<div class="box"><small>🔬 Discovery engine</small><br>${E(C.d.verdict)}</div>`:''}${!O&&C.mx?`<div class="box"><small>🧩 Strategies ka mix (barabar paisa)</small><br>${E(C.mx.verdict)}${C.mx.wf?.mix?curve(C.mx.wf.mix.curve):''}</div>`:''}<div class="tabs">${[['paper','Active'],['testing','Testing'],['rej','Rejected']].map(([k,n])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';home()">${n} (${s.filter(x=>tabOf(x.stage)===k).length})</button>`).join('')}</div>`;
  app.innerHTML=s.filter(x=>tabOf(x.stage)===tab).map(x=>{const[c,l]=L[x.stage]||['y',x.stage],m=x.paper?.n>0?x.paper:x.wf||{},p=x.stage==='paper'?[x.paper?.n||0,30]:[x.wf?.n||0,150];
   return`<a class="card" href="#s/${E(x.id)}"><div class="row"><span class="${c}"><i class="dot"></i><span style="color:var(--fg)">${E(x.name)}</span></span><small>${l}</small></div>
-  <div class="big">Net ₹${f(m.net)}</div><div class="bar"><u style="width:${Math.min(100,p[0]/p[1]*100)}%"></u></div><small>${p[0]}/${p[1]} trades · ${E((x.verdict||'').slice(0,70))}</small></a>`}).join('')||`<p class="m">${E(emptyWhy(O,FB,tab))}</p>`}
+  <div class="big">Net ₹${f(m.net)}</div><div class="bar"><u style="width:${Math.min(100,p[0]/p[1]*100)}%"></u></div><small>${p[0]}/${p[1]} trades · ${E((x.verdict||'').slice(0,70))}</small></a>`}).join('')||`<p class="m">${E(emptyWhy(O,FB,tab))}</p>`;
+ if(tab==='rej'&&!FB)valTable(O)}
+// Rejected tab: is cycle mein validation tak pahunchi saari families (lab_experiments) — kya parkha, kyun fail
+const VS={val:'Validation: t kam / net ≤ 0',rand:'Random entries se behtar nahi',port:'Portfolio (₹1L, 5 positions) fail',regime:'Regime fail',fragile:'Stability fail',incub:'Near-miss → incubation',cand:'Candidate (aage gaya)'};
+async function valTable(O){const ver=(((O?C.od:C.d)?.verdict||'').match(/Cycle (\w+)/)||[])[1];if(!ver)return;
+ const d=await J('/api/validated/'+ver).catch(()=>null);if(!d?.total)return;
+ app.insertAdjacentHTML('beforeend',`<h3>Validation tak pahunchi families (cycle ${E(ver)}): ${d.total}</h3><div class="box"><small>${Object.entries(d.counts).map(([k,v])=>`${E(VS[k]||k)}: ${v}`).join(' · ')}</small><table>${d.rows.map(r=>`<tr><td><small>${E(r.atoms)} · ${E(r.ex)}<br>${E(VS[r.stage]||r.stage)}</small></td><td><small class="${r.net>0?'g':'r'}">t ${r.t} · ${r.n} trades<br>${r.net} bps</small></td></tr>`).join('')}</table><small>Top 40 (t se). Har family ka sirf best version validate hota hai.</small></div>`)}
 function emptyWhy(O,FB,tab){
  if(O&&C.od?.wf?.data)return`Real option data abhi download ho raha hai (${C.od.wf.data.have}/${C.od.wf.data.total} expiries). Data poora hone par discovery shuru hogi — tab yahan strategies aayengi.`;
- if(O)return'Option discovery ne abhi koi strategy validation tak nahi pahunchayi.';
+ if(O)return tab==='rej'?'Koi option strategy validation paar karke strategy list tak nahi pahunchi. Neeche: validation mein kaun si families parkhi gayin aur kyun fail hui.':'Option discovery ne abhi koi strategy validation paar nahi karwayi.';
  if(FB&&/^❌/.test(C.fd?.verdict||''))return"Koi basket development stage paar nahi kar payi, isliye list khaali hai. Wajah upar 'Development' kholkar dekho.";
  if(FB)return'Basket discovery din mein ek baar chalti hai. Jo basket validation tak pahunchegi, yahan dikhegi.';
- return tab==='paper'?'Abhi koi strategy paper trading mein nahi.':tab==='testing'?'Abhi koi strategy testing mein nahi.':'Abhi koi rejected strategy nahi.'}
+ return tab==='paper'?'Abhi koi strategy paper trading mein nahi.':tab==='testing'?'Abhi koi strategy testing mein nahi.':'Abhi koi rejected strategy list mein nahi. Validation tak pahunchi families (agar hon) neeche dikhengi.'}
 function diagT(v,l){if(!v)return'';const c=[v,l].filter(Boolean),ex=k=>c.map(d=>{const e=d.exits?.[k];return`<td>${e?e.n+' · '+e.bps+' bps':'–'}</td>`}).join(''),rk=[...new Set(c.flatMap(d=>Object.keys(d.regime||{})))];
  return`<h3>Diagnosis: Validation vs Lockbox</h3><div class="box"><table><tr><th></th><th>Validation</th>${l?'<th>Lockbox</th>':''}</tr>
  <tr><td>Period</td>${c.map(d=>`<td><small>${E(d.from)} → ${E(d.to)}</small></td>`).join('')}</tr><tr><td>Trades</td>${c.map(d=>`<td>${d.n}</td>`).join('')}</tr>
