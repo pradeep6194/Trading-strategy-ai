@@ -1,0 +1,15 @@
+name: deploy
+# Render auto-deploy kaam na kare to: Render dashboard -> service -> Settings -> Deploy Hook URL copy karke
+# GitHub repo secret RENDER_DEPLOY_HOOK mein daalo. Phir main par har push ke baad dashboard khud deploy hoga.
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "RENDER_DEPLOY_HOOK secret nahi hai - skip"; exit 0; fi
+          curl -fsS -X POST "$HOOK" > /dev/null && echo "Render deploy triggered"

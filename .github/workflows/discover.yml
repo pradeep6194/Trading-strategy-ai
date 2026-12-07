@@ -1,14 +1,15 @@
 name: discover
-# 24x7 discovery: har run ~5h chalta hai, phir khud agla run start karta hai (chain).
-# Hourly cron sirf backup hai: agar chain toot jaye to agle ghante phir shuru ho jaata hai.
+# Discovery cycle (discover.js v3): screen -> family validation -> lockbox. Lamba kaam chain se (har run ~4h, phir agla).
+# Cycle poora hone par runs turant exit karte hain (sirf ek kv read); review/paper/diagnose din mein ek baar.
+# Hourly cron backup hai. Pehli baar universe pool banane mein ~35 min (Upstox rate limit), phir cache se.
 # concurrency ki wajah se ek samay par sirf ek run chalta hai; baaki queue mein wait karte hain.
 on:
   workflow_dispatch:
     inputs:
       minutes:
-        description: "kitne minute research (default 300)"
+        description: "kitne minute research (default 240)"
         required: false
-        default: "300"
+        default: "240"
       chain:
         description: "khatam hone par agla run khud start kare?"
         required: false
@@ -17,7 +18,7 @@ on:
     - cron: '17 * * * *'
 
 concurrency:
-  group: discover-${{ github.ref }}
+  group: stock-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -32,7 +33,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      BUDGET_MIN: ${{ github.event.inputs.minutes || '300' }}
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '240' }}
       FLUSH_SEC: "180"
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +45,15 @@ jobs:
           test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL" && exit 1)
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY" && exit 1)
           test -n "$UPSTOX_ANALYTICS_TOKEN" || (echo "Missing UPSTOX_ANALYTICS_TOKEN" && exit 1)
+      - name: Date key
+        id: dt
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Restore stock data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: stockdata
+          key: stockdata-${{ steps.dt.outputs.d }}
+          restore-keys: stockdata-
       - run: node discover.js discover
       - run: node discover.js review
         if: always()
@@ -51,6 +61,12 @@ jobs:
         if: always()
       - run: node discover.js paper
         if: always()
+      - name: Save stock data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: stockdata
+          key: stockdata-${{ steps.dt.outputs.d }}
       - name: Start next run (chain)
         if: ${{ !cancelled() && github.event.inputs.chain != 'false' }}
         env:

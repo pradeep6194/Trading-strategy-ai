@@ -252,18 +252,18 @@ export function trade(D, sp, j, i, ivMult) {
   if (D.rStart != null && j >= D.rStart) return D.days[j].real ? tradeReal(D, sp, j, i) : null;
   const Y = D.days[j], call = sp.dir === 'CE', e = i + 1, S0 = D.o[e];
   const atm = Math.round(S0 / OPT.step) * OPT.step, K = atm + (sp.otm ? (call ? 1 : -1) * OPT.step : 0);
-  const px = (S, m) => premium(S, K, Y.dte, m, D.vix[e], call, ivMult); // IV entry ke VIX par fix (sirf theta + spot asar)
+  const px = (S, m, k = e) => premium(S, K, Y.dte, m, D.vix[k], call, ivMult); // IV har bar ke VIX se (IV badhna/girna bhi)
   const p0 = px(S0, D.m[e]), entry = fillBuy(p0), stop = entry * (1 - sp.exit.sl / 100), tgt = entry * (1 + sp.exit.tp / 100);
   if (!(p0 > 1)) return null;
   let x = null, why = 'time', k = e;
   for (; k < Y.e; k++) {
-    const mEnd = D.m[k] + 5, worst = fillSell(px(call ? D.l[k] : D.h[k], mEnd)), best = fillSell(px(call ? D.h[k] : D.l[k], mEnd));
-    if (worst <= stop) { x = Math.min(stop, fillSell(px(D.o[k], D.m[k]))); why = 'stop'; break; }
+    const mEnd = D.m[k] + 5, worst = fillSell(px(call ? D.l[k] : D.h[k], mEnd, k)), best = fillSell(px(call ? D.h[k] : D.l[k], mEnd, k));
+    if (worst <= stop) { x = Math.min(stop, fillSell(px(D.o[k], D.m[k], k))); why = 'stop'; break; }
     if (best >= tgt) { x = tgt; why = 'target'; break; }
-    if (k - e + 1 >= sp.exit.hold) { x = fillSell(px(D.c[k], mEnd)); why = 'time'; break; }
-    if (D.m[k] >= OPT.eod) { x = fillSell(px(D.c[k], mEnd)); why = 'eod'; break; }
+    if (k - e + 1 >= sp.exit.hold) { x = fillSell(px(D.c[k], mEnd, k)); why = 'time'; break; }
+    if (D.m[k] >= OPT.eod) { x = fillSell(px(D.c[k], mEnd, k)); why = 'eod'; break; }
   }
-  if (x === null) { k = Y.e - 1; x = fillSell(px(D.c[k], D.m[k] + 5)); why = 'eod'; }
+  if (x === null) { k = Y.e - 1; x = fillSell(px(D.c[k], D.m[k] + 5, k)); why = 'eod'; }
   const q = OPT.lot, gross = (x - entry) * q, cost = optCost(entry, x, q), net = gross - cost, n = entry * q;
   return { s: 'NIFTY', j, ei: e, xi: k, e: entry, ex: x, K, q, gross, cost, net, why, netBps: net / n * 1e4, grossBps: gross / n * 1e4, costBps: cost / n * 1e4 };
 }
@@ -359,49 +359,79 @@ const nearestContract = (C, d, K, type) => C.filter(q => q.exp >= d && q.K === K
 const ivMultNow = async () => (await sb.select('lab_kv', 'k=eq.opt_model'))[0]?.v?.ivMult || 1;
 
 // ---------- Discovery ----------
-async function allHashes() { const out = new Set(); for (let off = 0; ; off += 1000) { const r = await sb.select('lab_experiments', `h=like.q*&select=h&order=h&limit=1000&offset=${off}`); for (const x of r) out.add(x.h); if (r.length < 1000) return out; } }
 async function famRegistry() { return (await sb.select('lab_kv', 'k=eq.opt_famlock'))[0]?.v || {}; }
+// ===== Discovery cycle (stock wala design): SCREEN (model, saare specs, family ka best) -> VALIDATE (REAL premium,
+// sirf family ka best, Bonferroni = family looks) -> family LOCKBOX. Cycle VER badalne ya ~6 mahine naye data par hi dobara.
+export const VER = 'o3';
+const KEYS = Object.keys(PV).sort(), EXL = [];
+for (const dir of ['CE', 'PE']) for (const otm of [0, 1]) for (const sl of EX.sl) for (const tp of EX.tp) for (const hold of EX.hold) EXL.push({ dir, otm, exit: { sl, tp, hold } });
+const COMBOS = []; { let off = 0; const add = ks => { const size = ks.reduce((p, k) => p * PV[k].length, 1) * EXL.length; COMBOS.push({ ks, off, size }); off += size; };
+  for (let a = 0; a < KEYS.length; a++) for (let b = a + 1; b < KEYS.length; b++) { add([KEYS[a], KEYS[b]]); for (let c = b + 1; c < KEYS.length; c++) add([KEYS[a], KEYS[b], KEYS[c]]); } }
+export const SPACE = COMBOS.reduce((s, c) => s + c.size, 0);
+export function specAt(idx) {
+  let lo = 0, hi = COMBOS.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (COMBOS[m].off <= idx) lo = m; else hi = m - 1; }
+  const C = COMBOS[lo]; let r = idx - C.off; const x = EXL[r % EXL.length]; r = Math.floor(r / EXL.length);
+  const atoms = C.ks.map(k => { const v = PV[k][r % PV[k].length]; r = Math.floor(r / PV[k].length); return { k, v }; });
+  return { atoms, dir: x.dir, otm: x.otm, exit: { ...x.exit } };
+}
+const gcd = (a, b) => b ? gcd(b, a % b) : a, PERM = (() => { let p = Math.floor(SPACE * 0.618) | 1; while (gcd(p, SPACE) !== 1) p += 2; return p; })();
+export const permuted = i => (i * PERM + 12345) % SPACE;
+export function screenOnly(D, sp, ivMult) { const { a0, mid } = span(D), S = metrics(sim(D, sp, a0, mid, ivMult)); return { S, pass: S.n >= 30 && S.netBps > 0 && S.t >= 1.5 }; }
+export function validate(D, sp, z, R, ivMult) {
+  const { a0, mid, lb } = span(D), T = sim(D, sp, mid, lb, ivMult), B = metrics(T);
+  if (B.n < 30 || B.netBps <= 0 || B.t < z) return { stage: 'val', m: B, z };
+  const p95 = randBase(D, sp, mid, lb, R, ivMult); if (!(B.netBps > p95)) return { stage: 'rand', m: B, z, p95 };
+  if (B.dd > 20) return { stage: 'port', m: B, z, p95 }; // ek hi underlying: trades sequential, metrics ka DD hi portfolio DD
+  const stab = stability(D, sp, a0, lb, ivMult); return { stage: stab.ok ? 'cand' : 'fragile', m: B, z, p95, stab, vd: diagnose(D, sp, T, mid, lb) };
+}
+const kvGet = async k => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, kvSet = (k, v) => sb.upsert('lab_kv', [{ k, v }], 'k');
 async function discover() {
+  const st0 = await kvGet('opt_state');
+  if (st0?.ver === VER && st0.phase === 'done' && Date.now() - Date.parse(st0.doneAt) < 183 * 864e5 && !process.env.FORCE)
+    return console.log(`Option cycle ${VER} poora (${st0.doneAt.slice(0, 10)}). Naya cycle ~6 mahine baad ya VER badalne par.`);
   const D0 = await loadOpt(), lack = await realMissing(D0);
   if (lack.length) return console.log(`REAL option data adhoora: ${lack.length} expiries baaki (${lack.slice(0, 3).join(', ')}...) — discovery skip, model-only validation nahi karenge.`);
-  const D = attachReal(D0), ivMult = await ivMultNow(), { N, lb, a0, mid } = span(D), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 20) * 6e4, flushMs = 180e3;
-  const [kv] = await sb.select('lab_kv', 'k=eq.opt_trials'), n0 = kv?.v?.n || 0, R = rng((Date.now() / 1000 | 0) % 1e9), seen = await allHashes(), space = spaceSize();
-  const [fk] = await sb.select('lab_kv', 'k=eq.opt_funnel'), F = fk?.v || {};
-  console.log(`days ${N}, bars ${D.c.length}, ivMult ${ivMult}, screen(model) ${D.days[a0].d}..${D.days[mid].d}, validation(real) ..${D.days[lb].d}, lockbox(real) ..${D.days[N - 1].d}, tested ${seen.size}/${space}`);
-  let rows = [], cnt = {}, i = 0, miss = 0, last = Date.now();
-  async function flush() {
-    for (const s in cnt) F[s] = (F[s] || 0) + cnt[s];
-    F.bestT = Math.max(F.bestT || 0, ...rows.filter(x => x.stage !== 'screen').map(x => x.t));
-    const n = n0 + i, need = Math.max(2, r1(normInv(0.05 / Math.max(1, n)))), pass = (F.rand || 0) + (F.cand || 0) + (F.fragile || 0);
-    if (rows.length) await sb.upsert('lab_experiments', rows, 'h');
-    await sb.upsert('lab_strategies', [{ id: '_opt_discovery', name: 'Option discovery engine', stage: 'research', wf: { n },
-      verdict: `${n} experiments · screen=MODEL ${D.days[a0].d}→${D.days[mid].d}, validation+lockbox=REAL ${D.days[mid].d}→ · screen pass ${(F.val || 0) + pass} · validation pass ${pass} · fragile ${F.fragile || 0} · best t ${F.bestT || 0} (chahiye ≥ ${need}) · searched ${seen.size}/${space} · model ivMult ${ivMult}`,
-      updated_at: new Date().toISOString() }], 'id');
-    await sb.upsert('lab_kv', [{ k: 'opt_funnel', v: F }, { k: 'opt_trials', v: { n } }, { k: 'opt_hb', v: { at: new Date().toISOString(), lastDay: D.days[N - 1].d } }], 'k');
-    console.log(new Date().toISOString().slice(11, 19), 'experiments', i, 'total', n, JSON.stringify(cnt)); rows = []; cnt = {}; last = Date.now();
-  }
-  while (Date.now() - t0 < budget) {
-    const sp = sample(R), h = hashO(sp);
-    if (seen.has(h)) { if (++miss > 20000) { console.log('EXHAUSTED option search space'); break; } continue; }
-    miss = 0; seen.add(h); i++;
-    const r = experiment(D, sp, n0 + i, R, ivMult); let stage = r.stage;
-    if (stage === 'cand') {
-      const stab = stability(D, sp, a0, lb, ivMult), vd = diagnose(D, sp, sim(D, sp, mid, lb, ivMult), mid, lb), m = r.m, f = famOf(sp);
-      if (!stab.ok) stage = 'fragile';
-      const checks = [{ id: 'val', label: `Validation (REAL premium) t ≥ ${r1(r.z)} (${n0 + i} trials)`, ok: true, value: r1(m.t) },
-        { id: 'rand', label: 'Random entry time ke 95th pct se upar', ok: true, value: `${r1(m.netBps)} vs ${r1(r.p95)} bps` },
-        { id: 'stab', label: 'Stability: 60%+ padosi settings positive, median t ≥ 1.5', ok: stab.ok, value: `${stab.share}% · t ${stab.med}` }];
-      const advice = advise({ stab, vd });
-      await sb.upsert('lab_strategies', [{ id: 'opt_' + h, name: `Option ${sp.dir}: ` + sp.atoms.map(a => a.k).join('+'), hypothesis: `Option buy: ${atomsOf(sp)} | ${exOf(sp)} | family ${f} | screen MODEL, validation+lockbox REAL premium`,
-        stage: stab.ok ? 'testing' : 'rejected', params: sp, verdict: stab.ok ? `Candidate: family '${f}' ka lockbox run ke end par` : 'Rejected: ' + advice[0], checks,
-        wf: { ...wfOf(m), diag: vd, stab, advice, ivMult }, lockbox_from: D.days[lb].d, updated_at: new Date().toISOString() }], 'id');
-      console.log(stab.ok ? 'CANDIDATE' : 'FRAGILE', 'opt_' + h, atomsOf(sp), exOf(sp), 't', r1(m.t), 'bps', r1(m.netBps));
+  const D = attachReal(D0), ivMult = await ivMultNow(), { N, lb, a0, mid } = span(D), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 20) * 6e4, R = rng(13);
+  const st = st0?.ver === VER && st0.phase !== 'done' ? st0 : { ver: VER, phase: 'screen', cursor: 0, best: {}, screenPass: 0, validated: {}, started: new Date().toISOString(), looks0: (await kvGet('opt_val_looks'))?.n || 0 };
+  console.log(`option cycle ${VER} ${st.phase} ${st.cursor}/${SPACE} · screen(MODEL, ivMult ${ivMult}) ${D.days[a0].d}→${D.days[mid].d} · validation(REAL) →${D.days[lb].d} · lockbox(REAL) →${D.days[N - 1].d}`);
+  const save = async () => {
+    const fams = Object.keys(st.best).length, z = Math.max(2, normInv(0.05 / Math.max(1, st.looks0 + fams))), vals = Object.values(st.validated), c = x => vals.filter(v => v === x).length;
+    await kvSet('opt_state', st); await kvSet('opt_hb', { at: new Date().toISOString(), lastDay: D.days[N - 1].d });
+    await sb.upsert('lab_strategies', [{ id: '_opt_discovery', name: 'Option discovery engine', stage: 'research', wf: { n: st.cursor }, updated_at: new Date().toISOString(),
+      verdict: `Cycle ${VER} · ${st.phase} · screened ${st.cursor}/${SPACE} (MODEL ${D.days[a0].d}→${D.days[mid].d}) · screen pass ${st.screenPass} (${fams} families) · validated on REAL ${vals.length}/${fams} · candidates ${c('cand')} · fragile ${c('fragile')} · bar t ≥ ${r1(z)} · model ivMult ${ivMult}` }], 'id');
+  };
+  let last = Date.now();
+  if (st.phase === 'screen') {
+    while (st.cursor < SPACE && Date.now() - t0 < budget) {
+      const sp = specAt(permuted(st.cursor++)), r = screenOnly(D, sp, ivMult);
+      if (r.pass) { st.screenPass++; const f = famOf(sp), b = st.best[f]; if (!b || r.S.t > b.t) st.best[f] = { i: permuted(st.cursor - 1), t: r1(r.S.t), n: r.S.n, net: r1(r.S.netBps) }; }
+      if (Date.now() - last > 180e3) { await save(); last = Date.now(); console.log(new Date().toISOString().slice(11, 19), 'screened', st.cursor, 'pass', st.screenPass, 'families', Object.keys(st.best).length); }
     }
-    cnt[stage] = (cnt[stage] || 0) + 1;
-    rows.push({ h, atoms: atomsOf(sp), ex: exOf(sp), stage, t: r1(r.m.t), n: r.m.n, net: r1(r.m.netBps) });
-    if (Date.now() - last > flushMs) await flush();
+    if (st.cursor >= SPACE) { st.phase = 'validate'; await kvSet('opt_val_looks', { n: st.looks0 + Object.keys(st.best).length }); console.log('SCREEN DONE', st.screenPass, Object.keys(st.best).length); }
+    await save();
   }
-  await flush(); await lockboxPhase(D, ivMult);
+  if (st.phase === 'validate') {
+    const fams = Object.entries(st.best).sort((a, b) => b[1].t - a[1].t), z = Math.max(2, normInv(0.05 / Math.max(1, st.looks0 + fams.length)));
+    for (const [f, b] of fams) {
+      if (st.validated[f] || Date.now() - t0 > budget) continue;
+      const sp = specAt(b.i), h = VER + '_' + hashO(sp).slice(1), r = validate(D, sp, z, R, ivMult), m = r.m; st.validated[f] = r.stage;
+      await sb.upsert('lab_experiments', [{ h, atoms: atomsOf(sp), ex: exOf(sp), stage: r.stage, t: r1(m.t), n: m.n, net: r1(m.netBps) }], 'h');
+      if (r.stage === 'cand' || r.stage === 'fragile') {
+        const checks = [{ id: 'screen', label: `Screen MODEL (family '${f}' ka best)`, ok: true, value: `t ${b.t} · ${b.n} trades` },
+          { id: 'val', label: `Validation REAL premium t ≥ ${r1(z)} (${st.looks0 + fams.length} family looks)`, ok: true, value: r1(m.t) },
+          { id: 'rand', label: 'Random entry time ke 95th pct se upar', ok: true, value: `${r1(m.netBps)} vs ${r1(r.p95)} bps` },
+          { id: 'stab', label: 'Stability: 60%+ padosi settings positive, median t ≥ 1.5', ok: r.stab.ok, value: `${r.stab.share}% · t ${r.stab.med}` }];
+        const advice = advise({ stab: r.stab, vd: r.vd });
+        await sb.upsert('lab_strategies', [{ id: 'opt_' + hashO(sp).slice(1), name: `Option ${sp.dir}: ` + sp.atoms.map(a => a.k).join('+'), hypothesis: `Option buy: ${atomsOf(sp)} | ${exOf(sp)} | family ${f} | screen MODEL, validation+lockbox REAL | ${VER}`,
+          stage: r.stab.ok ? 'testing' : 'rejected', params: sp, verdict: r.stab.ok ? `Candidate: family '${f}' ka lockbox validation ke end par` : 'Rejected: ' + advice[0], checks,
+          wf: { ...wfOf(m), diag: r.vd, stab: r.stab, advice, ivMult }, lockbox_from: D.days[lb].d, updated_at: new Date().toISOString() }], 'id');
+      }
+      console.log('VALIDATE', f, atomsOf(sp), exOf(sp), '→', r.stage, 't', r1(m.t), 'bps', r1(m.netBps));
+      if (Date.now() - last > 180e3) { await save(); last = Date.now(); }
+    }
+    if (fams.every(([f]) => st.validated[f])) { await lockboxPhase(D, ivMult); st.phase = 'done'; st.doneAt = new Date().toISOString(); }
+    await save();
+  }
 }
 async function lockboxPhase(D, ivMult) {
   const { N, lb } = span(D), lbFrom = D.days[lb].d, FL = await famRegistry(), now = new Date().toISOString(), fams = {};
@@ -424,7 +454,7 @@ async function lockboxPhase(D, ivMult) {
 // ---------- Paper: REAL option premium (Upstox 5-min candles of the actual contract) ----------
 async function paper() {
   const rows = await sb.select('lab_strategies', 'id=like.opt_*&stage=eq.paper&select=*'); if (!rows.length) return console.log('no option paper strategies');
-  const D = await loadOpt(120), C = await contracts(), ivMult = await ivMultNow(), x = v => Math.round(v * 10) / 10;
+  const D = await loadOpt(120), C = await contracts(), ivMult = await ivMultNow(), x = v => Math.round(v * 10) / 10; let expL = null;
   for (const r of rows) {
     const sp = r.params, call = sp.dir === 'CE', ent = entries(D, sp), done = new Set((await sb.select('lab_trades', `strategy_id=eq.${r.id}&select=key`)).map(t => t.key));
     const errs = r.paper?.modelErr || [];
@@ -432,9 +462,15 @@ async function paper() {
       const Y = D.days[j], i = ent[j]; if (i < 0 || Y.d <= r.frozen_at) continue;
       const key = `${r.id}|${Y.d}`; if (done.has(key)) continue;
       const e = i + 1, atm = Math.round(D.o[e] / OPT.step) * OPT.step, K = atm + (sp.otm ? (call ? 1 : -1) * OPT.step : 0);
-      const c = nearestContract(C, Y.d, K, sp.dir);
-      if (!c) { console.log(r.id, Y.d, 'contract nahi mila (expired list se hat gaya?)', Y.exp, K); continue; }
-      const bars = (await candles5(c.key, Y.d, Y.d)).filter(b => b.d === Y.d), bi = bars.findIndex(b => b.m === D.m[e]);
+      // sahi contract: us din ka sabse nazdeek expiry, chahe ab expire ho chuka ho (Upstox Plus expired API)
+      let c = nearestContract(C, Y.d, K, sp.dir); const EL = (expL ??= await expiredList().catch(() => [])), ex = EL.find(x => x >= Y.d);
+      if (ex && (!c || ex < c.exp)) {
+        const x = ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/option/contract?instrument_key=${enc(NIFTY)}&expiry_date=${ex}`)).data || []).find(q => q.strike_price === K && q.instrument_type === sp.dir);
+        c = x ? { key: x.instrument_key, sym: x.trading_symbol, lot: x.lot_size, exp: ex, expired: true } : null;
+      }
+      if (!c) { console.log(r.id, Y.d, 'contract nahi mila', K); continue; }
+      const raw = c.expired ? ((await fetchJson(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(c.key)}/5minute/${Y.d}/${Y.d}`)).data?.candles || []).map(parse) : await candles5(c.key, Y.d, Y.d);
+      const bars = raw.filter(b => b.d === Y.d && b.m >= 555 && b.m <= 925).sort((a, b) => a.m - b.m), bi = bars.findIndex(b => b.m === D.m[e]);
       if (bi < 0) { console.log(r.id, Y.d, 'option candle nahi mila'); continue; }
       const w = walk(bars.slice(bi), sp), entry = w.entry, xp = w.x, why = w.why;
       errs.push(r1((premium(D.o[e], K, Y.dte, D.m[e], D.vix[e], call, ivMult) / w.p0 - 1) * 100));
@@ -452,6 +488,6 @@ async function paper() {
 
 if (process.argv[1]?.split('/').pop() === 'options.js') {
   const cmd = process.argv[2];
-  if (cmd === 'fetch') await fetchReal(await loadOpt()); else if (cmd === 'calib') await calib(); else if (cmd === 'discover') await discover(); else if (cmd === 'paper') await paper();
-  else console.log('usage: node options.js fetch|calib|discover|paper');
+  const { tracked } = await import('./health.js'), F = { fetch: async () => fetchReal(await loadOpt()), calib, discover, paper }[cmd];
+  if (!F) console.log('usage: node options.js fetch|calib|discover|paper'); else await tracked('opt_' + cmd, F);
 }

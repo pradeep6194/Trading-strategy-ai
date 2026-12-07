@@ -1,8 +1,9 @@
 // Sanity: random-walk data pe discovery engine se koi spec 'paper' tak nahi pahunchna chahiye. Saare blocks crash-free chalne chahiye.
 import { prep } from './data.js';
 import { rng } from './stats.js';
-import { sample, experiment, hash, span, stability, diagnose, advise, neighbors, signals } from './discover.js';
-import { sim } from './engine.js';
+import { sample, experiment, hash, span, stability, diagnose, advise, neighbors, signals, SPACE, specAt, permuted, spaceSize } from './discover.js';
+import { sim, portfolio } from './engine.js';
+import { eligibility } from './data.js';
 
 const random = rng(5);
 const N = 1000;
@@ -40,6 +41,20 @@ const vd = diagnose(D, sp, sim(D, signals(D, sp), sp.exit, mid, lb), mid, lb), l
 const adv = advise({ stab: stability(D, sp, 260, lb), vd, ld, lockOk: false, reopen: '2027-06-01' });
 if (neighbors(sp).length !== 9 || !adv.length || !('mktdn:50' in vd.regime)) { console.log('FAIL: diagnosis/advice', neighbors(sp).length, adv); process.exit(1); }
 console.log('diagnosis ok:', adv.length, 'advice lines');
+// Point-in-time universe: 200 stocks, har din sirf kal tak ke 60-din turnover ke top 150 tradeable; S0 pehle chhota, baad mein bada.
+{ const n = 400, S = {}; for (let k = 0; k < 200; k++) S['S' + k] = { c: new Array(n).fill(100), v: Array.from({ length: n }, (_, i) => k === 0 ? (i < 200 ? 1 : 1e7) : 1000 + k) };
+  eligibility(S, 150); const e0 = S.S0.elig;
+  if (e0[150] || !e0[300] || S.S199.elig[100] !== 1 || S.S1.elig[100] !== 0) { console.log('FAIL: eligibility', e0[150], e0[300], S.S199.elig[100], S.S1.elig[100]); process.exit(1); }
+  const cnt = i => Object.values(S).reduce((a, x) => a + x.elig[i], 0); if (cnt(300) !== 150) { console.log('FAIL: top-150 count', cnt(300)); process.exit(1); }
+  console.log('universe ok: S0 chhota tha to bahar, bada hua to andar; roz 150'); }
+{ const T = [{ s: 'A', ei: 1, xi: 5, e: 100, q: 100, net: 500 }, { s: 'B', ei: 2, xi: 3, e: 100, q: 100, net: -200 }, { s: 'C', ei: 2, xi: 9, e: 100, q: 900, net: 900 }, { s: 'D', ei: 6, xi: 8, e: 100, q: 100, net: 100 }], p = portfolio(T, 2);
+  if (p.taken !== 3 || p.skipped !== 1 || p.net !== 400) { console.log('FAIL: portfolio', JSON.stringify(p)); process.exit(1); } console.log('portfolio ok'); }
+// Enumeration: permuted order ek bijection hai, har spec valid aur unique
+if (SPACE !== spaceSize()) { console.log('FAIL: SPACE', SPACE, spaceSize()); process.exit(1); }
+{ const seenI = new Uint8Array(SPACE), seenH = new Set();
+  for (let c = 0; c < SPACE; c++) { const i = permuted(c); if (seenI[i]) { console.log('FAIL: permutation repeat', c); process.exit(1); } seenI[i] = 1; }
+  for (let i = 0; i < SPACE; i += 7) { const sp = specAt(i), h = hash(sp); if (seenH.has(h) || sp.atoms.length < 2) { console.log('FAIL: specAt', i); process.exit(1); } seenH.add(h); }
+  console.log('enumeration ok:', SPACE, 'specs'); }
 console.log('experiments', runs, 'ms/exp', ((Date.now() - t0) / runs).toFixed(1), 'blocks used', keys.size, JSON.stringify(stages));
 console.log(passed ? 'FAIL: random data pe candidate stability tak pass hua' : 'OK: random data pe discovery sab reject');
 process.exit(passed ? 1 : 0);
