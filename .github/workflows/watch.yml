@@ -4,10 +4,17 @@ on:
     inputs:
       minutes:
         description: "kitne minute chalana hai (test ke liye 5)"
+        required: false
         default: "5"
   schedule:
-    # One long-lived session per NSE trading day (09:15 IST = 03:45 UTC)
+    # Start before the NSE open; keep one watcher alive through most of the session.
+    # 09:15 IST = 03:45 UTC, Monday-Friday.
     - cron: '45 3 * * 1-5'
+
+concurrency:
+  group: market-watch-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -16,9 +23,17 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      # Scheduled run defaults to a full market-session watch. Manual test uses input.
       RUN_MIN: ${{ github.event.inputs.minutes || '355' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: {node-version: 20}
-      - run: node watch.js
+        with:
+          node-version: 20
+      - name: Verify required secrets
+        run: |
+          test -n "$SUPABASE_URL" || (echo "Missing SUPABASE_URL" && exit 1)
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "Missing SUPABASE_SERVICE_ROLE_KEY" && exit 1)
+          test -n "$UPSTOX_ANALYTICS_TOKEN" || (echo "Missing UPSTOX_ANALYTICS_TOKEN" && exit 1)
+      - name: Start live market watcher
+        run: node watch.js
