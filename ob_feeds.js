@@ -119,7 +119,7 @@ export async function globalCues() {
 
 // ───────────────────────── NSE: FII/DII participant OI + cash ─────────────────────────
 const dmy = (d) => d.slice(8, 10) + d.slice(5, 7) + d.slice(0, 4);
-function parseParticipant(txt) {
+export function parseParticipant(txt) {
   const lines = txt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean); const hi = lines.findIndex((l) => /^client type/i.test(l)); if (hi < 0) return null;
   const hdr = lines[hi].split(',').map((s) => s.trim().toLowerCase()); const rows = {};
   for (const l of lines.slice(hi + 1)) { const p = l.split(','); const name = (p[0] || '').trim().toUpperCase(); if (!name) continue; const o = {}; hdr.forEach((h, i) => { o[h] = +String(p[i] || '').replace(/[^0-9.\-]/g, ''); }); rows[name] = o; }

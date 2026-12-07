@@ -1,0 +1,54 @@
+name: ob-backtest
+# Option-buying engine (optionbuy.js) ka historical replay. fetch = Upstox Plus expired data + NSE FII CSV -> obdata cache (resumable,
+# market ke samay weekday 03:15-10:00 UTC download nahi — live engine ke liye Upstox limit khaali). replay = obdata par wahi engine, report lab_kv ob_backtest.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "both | fetch | replay"
+        required: false
+        default: "both"
+      minutes:
+        description: "download budget (minutes)"
+        required: false
+        default: "300"
+
+concurrency:
+  group: obhist
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore historical data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: obdata
+          # exact match kabhi nahi -> restore-keys se sabse naya obdata-* cache
+          key: obdata-r${{ github.run_id }}
+          restore-keys: obdata-
+      - name: Download (Upstox Plus expired NIFTY options/futures + index 1m + NSE FII)
+        id: fetch
+        if: ${{ github.event.inputs.mode != 'replay' }}
+        run: node ob_hist.js fetch
+        env:
+          OBH_MIN: ${{ github.event.inputs.minutes || '300' }}
+      - name: Save historical data cache
+        if: ${{ always() && steps.fetch.outputs.new == '1' }}
+        uses: actions/cache/save@v4
+        with:
+          path: obdata
+          key: obdata-r${{ github.run_id }}
+      - name: Replay (bid-ask 0.3% aur 1%)
+        if: ${{ always() && github.event.inputs.mode != 'fetch' }}
+        run: node --max-old-space-size=8192 ob_hist.js replay
