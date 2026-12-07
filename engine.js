@@ -14,10 +14,15 @@ export function sim(D,sigs,p,from,to){const T=[];
    const gr=(ex-e)*q,c=cost(e,ex,q),net=gr-c,n=e*q;
    T.push({s,ei:i+1,xi:j,e,ex,q,gross:gr,cost:c,net,why,netBps:net/n*1e4,grossBps:gr/n*1e4,costBps:c/n*1e4});i=j}}
  return T.sort((a,b)=>a.xi-b.xi)}
-export function metrics(T){const n=T.length,z={n:0,netBps:0,grossBps:0,costBps:0,t:0,pf:0,dd:0,net:0,win:0,curve:[]};if(!n)return z;
- const nb=T.map(t=>t.netBps),m=mean(nb),s=sd(nb),w=T.filter(t=>t.net>0).reduce((a,t)=>a+t.net,0),l=-T.filter(t=>t.net<=0).reduce((a,t)=>a+t.net,0);
+// Clustered t: ek hi hafte (5 trading din) mein shuru hue trades ek hi market event hain (jaise crash ke baad sab stocks ka rebound),
+// independent nahi. Isliye t = har hafte ke average return par; k = kitne alag hafte. Raw (har trade independent) t sirf tRaw mein.
+// Sirf stock engine ke trades (ei = entry din) cluster hote hain; options (din mein ek NIFTY trade) mein har trade apna cluster.
+export function clusterT(T){const g=new Map();let u=0;for(const t of T){const w=t.ei==null?'u'+u++:Math.floor(t.ei/5);g.set(w,(g.get(w)||[]).concat(t.netBps))}
+ const a=[...g.values()].map(mean),k=a.length,s=sd(a);return{t:k>1&&s?mean(a)/(s/Math.sqrt(k)):0,k}}
+export function metrics(T){const n=T.length,z={n:0,k:0,netBps:0,grossBps:0,costBps:0,t:0,tRaw:0,pf:0,dd:0,net:0,win:0,curve:[]};if(!n)return z;
+ const nb=T.map(t=>t.netBps),m=mean(nb),s=sd(nb),ct=clusterT(T),w=T.filter(t=>t.net>0).reduce((a,t)=>a+t.net,0),l=-T.filter(t=>t.net<=0).reduce((a,t)=>a+t.net,0);
  let eq=0,pk=0,dd=0;const curve=T.map(t=>{eq+=t.net;pk=Math.max(pk,eq);dd=Math.max(dd,(pk-eq)/CFG.capital*100);return eq});
- return{n,netBps:m,grossBps:mean(T.map(t=>t.grossBps)),costBps:mean(T.map(t=>t.costBps)),t:s?m/(s/Math.sqrt(n)):0,pf:l?w/l:w?99:0,dd,net:eq,win:T.filter(t=>t.net>0).length/n*100,curve}}
+ return{n,k:ct.k,netBps:m,grossBps:mean(T.map(t=>t.grossBps)),costBps:mean(T.map(t=>t.costBps)),t:ct.t,tRaw:s?m/(s/Math.sqrt(n)):0,pf:l?w/l:w?99:0,dd,net:eq,win:T.filter(t=>t.net>0).length/n*100,curve}}
 
 // Portfolio: ek hi capital, ek saath max CFG.maxPos positions, notional capital se zyada nahi. Signals entry order mein;
 // jagah na ho to trade chhoot jaata hai. Equity exit par realize. Per-trade stats (t, PF) significance ke liye, ye asli Rs/DD ke liye.
