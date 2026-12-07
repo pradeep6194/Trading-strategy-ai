@@ -10,7 +10,7 @@ on:
         required: false
         default: "15"
       mode:
-        description: "tick = sirf fetch + discover (ticker se); full = calib + paper bhi"
+        description: "tick = sirf fetch + discover (ticker se); full = calib + paper bhi; explore = spreads ka screen-only jaayza (real data nahi chhoota)"
         required: false
         default: "full"
   schedule:
@@ -58,8 +58,10 @@ jobs:
           path: optdata
           key: optdata-${{ github.run_id }}
       - run: node options.js calib
-        if: ${{ always() && (github.event.schedule == '25 10 * * 1-5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'tick')) }}
+        if: ${{ always() && (github.event.schedule == '25 10 * * 1-5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'tick' && github.event.inputs.mode != 'explore')) }}
       - run: node options.js paper
-        if: ${{ always() && (github.event.schedule == '25 10 * * 1-5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'tick')) }}
+        if: ${{ always() && (github.event.schedule == '25 10 * * 1-5' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'tick' && github.event.inputs.mode != 'explore')) }}
       - run: node options.js discover
-        if: always()
+        if: ${{ always() && github.event.inputs.mode != 'explore' }}
+      - run: node options.js explore
+        if: ${{ always() && github.event.inputs.mode == 'explore' }}

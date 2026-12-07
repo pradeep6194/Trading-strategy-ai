@@ -615,8 +615,33 @@ async function paper() {
   }
 }
 
+// ---------- Explore (sirf jaankari, gate nahi): credit spreads ko SIRF screen period (MODEL premium) par, do bid-ask maanyataon par.
+// Real validation/lockbox data ko haath nahi lagata — asli o4 cycle saaf rehta hai. Koi strategy/lab_experiments nahi likhta.
+async function explore() {
+  const D = attachReal(await loadOpt()), v = (await sb.select('lab_kv', 'k=eq.opt_model'))[0]?.v, ivMult = v?.ivMult || 1, { a0, mid } = span(D);
+  const n = +process.env.EXPLORE_N || 20000, cap = (+process.env.BUDGET_MIN || 15) / 2 * 6e4, R = rng(17), idx = Array.from({ length: n }, () => Math.floor(R() * SPACE));
+  const out = { at: new Date().toISOString(), period: `${D.days[a0].d}→${D.days[mid - 1].d}`, ivMult, space: SPACE, levels: {} }, sp0 = OPT.spreadPct;
+  for (const pct of [0.3, 1]) {
+    OPT.spreadPct = pct; const t0 = Date.now(), best = {}, kinds = {}; let done = 0, pass = 0, sumBps = 0;
+    for (const i of idx) {
+      if (Date.now() - t0 > cap) break;
+      const sp = specAt(i), r = screenOnly(D, sp, ivMult); done++; sumBps += r.S.netBps || 0;
+      const kd = `${sp.dir} ${sp.otm ? 'OTM1' : 'ATM'}`, K = kinds[kd] ??= { n: 0, pass: 0, bps: 0 }; K.n++; K.bps += r.S.netBps || 0;
+      if (!r.pass) continue; pass++; K.pass++;
+      const f = famOf(sp); if (!best[f] || r.S.t > best[f].t) best[f] = { atoms: atomsOf(sp), ex: exOf(sp), t: r1(r.S.t), n: r.S.n, net: r1(r.S.netBps), win: r1(r.S.win), pf: r1(r.S.pf), dd: r1(r.S.dd) };
+    }
+    for (const k in kinds) { kinds[k].bps = r1(kinds[k].bps / kinds[k].n); }
+    const top = Object.values(best).sort((a, b) => b.t - a.t).slice(0, 15);
+    out.levels[pct] = { done, pass, families: Object.keys(best).length, avgBps: r1(sumBps / Math.max(1, done)), kinds, top };
+    console.log(`\n=== bid-ask ${pct}% (ek taraf): ${done} specs, screen pass ${pass} (${Object.keys(best).length} families), average ${r1(sumBps / Math.max(1, done))} bps/trade (margin par)`);
+    for (const [k, x] of Object.entries(kinds)) console.log(`  ${k}: ${x.n} specs, pass ${x.pass}, avg ${x.bps} bps`);
+    for (const x of top) console.log(`  t ${x.t} · ${x.n} trades · ${x.net} bps · win ${x.win}% · PF ${x.pf} · DD ${x.dd}% | ${x.atoms} | ${x.ex}`);
+  }
+  OPT.spreadPct = sp0; await sb.upsert('lab_kv', [{ k: 'opt_explore', v: out }], 'k');
+}
+
 if (process.argv[1]?.split('/').pop() === 'options.js') {
   const cmd = process.argv[2];
-  const { tracked } = await import('./health.js'), F = { fetch: async () => fetchReal(await loadOpt()), calib, discover, paper, spreads }[cmd];
-  if (!F) console.log('usage: node options.js fetch|calib|discover|paper|spreads'); else await tracked('opt_' + cmd, F);
+  const { tracked } = await import('./health.js'), F = { fetch: async () => fetchReal(await loadOpt()), calib, discover, paper, spreads, explore }[cmd];
+  if (!F) console.log('usage: node options.js fetch|calib|discover|paper|spreads|explore'); else await tracked('opt_' + cmd, F);
 }
