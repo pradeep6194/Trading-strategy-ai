@@ -41,6 +41,27 @@ for (const seed of [1, 2, 3]) {
   const Rn = await replay(world(seed + 50, 0), { spread: 0.003 }); nullN += Rn.trades.length; nullNet += Rn.trades.reduce((x, t) => x + t.net, 0);
   if (seed === 1) { const S1 = summarize(R, { spread: 0.003 }); console.log(`  seed 1 trend: ${R.trades.length} trades, coverage avg ${S1.coverage.avg}, groups ${JSON.stringify(S1.coverage.groups)}, strategies ${Object.keys(S1.strategies).join(',')}`); }
 }
+// (5) multi-book: ek pass mein kai books = alag-alag runs (har book ka apna hisaab, koi milawat nahi)
+{ const D = world(2, 0.35), A = await replay(D, { spread: 0.003, intrabar: 'adverse' }), C = await replay(D, { spread: 0.003, intrabar: 'close' });
+  const M = await replay(D, { spread: 0.003, books: [{ name: 'A', intrabar: 'adverse' }, { name: 'C', intrabar: 'close' }, { name: 'S', intrabar: 'adverse', only: ['SQUEEZE_UNWIND'], params: { SQUEEZE_UNWIND: { strict: 2, ver: 'v2' } } }] });
+  if (M.books.A.map(sig).join('\n') !== A.trades.map(sig).join('\n') || M.books.C.map(sig).join('\n') !== C.trades.map(sig).join('\n')) fail('multi-book replay alag runs se match nahi karta');
+  if (M.books.S.some((t) => t.strategy !== 'SQUEEZE_UNWIND' || t.ver !== 'v2')) fail('book ka only/params/ver galat');
+  console.log(`  multi-book = alag runs (A ${A.trades.length}, C ${C.trades.length} trades); variant book ${M.books.S.length} trades`); }
+// (6) walk-forward decide(): train + unseen test dono par behtar ho tabhi update; sirf train par achha = purana hi
+{ const { decide, tuneOn } = await import('./ob_hist.js'); const day0 = Date.parse('2026-01-05T04:30:00Z');
+  const tr = (n, avgTrain, avgTest) => Array.from({ length: n }, (_, i) => ({ openedAt: day0 + Math.floor(i / 2) * 864e5, net: (i < n * 0.6 ? avgTrain : avgTest) + (i % 2 ? 300 : -300) + (i % 3) * 7 }));
+  const cut = new Date(day0 + Math.floor(60 * 0.6 / 2) * 864e5).toISOString().slice(0, 10);
+  const L = (cur, v) => ({ current: { adverse: cur, close: cur }, A: { adverse: v, close: v } });
+  let d = decide(L(tr(60, -500, -500), tr(60, 300, 200)), cut); if (!d.adopt || !d.positive) fail('train+test dono par behtar variant adopt nahi hua: ' + d.status);
+  d = decide(L(tr(60, -500, -500), tr(60, 300, -900)), cut); if (d.adopt) fail('sirf train par achha variant adopt ho gaya (overfit)');
+  d = decide(L(tr(60, -500, -500), tr(60, 300, -300)), cut); if (!d.adopt || d.positive) fail('test par behtar-par-minus wala case galat: ' + d.status);
+  d = decide(L(tr(20, -500, -500), tr(20, 300, 300)), cut); if (d.adopt) fail('kam trades par update ho gaya');
+  d = decide(L(tr(60, 400, 400), tr(60, 900, 900)), cut); if (d.adopt || d.losing) fail('jeetne wali strategy ko bhi badal diya');
+  d = decide({ current: { adverse: tr(60, -500, -500), close: tr(60, -500, -500) }, A: { adverse: tr(60, 300, 200), close: tr(60, -900, -900) } }, cut); if (d.adopt) fail('ek fill tareeke mein kharab variant adopt ho gaya');
+  const { out, params } = await tuneOn(world(7, -0.3), {}, [], { minAll: 5, minTrain: 3, minTest: 2, log: () => {} });
+  if (out.books !== 19 * 11 * 2 || !out.cut || Object.keys(out.results).length !== 19) fail('tuneOn output galat');
+  for (const [id, p] of Object.entries(params)) if (!out.results[id].adopt || JSON.stringify(p) !== JSON.stringify(out.results[id].to)) fail('params mein bina adopt wala version');
+  console.log(`  decide(): 6 cases theek · tuneOn ${out.books} books, updates: ${Object.keys(params).join(',') || 'koi nahi'}`); }
 if (JSON.stringify(CFG) !== cfg0) fail('replay ne CFG (gates) badal diye');
 console.log(`  trend market: ${bullN} trades, avg ₹${(bullNet / Math.max(1, bullN)).toFixed(0)} | random market: ${nullN} trades, avg ₹${(nullNet / Math.max(1, nullN)).toFixed(0)}`);
 if (bullN < 5) fail('trend market mein engine ne trade hi nahi kiya (replay pipeline toota?)');

@@ -44,7 +44,7 @@ A separate live paper engine. It does not use discovery: it runs a fixed set of 
 - **Storage:** Supabase `ob_trades`, `ob_signals`, `ob_iv_hist`, and lab_kv `ob_state` / `ob_report`.
 - **Dashboard:** `/ob` (the "⚡ Live buying" button).
 - **Verdict:** a strategy becomes a 'candidate' only after ≥100 paper trades, a multiple-testing-adjusted t, a positive bootstrap CI, and both halves positive. A losing strategy (t ≤ −1.5) is not switched off: it keeps paper trading and is listed in `ob_report.update` for the walk-forward update (`ob_hist.js tune`).
-- **Tests:** `node ob_test.js` (76 checks, no network, no DB), which is part of `npm test`.
+- **Tests:** `node ob_test.js` (89 checks, no network, no DB), which is part of `npm test`.
 - **Historical replay** (`ob_replay.js`, `ob_hist.js`, `obhist.yml`):
   - **Code:** the same engine code runs (analyze/manage/canOpen, all gates exactly as live) on NIFTY history.
   - **Data:** Upstox Plus expired options (5m, with OI, ±500 strikes), futures (1m, with OI), index 1m, and NSE FII CSVs.
@@ -57,3 +57,11 @@ A separate live paper engine. It does not use discovery: it runs a fixed set of 
     - fill on the next bar
     - accounting
   - **Report:** results go to lab_kv `ob_backtest` and appear on the `/ob` page.
+- **Strategy update (walk-forward)** (`node ob_hist.js tune`, runs in `obhist.yml` after the replay, and every Saturday):
+  - **Who:** a strategy that loses on NIFTY history (≥30 trades, average net < 0) or is listed in the live `ob_report.update`. It is not switched off.
+  - **Variants:** 10 fixed knobs, one change each: strike delta 0.4/0.6, stop 0.75×/1.4×, target 2.5R/3R, gate stricter +1/+2, entries only until 12:00, no T1 partial (`KNOBS` in `ob_brain.js`). A knob can never loosen a CFG gate (coverage, conviction, groups, spread, R:R, liquidity); `cleanParams` drops anything else.
+  - **One pass:** every variant × both fill modes (adverse / bar close) runs as a separate "book" in a single replay pass (418 books), each with its own positions, cooldowns and day P&L.
+  - **Choice:** train = first 60% of days. The variant with the best train t (the lower of the two fill modes) is picked.
+  - **Check:** the picked variant is compared with the current version only on the remaining 40% (test, unseen while choosing). It is adopted only if its per-trade average is better in both fill modes; otherwise the current version stays.
+  - **Live:** adopted versions go to lab_kv `ob_params`; `optionbuy.js` loads them at the start of the day. Trades carry the version (`STRATEGY@v2`) and are scored separately. The candidate gate does not change.
+  - **Report:** lab_kv `ob_tune`, shown on `/ob` under "Strategy updates".
