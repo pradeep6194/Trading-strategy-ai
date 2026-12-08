@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { sb } from './sb.js';
 import { handleOb } from './ob_view.js';
+import { handleFlow } from './flow.js';
 
 const page = fs.readFileSync(new URL('./index.html', import.meta.url));
 const J = (res, value, status = 200) => {
@@ -18,6 +19,7 @@ http.createServer(async (req, res) => {
   }
   try {
     if (await handleOb(req, res)) return; // /ob + /api/ob: option-buying paper engine (optionbuy.js)
+    if (await handleFlow(req, res)) return; // /flow + /api/flow: F&O stocks ka live market flow (flow.js)
     if (req.url === '/api/summary') {
       const [strategies, heartbeatRows] = await Promise.all([
         sb.select('lab_strategies', 'select=id,name,stage,verdict,wf,paper&order=updated_at.desc'),

@@ -1,0 +1,94 @@
+// test-flow.js — /flow (flow.js) ka pure hissa: build-up, score, rank, order block, levels, volume profile, live bar, master parse, mock end-to-end.
+process.env.FLOW_MOCK = '1'; delete process.env.SUPABASE_URL;
+const F = await import('./flow.js');
+const fs = await import('node:fs');
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const D0 = Date.parse('2026-12-08T00:00:00+05:30'), T = (min) => D0 + min * 60000; // IST minute -> ms
+const bar = (j, o, h, l, c, v = 1000) => [T(555 + 5 * j), o, h, l, c, v, 0];
+
+// build-up
+ok(F.buildUp(1, 2) === 'LB' && F.buildUp(-1, 2) === 'SB' && F.buildUp(1, -2) === 'SC' && F.buildUp(-1, -2) === 'LU' && F.buildUp(1, null) === null, 'buildUp chaaron haalat');
+
+// analyze: lagataar upar + OI upar = bullish long build-up; ulta = bearish short build-up
+const up = { c: Array.from({ length: 30 }, (_, j) => bar(j, 100 + j * 0.2, 100.3 + j * 0.2, 99.9 + j * 0.2, 100.2 + j * 0.2)), prev: 99, oi: 110, poi: 100 };
+const dn = { c: Array.from({ length: 30 }, (_, j) => bar(j, 100 - j * 0.2, 100.1 - j * 0.2, 99.7 - j * 0.2, 99.8 - j * 0.2)), prev: 101, oi: 110, poi: 100 };
+const au = F.analyze(up), ad = F.analyze(dn);
+ok(au.S > 0.3 && au.b === 'LB' && Math.abs(au.oiP - 10) < 1e-9 && au.oiD === 10, 'upar wala stock bullish + long build-up');
+ok(ad.S < -0.3 && ad.b === 'SB', 'neeche wala stock bearish + short build-up');
+ok(F.analyze({ c: [] }) === null, 'candles nahi = null');
+ok(Math.abs(Object.values(F.W).reduce((s, w) => s + w, 0) - 1) < 1e-9, 'score weights ka jod 1');
+
+// rank: sides, 1..n, rule sirf aligned top-3 ko PICK
+const mk = (S, L, vw, b) => ({ a: { S, L, vw, b } });
+const rows = [mk(0.5, 101, 100, 'LB'), mk(0.6, 99, 100, 'LB'), mk(0.2, 101, 100, null), mk(-0.5, 99, 100, 'SB'), mk(-0.1, 101, 100, 'SB'), mk(0.05, 101, 100, 'SB')];
+const { bull, bear } = F.rankAll(rows);
+ok(bull.length === 4 && bear.length === 2 && bull.map((r) => r.rk).join() === '1,2,3,4' && bull[0].a.S === 0.6 && bear[0].a.S === -0.5, 'rank kram');
+ok(bull[0].rule === 'WATCH' && bull[1].rule === 'PICK-BULLISH#2' && bear[0].rule === 'PICK-BEARISH#1', 'PICK sirf jab VWAP + build-up saath ho (S 0.6 par VWAP ke neeche = WATCH)');
+ok(bull.every((r) => r.cv >= 0 && r.cv <= 99) && bull[0].pc === 100, 'conviction 0-99, percentile');
+
+// order block: girti candle, phir zor se upar = bullish OB; baad mein uske neeche close = mitigated
+const ob = [bar(0, 100, 100.5, 99.5, 100), bar(1, 100, 100.2, 99, 99.2), bar(2, 99.3, 101.5, 99.2, 101.4), bar(3, 101.4, 102, 101, 101.8), bar(4, 101.8, 102.2, 101.5, 102)];
+const obs = F.orderBlocks(ob, 0.8);
+ok(obs.length === 1 && obs[0].d === 1 && obs[0].lo === 99 && obs[0].hi === 100.2, 'bullish order block mila');
+ok(F.orderBlocks([...ob, bar(5, 102, 102, 98.5, 98.8)], 0.8).filter((o) => o.d === 1 && o.lo === 99).length === 0, 'tootा (mitigated) OB hata');
+
+// levels: bullish stop < zone <= L < t1 < t2 ; bearish ulta ; R:R = t2 tak / risk
+const m = F.mockDay(D0 + 12 * 3600e3, 3);
+let lvOk = 0, lvN = 0;
+for (const x of m.st.values()) { const a = F.analyze(x); for (const sd of ['b', 'r']) { const l = F.levelsOf(x.c, a, sd), L = a.L, t = 0.051; lvN++;
+  const good = sd === 'b' ? l.stop < l.zone[0] + t && l.zone[1] <= L + t && l.t1 > L - t && l.t2 > l.t1 - t : l.stop > l.zone[1] - t && l.zone[0] >= L - t && l.t1 < L + t && l.t2 < l.t1 + t;
+  const rr = Math.abs(l.t2 - L) / Math.max(0.05, Math.abs(L - l.stop)); if (good && l.risk > 0 && Math.abs(rr - l.rr) < 0.06 && Math.abs(L - l.stop) >= 0.0015 * L - 0.05) lvOk++; else if (lvN - lvOk < 4) console.log('  levels', x.s, sd, L, JSON.stringify(l)); } }
+ok(lvOk === lvN, `levels ka kram sahi (${lvOk}/${lvN})`);
+
+// volume profile
+const vp = F.volProfile(up.c, 99.9, 106.3, 24);
+ok(vp.length === 24 && Math.max(...vp) === 1 && vp.every((v) => v >= 0 && v <= 1), 'volume profile 0..1');
+ok(F.volProfile(up.c, 5, 5).every((v) => v === 0), 'range nahi = khaali profile');
+
+// series: 5-min slot, khaali = null
+const ser = F.series([bar(0, 100, 101, 99, 100), bar(2, 100, 101, 99, 102)], 100);
+ok(ser.length === 3 && ser[0] === 0 && ser[1] === null && ser[2] === 2, 'series slot + null');
+
+// live bar: same 5-min bar update, naya bar push, market ke bahar kuch nahi
+const x = { c: [bar(0, 100, 100, 100, 100, 500)] };
+F.mergeTick(x, T(557), 101, 10000); F.mergeTick(x, T(558), 99, 10600);
+ok(x.c.length === 1 && x.c[0][2] === 101 && x.c[0][3] === 99 && x.c[0][4] === 99 && x.c[0][5] === 1100, 'chalu bar: high/low/close/volume');
+F.mergeTick(x, T(561), 100.5, 10900);
+ok(x.c.length === 2 && x.c[1][0] === T(560) && x.c[1][5] === 300, 'naya 5-min bar');
+F.mergeTick(x, T(940), 120, 20000); ok(x.c.length === 2, '15:30 ke baad tick nahi');
+
+// instrument master: tukdon mein stream, index future + share-less future bahar, aaj expire hone wala nahi (agla mahina)
+const now = Date.parse('2026-12-29T10:00:00+05:30'), e = (d) => Date.parse(d + 'T15:30:00+05:30');
+const arr = [
+  { segment: 'NSE_EQ', instrument_type: 'EQ', trading_symbol: 'FORTIS', instrument_key: 'NSE_EQ|INE1', name: 'FORTIS HEALTHCARE' },
+  { segment: 'NSE_EQ', instrument_type: 'EQ', trading_symbol: 'M&M', instrument_key: 'NSE_EQ|INE2', name: 'MAHINDRA & MAHINDRA' },
+  { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'FORTIS', instrument_key: 'NSE_FO|1', expiry: e('2026-12-29'), lot_size: 775 },
+  { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'FORTIS', instrument_key: 'NSE_FO|2', expiry: e('2027-01-26'), lot_size: 775 },
+  { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'FORTIS', instrument_key: 'NSE_FO|3', expiry: e('2027-02-23'), lot_size: 775 },
+  { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'M&M', instrument_key: 'NSE_FO|4', expiry: e('2027-01-26'), lot_size: 200 },
+  { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'NIFTY', instrument_key: 'NSE_FO|5', expiry: e('2027-01-26'), lot_size: 65 },
+  { segment: 'NSE_FO', instrument_type: 'CE', underlying_symbol: 'FORTIS', underlying_key: 'NSE_EQ|INE1', instrument_key: 'NSE_FO|6', expiry: e('2027-01-26') },
+  { segment: 'BSE_FO', instrument_type: 'FUT', underlying_symbol: 'FORTIS', instrument_key: 'BSE_FO|7', expiry: e('2027-01-01') },
+];
+const txt = JSON.stringify(arr), chunks = []; for (let i = 0; i < txt.length; i += 37) chunks.push(txt.slice(i, i + 37));
+const U = await F.parseMaster(chunks, now);
+ok(U.list.length === 2 && U.list.map((u) => u.s).join() === 'FORTIS,M&M', 'F&O list: sirf shares wale futures');
+ok(U.list[0].fut === 'NSE_FO|2' && U.list[0].eq === 'NSE_EQ|INE1' && U.list[0].lot === 775 && U.exp === '2027-01-26', 'expiry ke din agla mahina, NSE future');
+
+// mock end-to-end: route, JSON ka kram, detail, 404
+const call = async (url) => { let st = 0, body = null, hd = {}; const res = { writeHead: (s, h) => { st = s; hd = h; }, end: (b) => { body = b; } }; const handled = await F.handleFlow({ url, headers: {} }, res); return { handled, st, body: body ? String(body) : null, hd }; };
+const page = await call('/flow');
+ok(page.handled && page.st === 200 && page.body.includes('MARKET FLOW'), '/flow page');
+const js = page.body.split('<script>')[1].split('</script>')[0]; let parsed = true; try { new Function(js); } catch (er) { parsed = false; console.log(er.message); } ok(parsed, 'page ka script parse hota hai');
+const api = await call('/api/flow'), J = JSON.parse(api.body);
+ok(J.n === 212 && J.nb + J.nr === 212 && J.st.length === 212 && J.idx && J.idx.ser.length === 75, 'api: 212 stocks + NIFTY');
+ok(J.st.slice(0, J.nb).every((s, i) => s.sd === 'b' && s.rk === i + 1) && J.st.slice(J.nb).every((s, i) => s.sd === 'r' && s.rk === i + 1), 'column ka kram: bullish 1..n phir bearish 1..n');
+ok(J.st.filter((s) => s.rk <= 20).every((s) => s.vp?.length === 24 && s.lv) && J.st.filter((s) => s.rk > 20).every((s) => !s.vp && !s.lv), 'top-20 ko hi profile + levels');
+const sym = J.st[0].s, det = await call('/api/flow/s/' + encodeURIComponent(sym)), DJ = JSON.parse(det.body);
+ok(det.st === 200 && DJ.s === sym && DJ.c.length === 75 && DJ.vws.length === 75 && DJ.lv.stop > 0, 'detail: candles + VWAP + levels');
+ok((await call('/api/flow/s/NOPE')).st === 404, 'anjaan stock 404');
+ok((await call('/api/summary')).handled === false, 'baaki routes server.js ke paas');
+ok(!fs.readFileSync(new URL('./flow.html', import.meta.url), 'utf8').includes('order-block.com'), 'page kisi aur site ka naam nahi leta');
+
+console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
