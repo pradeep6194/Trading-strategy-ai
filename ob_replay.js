@@ -53,7 +53,7 @@ function chainRaw(bk, m, spot, E, s) {
 function pickSnap(snaps, t) { let best = null; for (const s of snaps) { const age = (t - s.t) / 60000; if (age >= 5 && (!best || Math.abs(age - 15) < Math.abs((t - best.t) / 60000 - 15))) best = s; } return best ? best.map : null; }
 const prevSessions = (map, d, n) => { const out = []; for (const x of [...map.keys()].filter((x) => x < d).sort().slice(-n)) out.push(...map.get(x)); return out; };
 
-// opts: { spread: one-side bid-ask fraction (0.003 = 0.3%), from, to, quiet }
+// opts: { spread: one-side bid-ask fraction (0.003 = 0.3%), intrabar: 'adverse' | 'close', from, to, quiet }
 export async function replay(D, opts = {}) {
   const s = opts.spread ?? 0.003, quiet = opts.quiet ?? true, days = D.days.filter((d) => (!opts.from || d >= opts.from) && (!opts.to || d <= opts.to));
   const wasDb = db.enabled; db.enabled = false; const log0 = console.log; if (quiet) console.log = () => {};
@@ -77,7 +77,8 @@ export async function replay(D, opts = {}) {
           S.clock = adverse ? now - 60000 : now; const dirs = new Map([...S.open.values()].map((t) => [t.sym, t.dir]));
           await manage({ q: legQ(adverse), spot: (sym) => (adverse && inB.length ? worst(dirs.get(sym)) : sp.c), flip });
           for (const [id, tr] of before) if (!S.open.has(id) && tr.status === 'closed') closed.push(tr); };
-        if (S.open.size) { await run(true, null); await run(false, null); }
+        // intrabar 'adverse' (default): pehle bar ka sabse bura bhav (spot worst 1m close, option low), phir close. 'close': sirf bar close (5-min polling).
+        if (S.open.size) { if (opts.intrabar !== 'close') await run(true, null); await run(false, null); }
         // ---- scan (live buildCtx ke barabar) ----
         let E = nextE, only = null; if (near === d && nowM >= 780 && nowM <= 860) { E = near; only = new Set(['EXPIRY_GAMMA_BURST']); }
         let chain = null, cm = null, ref = null;
@@ -122,13 +123,13 @@ export async function replay(D, opts = {}) {
 }
 
 // Report: live ka buildReport (per-strategy verdict, multiple testing) + saal/mahine, equity, coverage.
-export function summarize(res, { spread, nStrategies = 19 } = {}) {
+export function summarize(res, { spread, intrabar = 'adverse', nStrategies = 19 } = {}) {
   const rows = res.trades.map((t) => ({ strategy: t.strategy, sym: t.sym, net: t.net, reason: t.reason, closed_at: new Date(t.closedAt).toISOString(), dir: t.dir, factors: t.factors }));
   const rep = buildReport(rows, nStrategies), nets = rows.map((r) => r.net), byDay = {}, byMonth = {};
   for (const r of rows) { const d = ist(Date.parse(r.closed_at)).date; byDay[d] = (byDay[d] || 0) + r.net; byMonth[d.slice(0, 7)] = (byMonth[d.slice(0, 7)] || 0) + r.net; }
   let eq = 0; const curve = res.days.map((d) => [d, Math.round((eq += byDay[d] || 0))]);
   const half = Math.floor(nets.length / 2), g = res.diag.groups;
-  return { spread, from: res.days[0], to: res.days[res.days.length - 1], days: res.days.length, all: statsOf(nets), h1: statsOf(nets.slice(0, half)), h2: statsOf(nets.slice(half)),
+  return { spread, intrabar, from: res.days[0], to: res.days[res.days.length - 1], days: res.days.length, all: statsOf(nets), h1: statsOf(nets.slice(0, half)), h2: statsOf(nets.slice(half)),
     strategies: rep.strategies, byMonth: Object.fromEntries(Object.entries(byMonth).map(([k, v]) => [k, Math.round(v)])), curve,
     coverage: { avg: +mean(res.diag.cov).toFixed(2), below: res.diag.window ? +(res.diag.lowCov / res.diag.window).toFixed(2) : null, groups: Object.fromEntries(Object.entries(g).map(([k, v]) => [k, +mean(v).toFixed(2)])) },
     noChain: res.diag.noChain, buckets: res.diag.buckets, cands: res.diag.cands, skipFill: res.diag.skipFill, topRejects: Object.entries(res.diag.rej).sort((a, b) => b[1] - a[1]).slice(0, 12) };
