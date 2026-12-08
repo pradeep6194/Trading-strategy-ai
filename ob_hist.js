@@ -11,7 +11,9 @@ import { replay, summarize, T0 } from './ob_replay.js';
 const DIR = process.env.OBH_DIR || 'obdata', RANGE = +process.env.OBH_RANGE || 500, BUDGET = (+process.env.OBH_MIN || 300) * 60000, START = Date.now();
 const NIFTY = 'NSE_INDEX|Nifty 50', VIX = 'NSE_INDEX|India VIX', enc = encodeURIComponent, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const day = (t) => ist(t).date, addD = (d, n) => day(T0(d) + n * 864e5);
-const rd = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f))), wr = (f, o) => { fs.writeFileSync(f + '.tmp', zlib.gzipSync(JSON.stringify(o))); fs.renameSync(f + '.tmp', f); };
+let flagged = false; // pehli nayi file par hi cache-save signal (beech mein error aaye to bhi ab tak ka data bache)
+const markNew = () => { if (!flagged && process.env.GITHUB_OUTPUT) { fs.appendFileSync(process.env.GITHUB_OUTPUT, 'new=1\n'); flagged = true; } };
+const rd = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f))), wr = (f, o) => { fs.writeFileSync(f + '.tmp', zlib.gzipSync(JSON.stringify(o))); fs.renameSync(f + '.tmp', f); markNew(); };
 // Upstox limit 2000 req / 30 min -> ~1/s. Live engine (market hours) ke liye token khaali chhodo.
 let last = 0;
 async function get(url, { gap = 950, headers, text = false } = {}) {
@@ -65,7 +67,7 @@ async function fetchAll() {
     if (!timeLeft()) break; const f = `${DIR}/fii/${d}.json`; if (fs.existsSync(f)) continue;
     const ddmmyyyy = d.slice(8, 10) + d.slice(5, 7) + d.slice(0, 4); let row = null;
     try { const t = await get(`https://nsearchives.nseindia.com/content/nsccl/fao_participant_oi_${ddmmyyyy}.csv`, { gap: 400, text: true, headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36' } }); row = t ? parseParticipant(t)?.FII || null : null; } catch (e) { console.log('fii', d, e.message); }
-    fs.writeFileSync(f, JSON.stringify({ row })); got++;
+    fs.writeFileSync(f, JSON.stringify({ row })); markNew(); got++;
   }
   // 4) options: har expiry ke contracts (range ± RANGE), expiry se 14 din pehle se, 5m + OI
   for (const e of E) {
@@ -74,12 +76,11 @@ async function fetchAll() {
     const C = ((await get(`https://api.upstox.com/v2/expired-instruments/option/contract?instrument_key=${enc(NIFTY)}&expiry_date=${e}`))?.data || [])
       .filter((x) => (x.instrument_type === 'CE' || x.instrument_type === 'PE') && x.strike_price >= lo - RANGE && x.strike_price <= hi + RANGE);
     const out = { E: e, lot: C[0]?.lot_size, from: a, c: {} };
-    for (const x of C) { const r = rows(await get(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(x.instrument_key)}/5minute/${e}/${a}`)).filter(inSession); if (r.length) out.c[x.instrument_type + '|' + x.strike_price] = r; }
+    for (const x of C) { let r = []; try { r = rows(await get(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(x.instrument_key)}/5minute/${e}/${a}`)).filter(inSession); } catch (e) { console.log('opt contract fail', x.instrument_key, e.message); if (/^40[13]/.test(e.message)) throw e; continue; } if (r.length) out.c[x.instrument_type + '|' + x.strike_price] = r; }
     wr(f, out); got++; console.log(`opt ${e}: ${Object.keys(out.c).length}/${C.length} contracts (${lo.toFixed(0)}-${hi.toFixed(0)} ± ${RANGE})`);
   }
   const have = E.filter((e) => fs.existsSync(`${DIR}/opt/${e}.json.gz`)).length;
   console.log(`obdata: options ${have}/${E.length} expiries, futures ${fs.readdirSync(DIR + '/fut').length}, fii ${fs.readdirSync(DIR + '/fii').length} din, ${got} naye`);
-  if (got && process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'new=1\n');
 }
 
 // ---------- replay ----------
