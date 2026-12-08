@@ -35,7 +35,7 @@ Koi real order nahi lagta. Teen labs hain: **stocks (cash, daily signals)**, **b
 
 ## Option-buying paper engine (`optionbuy.js`, `ob_*.js`)
 A separate live paper engine. It does not use discovery: it runs a fixed set of rule-based strategies.
-- **Factors:** a composite of trend, levels/candles, flow, options chain, macro/news and fundamentals.
+- **Factors:** a composite of trend, levels/candles, flow, options chain, macro/news, market breadth and fundamentals. How much each factor counts is measured on history (see "Factor weights" below).
 - **Strategies:** 19 triggers (ORB, VWAP reclaim, OI wall, sweep reversal, and others). A trade fires only when its trigger fires **and** the composite agrees.
 - **Fail-closed:** it does not trade when data coverage is below 0.60, when the bid-ask spread is wide, or when R:R is below 1.5.
 - **Sizing:** risk is 0.5% of capital per trade.
@@ -45,7 +45,7 @@ A separate live paper engine. It does not use discovery: it runs a fixed set of 
 - **Storage:** Supabase `ob_trades`, `ob_signals`, `ob_iv_hist`, and lab_kv `ob_state` / `ob_report`.
 - **Dashboard:** `/ob` (the "⚡ Live buying" button).
 - **Verdict:** a strategy becomes a 'candidate' only after ≥100 paper trades, a multiple-testing-adjusted t, a positive bootstrap CI, and both halves positive. A losing strategy (t ≤ −1.5) is not switched off: it keeps paper trading and is listed in `ob_report.update` for the walk-forward update (`ob_hist.js tune`).
-- **Tests:** `node ob_test.js` (92 checks, no network, no DB), which is part of `npm test`.
+- **Tests:** `node ob_test.js` (116 checks, no network, no DB), which is part of `npm test`.
 - **Historical replay** (`ob_replay.js`, `ob_hist.js`, `obhist.yml`):
   - **Code:** the same engine code runs (analyze/manage/canOpen, all gates exactly as live) on NIFTY history.
   - **Data:** Upstox Plus expired options (5m, with OI, ±500 strikes), futures (1m, with OI), index 1m, and NSE FII CSVs.
@@ -66,3 +66,18 @@ A separate live paper engine. It does not use discovery: it runs a fixed set of 
   - **Check:** the picked variant is compared with the current version only on the remaining 40% (test, unseen while choosing). It is adopted only if its per-trade average is better in both fill modes; otherwise the current version stays.
   - **Live:** adopted versions go to lab_kv `ob_params`; `optionbuy.js` loads them at the start of the day. Trades carry the version (`STRATEGY@v2`) and are scored separately. The candidate gate does not change.
   - **Report:** lab_kv `ob_tune`, shown on `/ob` under "Strategy updates".
+  - **Weights:** variants are tested with the factor weights the live engine uses (`ob_weights`).
+- **Factor weights (measured, not guessed)** (`ob_study.js`, `node ob_hist.js study`, runs in `obhist.yml` before the tune):
+  - **New factors** (index only):
+    - volatility: `vix_slope` (30-min India VIX change), `term_structure` (near vs next-expiry ATM IV; backwardation counts bearish)
+    - breadth group: `breadth_ad` (NIFTY-50 advance/decline vs previous close, plus its 30-min change), `heavyweights` (30-min move of the top 5 by index weight), `sector_align` (Nifty Bank + Nifty IT 30-min move; for BANKNIFTY: Fin Service + Nifty 50)
+    - flow: `fut_basis` (futures basis change since the open, after removing carry)
+  - **Conviction modifiers** (never change direction, only multiply conviction; each 0.5–1.15, total 0.4–1.2): IV rank, VIX 30-min spike/drop, GEX (gamma-weighted call vs put OI), expiry pin (DTE ≤ 1: spot within half an ATM straddle of max pain), session window (09:30–11:30, 11:30–13:30, 13:30–14:30, after 14:30). The event damp (FOMC, Budget etc.) stays hand-set.
+  - **Default:** new factors have weight 0 and every modifier is 1, so nothing changes until a measurement passes. Existing FII/DII factors stay as they are.
+  - **Measurement:** the replay logs every decision bar (09:30–14:45, every 5 min): each factor's value, the composite and the regime bucket. Outcome = NIFTY move over the next 60 min (capped at 15:15) in 15-min ATR units.
+  - **Fit (train, first 60% of days):** each factor's IC (correlation with the outcome) with a day-clustered t. Weight ∝ IC for factors with IC > 0 and t ≥ 2, else 0. Inside a group, the measured factors share the total weight they had before; factors history cannot measure (Yahoo cues, news, order book, FII cash) keep their hand weights. Group weights follow the group score's IC the same way; macro keeps 0.20. Modifier = the bucket's hit rate (composite direction right by ≥ 0.5 ATR) ÷ the overall hit rate, shrunk toward 1 for buckets with few days.
+  - **Check (test, last 40%, unseen by the fit):** adopted only if the composite's IC is higher than with the current weights **and** a trade replay with the new weights has a better per-trade average in both fill modes (≥ 30 test trades each). Otherwise the current weights stay.
+  - **Live:** adopted weights go to lab_kv `ob_weights` (`cleanWeights` bounds them); `optionbuy.js` loads them at the start of the day. Trades carry the weights version (`STRATEGY#w1`) and are scored separately, which also counts as one more trial for multiple testing.
+  - **Data:** NIFTY-50 constituents and sector indices (5m closes) are downloaded by `ob_hist.js fetch` into `obdata/eq`. Breadth uses today's NIFTY-50 list for past days too (small survivorship bias in the breadth factor only).
+  - **Report:** lab_kv `ob_study`, shown on `/ob` under "Factor asar".
+  - **Dry run:** `mode=study, apply=no` measures and reports without touching `ob_weights` or the tune.

@@ -62,6 +62,18 @@ for (const seed of [1, 2, 3]) {
   if (out.books !== 19 * 11 * 2 || !out.cut || Object.keys(out.results).length !== 19) fail('tuneOn output galat');
   for (const [id, p] of Object.entries(params)) if (!out.results[id].adopt || JSON.stringify(p) !== JSON.stringify(out.results[id].to)) fail('params mein bina adopt wala version');
   console.log(`  decide(): 6 cases theek · tuneOn ${out.books} books, updates: ${Object.keys(params).join(',') || 'koi nahi'}`); }
+// (7) factor study: rows look-ahead-free (decision ke baad ka bhav sirf y mein), weights adopt sirf jab test IC + dono fill tareekon ke trades behtar
+{ const { studyOn } = await import('./ob_hist.js'); const { cleanWeights } = await import('./ob_brain.js');
+  const { out, weights } = await studyOn(world(2, 0.35), null, { fitOpts: { minN: 100, minDays: 5 }, minTestTrades: 3, log: () => {} });
+  if (!out.rows || !out.cut || !out.train || !out.ev || out.adopt !== (out.why.length === 0)) fail('studyOn output galat');
+  if (weights && JSON.stringify(cleanWeights(weights)) !== JSON.stringify(weights)) fail('study ke weights cleanWeights se match nahi');
+  if (out.adopt && !(out.ev.new.ic > out.ev.old.ic && ['adverse', 'close'].every((m) => out.trades[m].new.avg > out.trades[m].old.avg))) fail('bina saboot ke weights adopt');
+  // ek din ke rows: y sirf baad ke bhav se; decision ke waqt ka factor data us din ke aage ke bars badalne se nahi badalta
+  const D = world(3, 0.35), rowsA = []; await replay(D, { spread: 0.003, rows: rowsA }); const d0 = rowsA[Math.floor(rowsA.length / 2)].d, n1 = D.n1.get(d0), cutM = 700;
+  const D2 = { ...D, n1: new Map(D.n1) }; D2.n1.set(d0, n1.map((b) => (b.m >= cutM ? { ...b, o: b.o + 300, h: b.h + 300, l: b.l + 300, c: b.c + 300 } : b))); const rowsB = []; await replay(D2, { spread: 0.003, rows: rowsB, to: d0 });
+  const pick = (rs) => JSON.stringify(rs.filter((r) => r.d === d0 && r.t <= cutM).map((r) => [r.t, r.D, r.f]));
+  if (pick(rowsA) !== pick(rowsB)) fail('study rows mein look-ahead (decision ke baad ke bars ne factor badle)');
+  console.log(`  studyOn: ${out.rows} rows, ${out.adopt ? 'adopt ' + out.ver : 'adopt nahi (' + out.why[0] + ')'} · rows look-ahead-free`); }
 if (JSON.stringify(CFG) !== cfg0) fail('replay ne CFG (gates) badal diye');
 console.log(`  trend market: ${bullN} trades, avg ₹${(bullNet / Math.max(1, bullN)).toFixed(0)} | random market: ${nullN} trades, avg ₹${(nullNet / Math.max(1, nullN)).toFixed(0)}`);
 if (bullN < 5) fail('trend market mein engine ne trade hi nahi kiya (replay pipeline toota?)');

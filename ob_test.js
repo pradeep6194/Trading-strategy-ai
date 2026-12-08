@@ -189,4 +189,52 @@ sec('engine end-to-end (mocked Upstox/Yahoo/NSE/news HTTP): scan -> plan -> pape
     T('stop breach closes the paper trade with a loss that includes costs', tr.status === 'closed' && tr.net < 0 && tr.cost > 0 && Math.abs(tr.net - (tr.gross - tr.cost)) < 1e-6, `${tr.status} ${tr.reason} ${tr.net}`); }
   globalThis.fetch = real; }
 
+sec('naye conviction factors: observe-only, measured weights, modifiers');
+{ const St = await import('./ob_study.js'); const { breadthTick, breadthCtx, agoOf } = await import('./optionbuy.js');
+  const ctx = makeCtx('bull', { seed: 3, nowMin: 700 }); const f = B.features(ctx); const base = B.computeFactors(ctx, f);
+  const t0 = ctx.nowMs, vs = Array.from({ length: 40 }, (_, i) => ({ t: t0 - (39 - i) * 60000, c: 14 * (1 + 0.0015 * i) })); // VIX ~+6% in 39 min
+  const now = new Map(L.BREADTH.list.map((n, i) => [n, 100 + (i < 40 ? 1 : -1)])), prev = new Map(L.BREADTH.list.map((n) => [n, 100])), ago = new Map([...L.BREADTH.list.map((n) => [n, 99.5]), ...L.BREADTH.sec.NIFTY.map((k) => [k, 99.6])]);
+  for (const k of L.BREADTH.sec.NIFTY) now.set(k, 100);
+  const br = L.breadthOf('NIFTY', now, prev, ago, 0.1); T('breadthOf: A/D 40 up / 10 down of 50, top-5 aur sectors ka 30m %', br.n === 50 && br.adv === 40 && br.dec === 10 && Math.abs(br.ad - 0.6) < 1e-9 && br.hw30 > 0 && br.sec.length === 2 && br.sec.every((x) => x > 0), JSON.stringify(br));
+  const ctx2 = { ...ctx, vixSeries: vs, breadth: br, iv2: ctx.cm ? { atm: ctx.cm.atmIv * 0.8 } : null }; const fs2 = B.computeFactors(ctx2, f), ids = new Set(fs2.map((x) => x.id));
+  T('naye factors bante hain (vix_slope, breadth_ad, heavyweights, sector_align)', ['vix_slope', 'breadth_ad', 'heavyweights', 'sector_align'].every((k) => ids.has(k)), [...ids].join(','));
+  T('VIX 30m +6% => vix_slope bearish', fs2.find((x) => x.id === 'vix_slope').s < -0.9);
+  const c0 = B.composite(ctx, base), c1 = B.composite(ctx2, fs2); T('observe-only: naye factors (weight 0) se composite bilkul nahi badla', c0.D === c1.D && c0.conv === c1.conv && c0.coverage === c1.coverage && c0.groupsAgree === c1.groupsAgree, `${c0.D} ${c1.D}`);
+  T('breadth group weight 0 => groupsAgree mein nahi ginta', c1.groups.breadth && c1.groupsAgree === c0.groupsAgree);
+  const W = B.cleanWeights({ ver: 'w1', group: { trend: 0.1, levels: 0.1, flow: 0.1, options: 0.1, macro: 0.2, breadth: 0.4 }, factor: { breadth_ad: 2, heavyweights: 1, bogus: 3, trend_daily: 9 }, mod: { sess: { chop: 0.2, am: 1.5 }, nope: { x: 1 } } });
+  T('cleanWeights: anjaan factor/modifier hata, range ke baahar ka weight nahi, modifier 0.5..1.15 mein', W && W.factor.breadth_ad === 2 && !('bogus' in W.factor) && !('trend_daily' in W.factor) && W.mod.sess.chop === 0.5 && W.mod.sess.am === 1.15 && !W.mod.nope, JSON.stringify(W));
+  T('cleanWeights: koi group missing / galat => null (hand weights hi)', B.cleanWeights({ group: { trend: 0.5 } }) === null && B.cleanWeights(null) === null && B.cleanWeights({ group: { trend: 2, levels: 0, flow: 0, options: 0, macro: 0, breadth: 0 } }) === null);
+  const bear = new Map(L.BREADTH.list.map((n, i) => [n, 100 + (i < 45 ? -1 : 1)])); const brB = L.breadthOf('NIFTY', bear, prev, new Map(L.BREADTH.list.map((n) => [n, 100.5])));
+  const c2 = B.composite({ ...ctx2, weights: W }, B.computeFactors({ ...ctx2, breadth: brB }, f)), c3 = B.composite({ ...ctx2, weights: W }, fs2);
+  T('measured weight ke saath breadth direction mein ginta (bearish breadth => D neeche)', c2.D < c3.D && c3.groups.breadth.s > 0 && c2.groups.breadth.s < 0, `${c2.D} ${c3.D}`);
+  T('modOf: buckets ka gunaa, 0.4..1.2 mein', Math.abs(B.modOf({ sess: { chop: 0.5 }, vix: { spike: 0.6 } }, { sess: 'chop', vix: 'spike' }) - 0.4) < 1e-9 && B.modOf({ sess: { am: 1.15 }, gex: { pos: 1.15 } }, { sess: 'am', gex: 'pos' }) === 1.2 && B.modOf(null, { sess: 'am' }) === 1);
+  const bk = B.regimeBuckets(ctx2, f); T('regimeBuckets: 11:40 = chop session, VIX +6% = spike', bk.sess === 'chop' && bk.vix === 'spike', JSON.stringify(bk));
+  const cm0 = B.composite({ ...ctx2, weights: { ...W, mod: { sess: { chop: 0.5 } } } }, fs2, bk), cm1 = B.composite({ ...ctx2, weights: { ...W, mod: {} } }, fs2, bk); T('modifier sirf conviction ghatata, direction nahi', cm0.D === cm1.D && Math.abs(cm0.conv - cm1.conv * 0.5) < 1e-12 && cm0.mod === 0.5);
+  T('stock par ob_weights lagu nahi (history sirf index ki)', B.composite({ ...ctx2, kind: 'stock', weights: W }, fs2).mod === 1);
+  const pin = L.pinOf([24800, 24900, 25000, 25100, 25200].map((k) => ({ k, ceOi: k >= 25000 ? 9e5 : 1e5, peOi: k <= 25000 ? 9e5 : 1e5, ceLtp: Math.max(5, 25010 - k + 40), peLtp: Math.max(5, k - 25010 + 40) })), 25010);
+  T('pinOf: max pain = bhaari OI strike, ATM straddle', pin && pin.maxPain === 25000 && pin.straddle > 60, JSON.stringify(pin));
+  const fu = ctx.m1.filter((x) => L.ist(x.t).date === L.ist(ctx.nowMs).date).map((x) => ({ ...x, c: x.c + 50 })), bc = B.basisChg({ ...ctx, futM1: fu, futE: '2026-12-29' });
+  T('basisChg: sirf carry wala basis => badlav ~0 (carry decay hata kar)', bc && Math.abs(bc.d) < 2, JSON.stringify(bc));
+  const ch = { rows: [24900, 25000, 25100].map((k) => ({ k, ce: { oi: 1000, gamma: 0.001, ltp: 50, iv: 0.12, delta: 0.5 }, pe: { oi: 0, gamma: 0.001, ltp: 50, iv: 0.12, delta: -0.5 } })), spot: 25000, expiry: '2026-12-15' };
+  T('chainMetrics: gexN = +1 jab saara gamma-OI calls mein', L.chainMetrics(ch).gexN === 1);
+  // live: quote -> breadth
+  S.bKey = new Map(L.BREADTH.list.map((n) => [n, 'K|' + n])); S.ser = new Map([['HDFCBANK', [{ t: t0 - 30 * 60000, c: 99 }]], ['NSE_INDEX|Nifty Bank', [{ t: t0 - 30 * 60000, c: 50000 }]]]); S.prevClose = new Map(); S.adHist = [{ t: t0 - 30 * 60000, ad: -0.2 }];
+  const q = new Map(L.BREADTH.list.map((n, i) => ['K|' + n, { ltp: 101, chg: i < 30 ? 1 : -1 }])); q.set('NSE_INDEX|Nifty Bank', { ltp: 50500 }); breadthTick(q, t0); const lb = breadthCtx('NIFTY', t0);
+  T('live breadth: prev close = ltp - net_change, A/D, 30m-pehle wala A/D', lb && lb.adv === 30 && lb.dec === 20 && lb.ad30 === -0.2 && Math.abs(lb.sec[0] - 1) < 1e-9, JSON.stringify(lb));
+  T('agoOf: 10 min se kam purani series => NaN', Number.isNaN(agoOf([{ t: t0 - 5 * 60000, c: 1 }], t0)) && agoOf([{ t: t0 - 40 * 60000, c: 1 }, { t: t0 - 30 * 60000, c: 2 }, { t: t0 - 10 * 60000, c: 3 }], t0) === 2);
+  // study: planted asar pakda jaata hai, shor ko weight nahi
+  const R = rng(7), days = Array.from({ length: 200 }, (_, i) => L.ist(Date.parse('2025-01-01T00:00:00Z') + i * 864e5).date), rows = [];
+  for (const d of days) { const dayN = (R() - 0.5) * 0.6; for (let k = 0; k < 40; k++) { const sig = R() * 2 - 1, noise = R() * 2 - 1, y = 1.2 * sig + dayN + (R() - 0.5) * 3;
+    rows.push({ d, t: 600 + k * 5, spot: 25000, a15: 20, D: 0, damp: 1, y60: y, f: { breadth_ad: [sig, 0.7], heavyweights: [noise, 0.6], trend_15m: [sig * 0.5 + (R() - 0.5), 1], level_events: [R() * 2 - 1, 0.8] }, b: { sess: k < 20 ? 'am' : 'chop', ivr: 'mid', vix: 'calm', gex: 'flat', pin: 'far' } }); } }
+  const icS = St.factorIC(rows, 'breadth_ad'), icN = St.factorIC(rows, 'heavyweights'); T('icStats: planted factor t>5, shor |t|<3 (din-cluster t)', icS.t > 5 && Math.abs(icN.t) < 3, `${icS.t} ${icN.t}`);
+  const cut = days[120], fit = St.fitWeights(rows, cut, { minN: 500, minDays: 50 });
+  T('fitWeights: asar wale ko weight, shor ko 0', fit.weights.factor.breadth_ad > 0 && fit.weights.factor.heavyweights === 0 && fit.weights.factor.level_events === 0, JSON.stringify(fit.weights.factor));
+  T('fitWeights: naya breadth group ko naape asar ke hisaab se weight; macro (naap nahi sakte) waisa hi', fit.weights.group.breadth > 0 && Math.abs(fit.weights.group.macro - 0.2) < 1e-9, JSON.stringify(fit.weights.group));
+  const ev = St.evaluate(rows, cut, null, fit.weights); T('evaluate: test (unseen) par naye weights ka IC purane se zyada', ev.new.ic > ev.old.ic && ev.days === 80, JSON.stringify(ev));
+  T('compRow (hand weights) = engine ka composite', Math.abs(St.compRow(rows[0], null).D - B.composite({ kind: 'index', ev: { damp: 1 } }, St.factorsOf(rows[0])).D) < 1e-12);
+  const fw = St.addForward([{ d: '2026-12-08', t: 900, spot: 100, a15: 2 }], new Map([['2026-12-08', [{ m: 899, c: 100 }, { m: 910, c: 104 }, { m: 914, c: 106 }, { m: 920, c: 200 }]]]));
+  T('addForward: 15:15 ke baad ka bhav nahi (engine flat), ATR units', fw[0].y30 === 3 && fw[0].y60 === 3, JSON.stringify(fw[0]));
+  const rep = buildReport([{ strategy: 'X', net: 5, closed_at: '2026-12-08T05:00:00Z', extra: { ver: 'v2' } }, { strategy: 'X', net: 5, closed_at: '2026-12-08T06:00:00Z', extra: { ver: 'v2', wv: 'w1' } }]);
+  T('report: naye factor weights (#w1) ka hisaab alag', rep.strategies['X@v2']?.n === 1 && rep.strategies['X@v2#w1']?.n === 1); }
+
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -1,14 +1,15 @@
 name: ob-backtest
 # Option-buying engine (optionbuy.js) ka historical replay + losing strategies ka walk-forward update.
-# fetch  = Upstox Plus expired data + NSE FII CSV -> obdata cache (resumable; weekday 03:15-10:00 UTC download nahi — live engine ke liye Upstox limit khaali).
+# fetch  = Upstox Plus expired data + NSE FII CSV + NIFTY-50/sector 5m (breadth) -> obdata cache (resumable; weekday 03:15-10:00 UTC download nahi — live engine ke liye Upstox limit khaali).
 # replay = obdata par wahi engine (original rules), report lab_kv ob_backtest.
-# tune   = losing strategies ke variants: train (pehla 60%) par chuno, unseen test (baaki 40%) par purane se behtar ho tabhi lab_kv ob_params (naya version).
-# mode: both = fetch + replay + tune · fetch · replay = replay + tune · tune
+# study  = har factor ka asar (IC) history par -> usi anupaat mein weights; unseen test par IC + trades dono behtar ho tabhi lab_kv ob_weights.
+# tune   = losing strategies ke variants (live wale weights ke saath): train (pehla 60%) par chuno, unseen test (baaki 40%) par purane se behtar ho tabhi lab_kv ob_params.
+# mode: both = fetch + replay + study + tune · fetch · replay = replay + study + tune · study = study + tune · tune
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "both | fetch | replay | tune"
+        description: "both | fetch | replay | study | tune"
         required: false
         default: "both"
       minutes:
@@ -16,7 +17,7 @@ on:
         required: false
         default: "300"
       apply:
-        description: "tune ke updates live engine (ob_params) mein lagu karein? yes | no (no = sirf report)"
+        description: "study/tune ke updates live engine (ob_weights / ob_params) mein lagu karein? yes | no (no = sirf report)"
         required: false
         default: "yes"
   schedule:
@@ -48,7 +49,7 @@ jobs:
           # exact match kabhi nahi -> restore-keys se sabse naya obdata-* cache
           key: obdata-r${{ github.run_id }}
           restore-keys: obdata-
-      - name: Download (Upstox Plus expired NIFTY options/futures + index 1m + NSE FII)
+      - name: Download (Upstox Plus expired NIFTY options/futures + index 1m + NSE FII + NIFTY-50 breadth 5m)
         id: fetch
         run: node ob_hist.js fetch
         env:
@@ -80,10 +81,16 @@ jobs:
           key: obdata-r${{ github.run_id }}
           restore-keys: obdata-
       - name: Replay (bid-ask 0.3% aur 1%)
-        if: ${{ env.MODE != 'tune' }}
+        if: ${{ env.MODE != 'tune' && env.MODE != 'study' }}
         run: node --max-old-space-size=8192 ob_hist.js replay
+      - name: Study (factor asar -> conviction weights ob_weights)
+        if: ${{ always() && env.MODE != 'tune' }}
+        run: node --max-old-space-size=12288 ob_hist.js study
+        env:
+          OBH_APPLY: ${{ github.event.inputs.apply == 'no' && '0' || '1' }}
       - name: Tune (losing strategy ka walk-forward update -> ob_params)
-        if: ${{ always() }}
+        # study ka dry run (mode=study, apply=no) tune ko nahi chhedta
+        if: ${{ always() && !(env.MODE == 'study' && github.event.inputs.apply == 'no') }}
         run: node --max-old-space-size=12288 ob_hist.js tune
         env:
           OBH_APPLY: ${{ github.event.inputs.apply == 'no' && '0' || '1' }}

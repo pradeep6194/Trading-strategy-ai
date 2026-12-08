@@ -2,7 +2,7 @@
 // Direction = weighted vote of INDEPENDENT groups (trend, levels/candles, institutional flow, options chain, macro/news, fundamentals).
 // A strategy fires only if its own trigger fires AND the composite agrees (or, for reversals, levels+flow agree). Fail-closed on thin data.
 import {
-  CFG, GROUP_W, clamp, mean, sd, sum, last, ok, ema, rsi, atr, adx, macd, vwap, bbWidthSeries, pctRank, realizedVol, ist, daysTo,
+  CFG, GROUP_W, clamp, mean, sd, sum, last, ok, ema, rsi, atr, adx, macd, vwap, bbWidthSeries, pctRank, realizedVol, ist, daysTo, yearsTo,
   candlePatterns, pivots, swings, roundLevels, clusterLevels, nearestLevels, levelEvents, imbalanceStats, cvdStats, volumeFootprint, buildup,
   bs, projectPremium, atmRow, legCost, fillBuy, spreadPct, sizeLots,
 } from './ob_lib.js';
@@ -49,11 +49,24 @@ export function features(ctx) {
 export const FACTOR_DECL = {
   trend: { trend_daily: 1.0, trend_15m: 1.5, macd_daily: 0.6, momentum_rsi: 0.6, structure_hhll: 0.8 },
   levels: { level_position: 1.0, level_events: 1.5, candles_at_levels: 1.2, orb_position: 0.8 },
-  flow: { fii_fo_positioning: 1.0, fii_dii_cash: 0.6, fut_buildup: 1.3, order_imbalance: 1.0, cvd_flow: 1.0, volume_footprint: 1.0, oi_footprint: 0.8 },
-  options: { chain_buildup_day: 1.0, chain_buildup_intra: 1.4, oi_walls: 1.2, pcr: 0.6, max_pain_pull: 0.5, skew: 0.4, india_vix: 0.5 },
+  flow: { fii_fo_positioning: 1.0, fii_dii_cash: 0.6, fut_buildup: 1.3, order_imbalance: 1.0, cvd_flow: 1.0, volume_footprint: 1.0, oi_footprint: 0.8, fut_basis: 0 },
+  // 0 wale = naye factors, abhi sirf observe (composite par asar nahi). Weight ob_weights (history par naapa asar) se hi milta hai.
+  options: { chain_buildup_day: 1.0, chain_buildup_intra: 1.4, oi_walls: 1.2, pcr: 0.6, max_pain_pull: 0.5, skew: 0.4, india_vix: 0.5, vix_slope: 0, term_structure: 0 },
   macro: { us_overnight: 1.4, asia_cues: 0.6, crude: 0.8, dxy_yields: 0.7, usdinr: 0.5, us_vix: 0.6, news_market: 0.8, news_fed: 0.5, news_symbol: 0.8 },
   fund: { fund_quality: 1.0, fund_valuation: 0.8, fund_dividend: 0.5, rel_strength: 1.0 },
+  breadth: { breadth_ad: 0, heavyweights: 0, sector_align: 0 },
 };
+export const FACTOR_GROUP = Object.fromEntries(Object.entries(FACTOR_DECL).flatMap(([g, o]) => Object.keys(o).map((id) => [id, g])));
+// VIX ka pichhle ~30 min ka % badlav (aaj ki 1m series se)
+export function vix30(ctx) { const vs = ctx.vixSeries; if (!vs || vs.length < 10) return null; const L = vs[vs.length - 1], ref = [...vs].reverse().find((x) => x.t <= L.t - 30 * 60000) || vs[0];
+  const span = (L.t - ref.t) / 60000; return span >= 10 && ref.c > 0 ? { chg: (L.c / ref.c - 1) * 100, span } : null; }
+// futures basis (carry hata kar) ka aaj khulne se ab tak badlav, points mein
+export function basisChg(ctx) {
+  const d = ist(ctx.nowMs).date, fu = (ctx.futM1 || []).filter((x) => ist(x.t).date === d); if (fu.length < 20 || !ctx.m1) return null;
+  const sp = new Map(); for (const x of ctx.m1) if (x.t >= fu[0].t) sp.set(x.t, x.c); const T = ctx.futE ? (t) => yearsTo(ctx.futE, t) : () => 0;
+  const ex = []; for (const x of fu) { const s = sp.get(x.t); if (ok(s) && ok(x.c)) ex.push(x.c - s * (1 + CFG.rate * T(x.t))); } if (ex.length < 20) return null;
+  const open = mean(ex.slice(0, 5)), now = mean(ex.slice(-3)); return { open, now, d: now - open };
+}
 const applicable = (kind, id, g) => (kind === 'index' ? !(g === 'fund') && !['news_symbol'].includes(id) : !['fii_fo_positioning', 'fii_dii_cash'].includes(id));
 
 export function computeFactors(ctx, f) {
@@ -118,23 +131,56 @@ export function computeFactors(ctx, f) {
       const up = x.target && x.price ? x.target / x.price - 1 : NaN, rc = ok(x.rec) ? (3 - x.rec) / 2 : NaN; const v = [ok(up) ? clamp(up / 0.2) : NaN, rc].filter(ok); if (v.length) add(F('fund_valuation', 'fund', 0.8, mean(v), 0.35, `target upside ${ok(up) ? (up * 100).toFixed(0) + '%' : 'na'} rec ${x.rec ?? 'na'}`));
       const exD = x.exDiv ? (x.exDiv - ctx.nowMs) / 86400000 : NaN; if (ok(exD) && exD > -0.5 && exD < 2.5 && x.divRate && x.price) add(F('fund_dividend', 'fund', 0.5, -clamp((x.divRate / x.price) / 0.01) * 0.5, 0.6, `ex-div in ${exD.toFixed(1)}d (mechanical drop ${(100 * x.divRate / x.price).toFixed(2)}%)`)); else if (ok(x.divYield)) add(F('fund_dividend', 'fund', 0.5, clamp((x.divYield - 0.01) / 0.03) * 0.3, 0.2, `div yield ${(x.divYield * 100).toFixed(1)}%`)); }
     if (ctx.idxDaily && ctx.idxDaily.length > 25) { const r = (a, n) => a[a.length - 1].c / a[a.length - 1 - n].c - 1; const rs5 = r(ctx.daily, 5) - r(ctx.idxDaily, 5), rs20 = r(ctx.daily, 20) - r(ctx.idxDaily, 20); add(F('rel_strength', 'fund', 1.0, clamp((rs5 * 0.6 + rs20 * 0.4) / 0.04), 0.5, `RS5 ${(rs5 * 100).toFixed(1)}% RS20 ${(rs20 * 100).toFixed(1)}%`)); } }
+  // ── naye factors (volatility regime, breadth, basis). Weight 0 = sirf observe; ob_weights mein naapa hua weight aaye tabhi direction mein ginte hain.
+  if (kind === 'index') {
+    const v = vix30(ctx); if (v) add(F('vix_slope', 'options', 0, -clamp(v.chg / 4), clamp(v.span / 30, 0.3, 0.7), `VIX ${v.span.toFixed(0)}m ${v.chg >= 0 ? '+' : ''}${v.chg.toFixed(1)}%`));
+    if (ctx.cm && ok(ctx.cm.atmIv) && ctx.iv2 && ctx.iv2.atm > 0) { const r = ctx.cm.atmIv / ctx.iv2.atm - 1; add(F('term_structure', 'options', 0, -clamp(r / 0.15), 0.5, `ATM IV paas ${(ctx.cm.atmIv * 100).toFixed(1)} / agla ${(ctx.iv2.atm * 100).toFixed(1)} (${r > 0 ? 'backwardation' : 'contango'})`)); }
+    const fb = basisChg(ctx); if (fb) add(F('fut_basis', 'flow', 0, clamp(fb.d / (0.3 * A)), 0.5, `basis (carry ke baad) ${fb.now.toFixed(1)} vs khulte ${fb.open.toFixed(1)}`));
+    const b = ctx.breadth; if (b && b.n >= 20) { const Ap = (A / spot) * 100, d30 = ok(b.ad30) ? b.ad - b.ad30 : NaN;
+      add(F('breadth_ad', 'breadth', 0, 0.6 * b.ad + 0.4 * (ok(d30) ? clamp(d30 * 2) : 0), ok(d30) ? 0.7 : 0.5, `A/D ${b.adv}/${b.dec} of ${b.n}${ok(d30) ? ` (30m ${d30 >= 0 ? '+' : ''}${d30.toFixed(2)})` : ''}`));
+      if (ok(b.hw30)) add(F('heavyweights', 'breadth', 0, clamp(b.hw30 / (0.5 * Ap)), 0.6, `top-5 30m ${b.hw30.toFixed(2)}%`));
+      const sc = (b.sec || []).filter(ok); if (sc.length >= 2) add(F('sector_align', 'breadth', 0, clamp(mean(sc) / (0.5 * Ap)) * (Math.sign(sc[0]) === Math.sign(sc[1]) ? 1 : 0.5), 0.6, `sectors 30m ${sc.map((x) => x.toFixed(2)).join(' / ')}%`)); }
+  }
   return out.filter((x) => applicable(kind, x.id, x.g));
 }
 
+// ───────────────────────── regime buckets -> conviction modifiers ─────────────────────────
+// Direction nahi badalte; sirf conviction ko ghata/badha sakte hain (0.5..1.15 har ek, kul 0.4..1.2). Default sab 1 (koi asar nahi);
+// asli multipliers ob_weights.mod se — history par us bucket mein composite direction kitni baar >=0.5 ATR sahi chali.
+export const MOD_BUCKETS = { ivr: ['lo', 'mid', 'hi'], vix: ['drop', 'calm', 'spike'], gex: ['neg', 'flat', 'pos'], pin: ['pin', 'free', 'far'], sess: ['am', 'chop', 'euro', 'late'] };
+export function regimeBuckets(ctx, f) {
+  const rk = ctx.iv?.rank, v = vix30(ctx), g = ctx.cm?.gexN, min = f.p.min, spot = ctx.spot;
+  const dte = ctx.chain ? daysTo(ctx.chain.expiry, ctx.nowMs) : NaN, P = ctx.pin0 || (dte <= 1 && ctx.cm && ok(ctx.cm.straddle) ? { maxPain: ctx.cm.maxPain, straddle: ctx.cm.straddle } : null);
+  return { ivr: ok(rk) ? (rk < 0.3 ? 'lo' : rk > 0.7 ? 'hi' : 'mid') : null, vix: v ? (v.chg >= 3 ? 'spike' : v.chg <= -3 ? 'drop' : 'calm') : null, gex: ok(g) ? (g > 0.15 ? 'pos' : g < -0.15 ? 'neg' : 'flat') : null,
+    pin: P && ok(P.maxPain) ? (Math.abs(spot - P.maxPain) <= 0.5 * P.straddle ? 'pin' : 'free') : 'far', sess: min < 690 ? 'am' : min < 810 ? 'chop' : min < 870 ? 'euro' : 'late' };
+}
+export const modOf = (mod, bk) => { if (!mod || !bk) return 1; let m = 1; for (const [k, tab] of Object.entries(mod)) { const x = bk[k] != null ? tab?.[bk[k]] : null; if (ok(x)) m *= x; } return clamp(m, 0.4, 1.2); };
+// lab_kv ob_weights -> saaf, seemit. Galat/adhoora ho to null (hand weights hi chalte hain).
+export function cleanWeights(w) {
+  if (!w || typeof w !== 'object') return null; const out = { ver: String(w.ver || 'w1').slice(0, 12), group: {}, factor: {}, mod: {} };
+  for (const g of Object.keys(GROUP_W.index)) { const x = w.group?.[g]; if (!(ok(x) && x >= 0 && x <= 1)) return null; out.group[g] = x; }
+  const T = sum(Object.values(out.group)); if (!(T > 0.5 && T < 1.5)) return null; for (const g of Object.keys(out.group)) out.group[g] /= T;
+  for (const [id, x] of Object.entries(w.factor || {})) if (FACTOR_GROUP[id] && ok(x) && x >= 0 && x <= 5) out.factor[id] = x;
+  for (const [k, tab] of Object.entries(w.mod || {})) { if (!MOD_BUCKETS[k]) continue; const t = {}; for (const b of MOD_BUCKETS[k]) { const x = tab?.[b]; if (ok(x)) t[b] = clamp(x, 0.5, 1.15); } if (Object.keys(t).length) out.mod[k] = t; }
+  return out;
+}
+
 // ───────────────────────── composite ─────────────────────────
-export function composite(ctx, factors) {
-  const GW = GROUP_W[ctx.kind]; const groups = {}; let effSum = 0, gwSum = 0, num = 0;
+// W = ctx.weights (lab_kv ob_weights, cleanWeights se) — sirf index (history NIFTY ki hai). Na ho to hand weights; naye factors 0.
+export function composite(ctx, factors, buckets = null) {
+  const W = ctx.kind === 'index' ? ctx.weights : null, wOf = (id, w) => (W && id in W.factor ? W.factor[id] : w);
+  const GW = W ? W.group : GROUP_W[ctx.kind]; const groups = {}; let effSum = 0, gwSum = 0, num = 0;
   for (const g of Object.keys(GW)) {
-    const decl = Object.entries(FACTOR_DECL[g]).filter(([id]) => applicable(ctx.kind, id, g)); const declW = sum(decl.map(([, w]) => w)); const fs = factors.filter((x) => x.g === g);
-    const live = fs.filter((x) => x.c > 0.05); const wc = sum(live.map((x) => x.w * x.c)), w = sum(live.map((x) => x.w)); const gs = wc > 0 ? sum(live.map((x) => x.w * x.c * x.s)) / wc : 0;
+    const decl = Object.entries(FACTOR_DECL[g]).filter(([id]) => applicable(ctx.kind, id, g)); const declW = sum(decl.map(([id, w]) => wOf(id, w))); const fs = factors.filter((x) => x.g === g);
+    const live = fs.map((x) => (W ? { ...x, w: wOf(x.id, x.w) } : x)).filter((x) => x.c > 0.05 && x.w > 0); const wc = sum(live.map((x) => x.w * x.c)), w = sum(live.map((x) => x.w)); const gs = wc > 0 ? sum(live.map((x) => x.w * x.c * x.s)) / wc : 0;
     const cov = declW > 0 ? Math.min(1, w / declW) : 0; const conf = w > 0 ? wc / w : 0; // cov = share of declared weight with real data; conf = avg confidence of what we have
     groups[g] = { s: gs, cov, conf, n: live.length, eff: GW[g] * cov }; gwSum += GW[g]; effSum += GW[g] * cov; num += GW[g] * cov * gs;
   }
   const D = effSum > 0 ? num / effSum : 0; const dir = D > 0 ? 1 : D < 0 ? -1 : 0; const coverage = gwSum > 0 ? effSum / gwSum : 0;
-  let agreeW = 0, nAgree = 0; for (const g of Object.values(groups)) { if (dir && Math.sign(g.s) === dir && Math.abs(g.s) >= 0.1) agreeW += g.eff; if (dir && Math.sign(g.s) === dir && Math.abs(g.s) >= 0.15) nAgree++; }
-  const agree = effSum > 0 ? agreeW / effSum : 0; const damp = ctx.ev?.damp ?? 1;
-  const conv = Math.abs(D) * agree * Math.min(1, coverage / 0.8) * damp;
-  return { D, dir, conv, coverage, agree, groupsAgree: nAgree, groups, damp };
+  let agreeW = 0, nAgree = 0; for (const [k, g] of Object.entries(groups)) { if (dir && Math.sign(g.s) === dir && Math.abs(g.s) >= 0.1) agreeW += g.eff; if (GW[k] > 0 && dir && Math.sign(g.s) === dir && Math.abs(g.s) >= 0.15) nAgree++; }
+  const agree = effSum > 0 ? agreeW / effSum : 0; const damp = ctx.ev?.damp ?? 1, mod = modOf(W?.mod, buckets);
+  const conv = Math.abs(D) * agree * Math.min(1, coverage / 0.8) * damp * mod;
+  return { D, dir, conv, coverage, agree, groupsAgree: nAgree, groups, damp, mod, buckets };
 }
 
 // ───────────────────────── regime ─────────────────────────
@@ -280,7 +326,7 @@ function applyKnobs(c0, P, ctx, f) {
 // analyzeBase = features/factors/composite/regime (mehenga, ek baar); pickCands = strategy triggers + gate + plan (sasta; params ke hisaab se).
 export function analyzeBase(ctx) {
   const f = features(ctx); if (!f) return { ok: false, why: 'insufficient candles' };
-  const factors = computeFactors(ctx, f); ctx.factors = factors; const comp = composite(ctx, factors); const R = regimeOf(ctx, f);
+  const factors = computeFactors(ctx, f); ctx.factors = factors; const buckets = ctx.kind === 'index' ? regimeBuckets(ctx, f) : null; const comp = composite(ctx, factors, buckets); const R = regimeOf(ctx, f);
   f.daily_opposes = ctx.daily.length > 60 && Math.sign(f.e20 - f.e50) !== Math.sign(comp.D) && Math.abs(ctx.spot - f.e50) > 2 * f.atrD;
   const out = { ok: true, f, factors, comp, R, cands: [], rejected: [], _raw: new Map(), _res: new Map() };
   if (!['morning', 'open15', 'mid', 'late'].includes(f.phase) || f.p.min < CFG.entryFromMin && f.phase !== 'open15' || f.p.min > CFG.entryToMin) { out.window = false; return out; } out.window = true;

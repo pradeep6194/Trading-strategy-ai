@@ -30,7 +30,8 @@ export const CFG = {
 
 // weights per factor GROUP for index / stock (renormalised over groups that have data)
 export const GROUP_W = {
-  index: { trend: 0.20, levels: 0.15, flow: 0.25, options: 0.20, macro: 0.20 },
+  // breadth: 0 = observe-only. Asli weight lab_kv ob_weights se aata hai (ob_hist study: history par naapa hua asar), warna ye hand weights.
+  index: { trend: 0.20, levels: 0.15, flow: 0.25, options: 0.20, macro: 0.20, breadth: 0 },
   stock: { trend: 0.20, levels: 0.15, flow: 0.15, options: 0.20, macro: 0.15, fund: 0.15 },
 };
 
@@ -313,7 +314,35 @@ export function chainMetrics(ch, prev) {
   // 25-delta skew
   const pick = (t, target) => { let b = null; for (const r of R) { const o = t === 'CE' ? r.ce : r.pe; if (!o || !(o.iv > 0.01) || !ok(o.delta)) continue; if (!b || Math.abs(Math.abs(o.delta) - target) < Math.abs(Math.abs(b.delta) - target)) b = o; } return b; };
   const c25 = pick('CE', 0.25), p25 = pick('PE', 0.25); const skew = c25 && p25 ? (p25.iv - c25.iv) * 100 : NaN;
-  return { spot, pcr, pcrVol, pcrNear, maxPain, callWalls, putWalls, day, intra, oiFootprint: { big, score: clamp(fp / 3) }, skew25: skew, atmIv: atmIV(ch), atmK: atm.k, nCall: cOI, nPut: pOI };
+  // GEX (dealer gamma) normalised: +1 = saara gamma-OI calls mein, -1 = puts mein. Kaunsa sign "dealer long gamma" hai ye maana nahi — history (study) se naapa jaata hai.
+  let gC = 0, gP = 0; for (const r of R) { if (r.ce?.gamma > 0) gC += r.ce.gamma * (r.ce.oi || 0); if (r.pe?.gamma > 0) gP += r.pe.gamma * (r.pe.oi || 0); }
+  const gexN = gC + gP > 0 ? (gC - gP) / (gC + gP) : NaN, straddle = atm.ce?.ltp > 0 && atm.pe?.ltp > 0 ? atm.ce.ltp + atm.pe.ltp : NaN;
+  return { spot, pcr, pcrVol, pcrNear, maxPain, callWalls, putWalls, day, intra, oiFootprint: { big, score: clamp(fp / 3) }, skew25: skew, atmIv: atmIV(ch), atmK: atm.k, nCall: cOI, nPut: pOI, gexN, straddle };
+}
+// Expiry-day pin: sirf OI + LTP chahiye (IV nahi) -> replay mein sasta. rows: [{k, ceOi, peOi, ceLtp, peLtp}]
+export function pinOf(rows, spot) {
+  const R = rows.filter((r) => ok(r.k)); if (R.length < 5 || !ok(spot)) return null;
+  let best = Infinity, maxPain = NaN; for (const r of R) { let pain = 0; for (const x of R) pain += Math.max(0, r.k - x.k) * (x.ceOi || 0) + Math.max(0, x.k - r.k) * (x.peOi || 0); if (pain < best) { best = pain; maxPain = r.k; } }
+  const atm = R.reduce((b, r) => (Math.abs(r.k - spot) < Math.abs(b.k - spot) ? r : b), R[0]); const straddle = atm.ceLtp > 0 && atm.peLtp > 0 ? atm.ceLtp + atm.peLtp : NaN;
+  return ok(straddle) ? { maxPain, straddle } : null;
+}
+
+// ───────────────────────── market breadth (NIFTY 50) ─────────────────────────
+// Aaj ki NIFTY 50 list (purane din bhi isi list se — chhota survivorship bias, sirf breadth factor par). OB_BREADTH se badal sakte hain.
+export const BREADTH = {
+  list: (process.env.OB_BREADTH || 'ADANIENT,ADANIPORTS,APOLLOHOSP,ASIANPAINT,AXISBANK,BAJAJ-AUTO,BAJFINANCE,BAJAJFINSV,BEL,BHARTIARTL,CIPLA,COALINDIA,DRREDDY,EICHERMOT,ETERNAL,GRASIM,HCLTECH,HDFCBANK,HDFCLIFE,HINDALCO,HINDUNILVR,ICICIBANK,INDIGO,INFY,ITC,JIOFIN,JSWSTEEL,KOTAKBANK,LT,M&M,MARUTI,MAXHEALTH,NESTLEIND,NTPC,ONGC,POWERGRID,RELIANCE,SBILIFE,SBIN,SHRIRAMFIN,SUNPHARMA,TATACONSUM,TMPV,TATASTEEL,TCS,TECHM,TITAN,TRENT,ULTRACEMCO,WIPRO').split(',').map((x) => x.trim()).filter(Boolean),
+  // index ke sabse bhaari 5 (approx free-float weight %) — inka 30-min move
+  hw: { NIFTY: [['HDFCBANK', 13], ['ICICIBANK', 9], ['RELIANCE', 8.5], ['INFY', 5], ['BHARTIARTL', 4.5]], SENSEX: [['HDFCBANK', 15], ['ICICIBANK', 10.5], ['RELIANCE', 10], ['INFY', 6], ['BHARTIARTL', 5]],
+    BANKNIFTY: [['HDFCBANK', 28], ['ICICIBANK', 25], ['SBIN', 9], ['KOTAKBANK', 8.5], ['AXISBANK', 8.5]] },
+  sec: { NIFTY: ['NSE_INDEX|Nifty Bank', 'NSE_INDEX|Nifty IT'], SENSEX: ['NSE_INDEX|Nifty Bank', 'NSE_INDEX|Nifty IT'], BANKNIFTY: ['NSE_INDEX|Nifty Fin Service', 'NSE_INDEX|Nifty 50'] },
+};
+export const breadthKeys = () => [...new Set([...BREADTH.list, ...Object.values(BREADTH.sec).flat()])];
+// now/prev/ago: Map(stock symbol ya index key -> bhav). now = abhi, prev = pichhla close, ago = ~30 min pehle. ad30 = 30 min pehle ka A/D.
+export function breadthOf(idxSym, now, prev, ago, ad30 = NaN) {
+  let adv = 0, dec = 0, n = 0; for (const s of BREADTH.list) { const a = now.get(s), p = prev.get(s); if (!(a > 0 && p > 0)) continue; n++; if (a > p * 1.0005) adv++; else if (a < p * 0.9995) dec++; }
+  const r = (k) => { const a = now.get(k), b = ago.get(k); return a > 0 && b > 0 ? (a / b - 1) * 100 : NaN; };
+  const hw = (BREADTH.hw[idxSym] || []).map(([s, w]) => [r(s), w]).filter(([x]) => ok(x)), hw30 = hw.length >= 3 ? sum(hw.map(([x, w]) => x * w)) / sum(hw.map(([, w]) => w)) : NaN;
+  return { n, adv, dec, ad: n ? (adv - dec) / n : NaN, ad30, hw30, sec: (BREADTH.sec[idxSym] || []).map(r) };
 }
 export const snapshotMap = (ch) => new Map(ch.rows.map((r) => [r.k, { ce: { ltp: r.ce?.ltp || 0, oi: r.ce?.oi || 0 }, pe: { ltp: r.pe?.ltp || 0, oi: r.pe?.oi || 0 } }]));
 
