@@ -104,9 +104,10 @@ export function loadD() {
 async function runReplay() {
   const D = loadD(); console.log(`replay: ${D.days.length} din (${D.days[0]} .. ${D.days[D.days.length - 1]}), options ${D.have}/${D.total} expiries, futures ${D.fut.length}, FII ${D.fii.size} din`);
   const runs = [];
-  for (const spread of [0.003, 0.01]) {
-    const t0 = Date.now(), R = await replay(D, { spread }), S = summarize(R, { spread }); runs.push(S); const a = S.all;
-    console.log(`\n=== bid-ask ${(spread * 100).toFixed(1)}% (ek taraf) — ${R.trades.length} trades, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  // adverse = bar ke andar pehle sabse bura bhav (pessimistic); close = sirf bar close (live 1-min polling se thoda kam dekhta hai, bias kam)
+  for (const [spread, intrabar] of [[0.003, 'adverse'], [0.003, 'close'], [0.01, 'adverse']]) {
+    const t0 = Date.now(), R = await replay(D, { spread, intrabar }), S = summarize(R, { spread, intrabar }); runs.push(S); const a = S.all;
+    console.log(`\n=== bid-ask ${(spread * 100).toFixed(1)}% (ek taraf), intrabar ${intrabar} — ${R.trades.length} trades, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
     console.log(`  kul ₹${Math.round(a.tot)} · avg ₹${Math.round(a.avg)} · t ${a.t?.toFixed(2)} · win ${(a.win * 100).toFixed(0)}% · PF ${a.pf?.toFixed(2)} · maxDD ₹${Math.round(a.maxDD)} | pehla aadha avg ₹${Math.round(S.h1.avg)}, doosra ₹${Math.round(S.h2.avg)}`);
     console.log(`  coverage avg ${S.coverage.avg} (0.60 se neeche ${(S.coverage.below * 100).toFixed(0)}% samay) groups ${JSON.stringify(S.coverage.groups)} · chain nahi ${S.noChain}/${S.buckets} bars · fill skip ${S.skipFill}`);
     for (const [k, v] of Object.entries(S.strategies).sort((x, y) => y[1].n - x[1].n)) console.log(`  ${k.padEnd(20)} n ${String(v.n).padStart(4)} avg ₹${String(Math.round(v.avg)).padStart(6)} t ${v.t == null || !isFinite(v.t) ? '-' : v.t.toFixed(2)} ${v.verdict} (${v.reasons})`);
