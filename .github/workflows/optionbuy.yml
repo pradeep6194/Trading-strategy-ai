@@ -18,7 +18,11 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 400
+    # GitHub hosted runner ki hard limit 6 ghante hai; engine ~5h45m par khud naya run dispatch karke exit karta hai (handoff), isliye actions: write
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,6 +38,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           # optional tuning (defaults shown):
           # OB_INDICES: NIFTY,BANKNIFTY,SENSEX
           # OB_STOCKS: RELIANCE,HDFCBANK,ICICIBANK,SBIN,INFY,TCS   # comma list; empty string = indices only

@@ -205,6 +205,15 @@ async function tickOnce() {
   S.noData = results.length ? 0 : S.noData + 1; await publishState(results);
   if (MODE === 'once') for (const r of results) if (r.a?.ok) { const a = r.a; console.log(`\n${r.m.sym} spot ${r.ctx.spot} D ${f2(a.comp.D)} conv ${f2(a.comp.conv)} cov ${f2(a.comp.coverage)} groups ${JSON.stringify(Object.fromEntries(Object.entries(a.comp.groups).map(([k, v]) => [k, f2(v.s)])))}\n  cands: ${a.cands.map((c) => c.id).join(',') || '-'}\n  rejected: ${a.rejected.map((x) => x.id + ':' + x.why.join('|')).join(' ; ') || '-'}`); }
 }
+// GitHub hosted runner job ko 6 ghante (360 min) par zabardasti band karta hai — 09:08 IST start = 15:08 par kat jaata (EOD exit + report nahi).
+// Isliye ~5h45m par (ya 45 min pehle jab koi position khuli na ho) naya run dispatch karke saaf exit; naya run DB se open positions + din ka hisaab uthata hai.
+const T_START = Date.now(), MAX_MIN = +process.env.OB_MAX_MIN || 345;
+export const shouldHandoff = (elapsedMin, openCount, nowMin, max = MAX_MIN) => nowMin < END_MIN - 5 && (elapsedMin >= max || (elapsedMin >= max - 45 && openCount === 0));
+async function handoff() {
+  const repo = process.env.GITHUB_REPOSITORY, tok = process.env.GH_TOKEN; if (!repo || !tok) { log('handoff: GITHUB_REPOSITORY/GH_TOKEN nahi — chalte rehte hain'); return false; }
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/optionbuy.yml/dispatches`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'trading-lab-ob' }, body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main', inputs: { mode: 'live' } }) }).catch((e) => ({ ok: false, status: e.message }));
+  log(r.ok ? 'handoff: naya optionbuy run dispatch kiya, ye run band (open positions DB se resume honge)' : `handoff fail (${r.status}) — chalte rehte hain`); return r.ok;
+}
 async function main() {
   if (MODE === 'report') { await report(); return; }
   await prep(); await loadOpen(); await dayStats();
@@ -214,6 +223,7 @@ async function main() {
     if (p.min < 555) { const w = (555 - p.min) * 60000 + 20000; log('waiting for open', Math.round(w / 60000), 'min'); await sleep(Math.min(w, 5 * 60000)); continue; }
     await tickOnce().catch((e) => log('tick error', e.message));
     if (S.noData >= 4 && p.min > 585) { log('no intraday candles for 4 ticks -> market holiday?'); break; }
+    if (MODE === 'live' && shouldHandoff((Date.now() - T_START) / 60000, S.open.size, ist(nowMs()).min) && (await handoff())) { for (const tr of S.open.values()) await saveTrade(tr); return; } // trailing stop/peak bhi DB mein, taaki naya run wahin se
     const wait = LOOP_SEC * 1000 - (nowMs() % (LOOP_SEC * 1000)) + 3000; await sleep(wait);
   }
   // flatten whatever is still open (paper), then recompute verdicts

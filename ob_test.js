@@ -2,7 +2,7 @@
 import * as L from './ob_lib.js';
 import * as B from './ob_brain.js';
 import { makeCtx, path1m, rng } from './ob_world.js';
-import { S, manage, closeOrPartial, buildReport, canOpen } from './optionbuy.js';
+import { S, manage, closeOrPartial, buildReport, canOpen, shouldHandoff } from './optionbuy.js';
 
 let pass = 0, fail = 0; const T = (name, cond, extra = '') => { if (cond) { pass++; console.log('  ok  ', name); } else { fail++; console.log('  FAIL', name, extra); } };
 const sec = (n) => console.log('\n# ' + n);
@@ -115,6 +115,9 @@ sec('paper risk rules');
   S.day = { pnl: -L.CFG.dailyLossPct * L.CFG.capital - 1, n: 5, consec: 0 }; T('daily -2% loss limit abhi bhi lagu', canOpen('NIFTY', 'X') === 'daily loss limit');
   const rep = buildReport(Array.from({ length: 40 }, (_, i) => ({ strategy: 'BAD', net: -500 + (i % 3) * 10, closed_at: new Date(1.79e12 + i * 6e5).toISOString(), reason: 'prem_stop', dir: 1, sym: 'NIFTY' })));
   T('losing strategy band nahi hoti, update list mein jaati hai', rep.strategies.BAD.verdict === 'losing' && rep.update.includes('BAD') && rep.disable === undefined); S.day = { pnl: 0, n: 0, consec: 0 }; }
+{ T('6h limit: 345 min par handoff (positions khuli hon tab bhi)', shouldHandoff(345, 2, 870, 345) && !shouldHandoff(330, 2, 870, 345));
+  T('handoff 45 min pehle sirf jab koi position khuli na ho', shouldHandoff(301, 0, 860, 345) && !shouldHandoff(299, 0, 860, 345));
+  T('15:25 ke baad handoff nahi (session khatam, report isi run mein)', !shouldHandoff(350, 0, 926, 345)); }
 sec('trade management & accounting (paper)');
 { const mk = (over = {}) => ({ id: 'T1', strategy: 'TEST', sym: 'NIFTY', shape: 'CE', dir: 1, status: 'open', openedAt: Date.parse('2026-12-08T04:30:00Z'), lots: 2, lot: 65, qty: 130, entry: 200, stop: 170, p1: 230, p2: 260, spotEntry: 25000, spotStop: 24950, spotStop0: 24950, spotT1: 25050, spotT2: 25100, legs: [{ key: 'K1', type: 'CE', strike: 25000, entry: 200 }], horizonMin: 90, peak: 25000, mfe: 0, mae: 0, a15: 40, partial: null, buyCost: L.legCost('BUY', 200, 130), ...over });
   const q = (ltp) => new Map([['K1', { ltp, bid: ltp * 0.998, ask: ltp * 1.002 }]]); const run = async (tr, spot, ltp, clock = '2026-12-08T05:00:00Z') => { S.open = new Map([[tr.id, tr]]); S.clock = Date.parse(clock); S.day = { pnl: 0, n: 0, consec: 0 }; await manage({ q: q(ltp), spot: () => spot, flip: null }); return tr; };
