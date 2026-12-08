@@ -43,8 +43,8 @@ A separate live paper engine. It does not use discovery: it runs a fixed set of 
 - **Restart rule:** a crashed run is restarted within 20 minutes. Once a run has finished with success that day, it is not started again.
 - **Storage:** Supabase `ob_trades`, `ob_signals`, `ob_iv_hist`, and lab_kv `ob_state` / `ob_report`.
 - **Dashboard:** `/ob` (the "⚡ Live buying" button).
-- **Verdict:** a strategy becomes a 'candidate' only after ≥100 paper trades, a multiple-testing-adjusted t, a positive bootstrap CI, and both halves positive. A strategy with t ≤ −1.5 is suspended automatically.
-- **Tests:** `node ob_test.js` (73 checks, no network, no DB), which is part of `npm test`.
+- **Verdict:** a strategy becomes a 'candidate' only after ≥100 paper trades, a multiple-testing-adjusted t, a positive bootstrap CI, and both halves positive. A losing strategy (t ≤ −1.5) is not switched off: it keeps paper trading and is listed in `ob_report.update` for the walk-forward update (`ob_hist.js tune`).
+- **Tests:** `node ob_test.js` (76 checks, no network, no DB), which is part of `npm test`.
 - **Historical replay** (`ob_replay.js`, `ob_hist.js`, `obhist.yml`):
   - **Code:** the same engine code runs (analyze/manage/canOpen, all gates exactly as live) on NIFTY history.
   - **Data:** Upstox Plus expired options (5m, with OI, ±500 strikes), futures (1m, with OI), index 1m, and NSE FII CSVs.

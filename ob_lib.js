@@ -8,7 +8,7 @@ export const CFG = {
   maxPremiumPct: 0.10,       // max premium outlay per trade = 10% capital
   maxOpen: 3,                // concurrent positions
   dailyLossPct: 0.02,        // stop opening trades after -2% day
-  maxConsecLoss: 3,          // stop opening after 3 straight losses (day)
+  maxConsecLoss: 0,          // 0 = off. Paper: 3 loss ke baad din band NAHI (seekhne ke liye zyada trades chahiye). Daily -2% limit abhi bhi lagu hai.
   minCoverage: 0.60,         // share of factor-weight that must have real data
   minConviction: 0.35,       // composite conviction gate
   minGroupsAgree: 3,         // independent factor groups that must agree
@@ -346,12 +346,12 @@ export function normInv(p) {
   if (p > 1 - pl) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
   q = p - 0.5; r = q * q; return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
-// Per-strategy verdict on NET (after-cost) trade results. Fail-closed: 'candidate' needs n>=100, multiple-testing-adjusted t, positive bootstrap CI and both halves positive.
+// Per-strategy verdict on NET (after-cost) trade results. 'losing' (t<=-1.5) = band nahi hoti, update (ob_hist tune) ki list mein jaati hai. Fail-closed: 'candidate' needs n>=100, multiple-testing-adjusted t, positive bootstrap CI and both halves positive.
 export function verdict(nets, { trials = 20, minN = 30 } = {}) {
   const n = nets.length, m = mean(nets), t = tstat(nets); if (n < minN) return { stage: 'collecting', n, mean: m, t };
   const tAdj = normInv(1 - 0.05 / trials); let s = 12345; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   const bm = []; for (let i = 0; i < 1500; i++) { let a = 0; for (let j = 0; j < n; j++) a += nets[Math.floor(rnd() * n)]; bm.push(a / n); } bm.sort((x, y) => x - y); const ciLo = bm[Math.floor(0.05 * bm.length)];
   const h = Math.floor(n / 2), h1 = mean(nets.slice(0, h)), h2 = mean(nets.slice(h));
-  let stage = 'weak'; if (t <= -1.5) stage = 'suspend'; else if (n >= 100 && t >= tAdj && ciLo > 0 && h1 > 0 && h2 > 0) stage = 'candidate'; else if (n >= 60 && t >= 2 && m > 0) stage = 'promising';
+  let stage = 'weak'; if (t <= -1.5) stage = 'losing'; else if (n >= 100 && t >= tAdj && ciLo > 0 && h1 > 0 && h2 > 0) stage = 'candidate'; else if (n >= 60 && t >= 2 && m > 0) stage = 'promising';
   return { stage, n, mean: m, t, tAdj, ciLo, h1, h2 };
 }

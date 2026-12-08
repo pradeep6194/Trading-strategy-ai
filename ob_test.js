@@ -2,7 +2,7 @@
 import * as L from './ob_lib.js';
 import * as B from './ob_brain.js';
 import { makeCtx, path1m, rng } from './ob_world.js';
-import { S, manage, closeOrPartial, buildReport } from './optionbuy.js';
+import { S, manage, closeOrPartial, buildReport, canOpen } from './optionbuy.js';
 
 let pass = 0, fail = 0; const T = (name, cond, extra = '') => { if (cond) { pass++; console.log('  ok  ', name); } else { fail++; console.log('  FAIL', name, extra); } };
 const sec = (n) => console.log('\n# ' + n);
@@ -51,7 +51,7 @@ sec('verdict (multiple testing, fail-closed)');
   let anyCand = 0, sims = 300; for (let s = 0; s < sims; s++) { let hit = false; for (let k = 0; k < 20; k++) { const v = L.verdict(Array.from({ length: 150 }, () => g() * 800), { trials: 20 }); if (v.stage === 'candidate') hit = true; } if (hit) anyCand++; }
   T(`zero-edge x20 strategies: P(any 'candidate') <= 8% (got ${(100 * anyCand / sims).toFixed(1)}%)`, anyCand / sims <= 0.08);
   T('planted edge (+0.4 sd, n=150) => candidate', L.verdict(Array.from({ length: 150 }, () => 320 + g() * 800), { trials: 20 }).stage === 'candidate');
-  T('negative edge => suspend', L.verdict(Array.from({ length: 60 }, () => -400 + g() * 800), { trials: 20 }).stage === 'suspend'); T('n<30 => collecting', L.verdict([1, 2, 3], {}).stage === 'collecting'); }
+  T('negative edge => losing', L.verdict(Array.from({ length: 60 }, () => -400 + g() * 800), { trials: 20 }).stage === 'losing'); T('n<30 => collecting', L.verdict([1, 2, 3], {}).stage === 'collecting'); }
 
 sec('brain: direction, gates, fail-closed');
 const scan = (sc, seeds, mins, mut) => { const out = []; for (const seed of seeds) for (const m of mins) { const ctx = makeCtx(sc, { seed, nowMin: m }); if (mut) mut(ctx); const a = B.analyze(ctx); out.push({ ctx, a }); } return out; };
@@ -92,6 +92,11 @@ sec('pipeline P&L: random-walk has no edge, planted edge pays (after costs, with
   console.log(`   trades: null ${nul.length} avg ₹${m(nul).toFixed(0)} t=${L.tstat(nul).toFixed(2)} | planted ${pl.length} avg ₹${m(pl).toFixed(0)} t=${L.tstat(pl).toFixed(2)}`);
   T('no edge on random walk: average net after costs <= 0', m(nul) <= 0); T('planted edge: average net > 0 and t > 2', m(pl) > 0 && L.tstat(pl) > 2); T('costs matter: planted edge pays more than null by a wide margin', m(pl) - m(nul) > 500); }
 
+sec('paper risk rules');
+{ S.open = new Map(); S.cool = new Map(); S.day = { pnl: -100, n: 5, consec: 5 }; T('paper: 5 lagataar loss ke baad bhi naya trade allowed (3-loss stop off)', canOpen('NIFTY', 'X') === null);
+  S.day = { pnl: -L.CFG.dailyLossPct * L.CFG.capital - 1, n: 5, consec: 0 }; T('daily -2% loss limit abhi bhi lagu', canOpen('NIFTY', 'X') === 'daily loss limit');
+  const rep = buildReport(Array.from({ length: 40 }, (_, i) => ({ strategy: 'BAD', net: -500 + (i % 3) * 10, closed_at: new Date(1.79e12 + i * 6e5).toISOString(), reason: 'prem_stop', dir: 1, sym: 'NIFTY' })));
+  T('losing strategy band nahi hoti, update list mein jaati hai', rep.strategies.BAD.verdict === 'losing' && rep.update.includes('BAD') && rep.disable === undefined); S.day = { pnl: 0, n: 0, consec: 0 }; }
 sec('trade management & accounting (paper)');
 { const mk = (over = {}) => ({ id: 'T1', strategy: 'TEST', sym: 'NIFTY', shape: 'CE', dir: 1, status: 'open', openedAt: Date.parse('2026-12-08T04:30:00Z'), lots: 2, lot: 65, qty: 130, entry: 200, stop: 170, p1: 230, p2: 260, spotEntry: 25000, spotStop: 24950, spotStop0: 24950, spotT1: 25050, spotT2: 25100, legs: [{ key: 'K1', type: 'CE', strike: 25000, entry: 200 }], horizonMin: 90, peak: 25000, mfe: 0, mae: 0, a15: 40, partial: null, buyCost: L.legCost('BUY', 200, 130), ...over });
   const q = (ltp) => new Map([['K1', { ltp, bid: ltp * 0.998, ask: ltp * 1.002 }]]); const run = async (tr, spot, ltp, clock = '2026-12-08T05:00:00Z') => { S.open = new Map([[tr.id, tr]]); S.clock = Date.parse(clock); S.day = { pnl: 0, n: 0, consec: 0 }; await manage({ q: q(ltp), spot: () => spot, flip: null }); return tr; };

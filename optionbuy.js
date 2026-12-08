@@ -138,7 +138,7 @@ async function manage(snap) {
 
 // ───────────────────────── scanning ─────────────────────────
 const canOpen = (sym, id) => {
-  const t = nowMs(); if (S.day.pnl <= -CFG.dailyLossPct * CFG.capital) return 'daily loss limit'; if (S.day.consec >= CFG.maxConsecLoss) return 'consecutive losses'; if (S.open.size >= CFG.maxOpen) return 'max open';
+  const t = nowMs(); if (S.day.pnl <= -CFG.dailyLossPct * CFG.capital) return 'daily loss limit'; if (CFG.maxConsecLoss && S.day.consec >= CFG.maxConsecLoss) return 'consecutive losses'; if (S.open.size >= CFG.maxOpen) return 'max open';
   if ([...S.open.values()].some((x) => x.sym === sym)) return 'symbol already open'; if (t - (S.cool.get(sym + id) || 0) < CFG.cooldownMin * 60000) return 'cooldown'; return null;
 };
 async function scanAll(q) {
@@ -178,16 +178,16 @@ async function publishState(results) {
 export function statsOf(nets) { const n = nets.length; const w = nets.filter((x) => x > 0), l = nets.filter((x) => x <= 0); let eq = 0, pk = 0, dd = 0; for (const x of nets) { eq += x; pk = Math.max(pk, eq); dd = Math.max(dd, pk - eq); } return { n, win: n ? w.length / n : NaN, avg: mean(nets), tot: sum(nets), pf: sum(l) ? sum(w) / -sum(l) : Infinity, maxDD: dd, t: tstat(nets) }; }
 export function buildReport(trades, nStrategies = Object.keys(STRATEGIES).length) {
   const by = {}; for (const t of trades) (by[t.strategy] ||= []).push(t); const strategies = {}; const dis = [];
-  for (const [id, ts] of Object.entries(by)) { ts.sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at)); const nets = ts.map((x) => +x.net); const v = verdict(nets, { trials: nStrategies }); strategies[id] = { ...statsOf(nets), verdict: v.stage, tAdj: v.tAdj, ciLo: v.ciLo, reasons: Object.entries(ts.reduce((o, x) => ((o[x.reason] = (o[x.reason] || 0) + 1), o), {})).map(([k, c]) => `${k}:${c}`).join(' ') }; if (v.stage === 'suspend') dis.push(id); }
+  for (const [id, ts] of Object.entries(by)) { ts.sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at)); const nets = ts.map((x) => +x.net); const v = verdict(nets, { trials: nStrategies }); strategies[id] = { ...statsOf(nets), verdict: v.stage, tAdj: v.tAdj, ciLo: v.ciLo, reasons: Object.entries(ts.reduce((o, x) => ((o[x.reason] = (o[x.reason] || 0) + 1), o), {})).map(([k, c]) => `${k}:${c}`).join(' ') }; if (v.stage === 'losing') dis.push(id); }
   // factor attribution: did aligned factors precede better trades?
   const fa = {}; for (const t of trades) for (const x of t.factors?.top || []) { const al = x.s * t.dir; const k = x.id; const e = (fa[k] ||= { a: [], b: [] }); (al > 0.3 ? e.a : e.b).push(+t.net); }
   const factors = Object.fromEntries(Object.entries(fa).filter(([, v]) => v.a.length >= 8).map(([k, v]) => [k, { n: v.a.length, aligned: f2(mean(v.a), 0), other: v.b.length >= 5 ? f2(mean(v.b), 0) : null }]));
   const bySym = {}; for (const t of trades) (bySym[t.sym] ||= []).push(+t.net); const syms = Object.fromEntries(Object.entries(bySym).map(([k, v]) => [k, { n: v.length, tot: f2(sum(v), 0), avg: f2(mean(v), 0) }]));
-  return { at: new Date().toISOString(), n: trades.length, all: statsOf(trades.map((x) => +x.net)), strategies, factors, syms, disable: dis };
+  return { at: new Date().toISOString(), n: trades.length, all: statsOf(trades.map((x) => +x.net)), strategies, factors, syms, update: dis };
 }
 async function report() {
   const rows = await db.select('ob_trades', 'select=strategy,sym,net,reason,closed_at,dir,factors&status=eq.closed&order=closed_at.asc&limit=5000').catch(() => []); const rep = buildReport(rows);
-  await db.kvSet('ob_report', rep); await db.kvSet('ob_disabled', rep.disable); log('report', rep.n, 'closed trades;', Object.entries(rep.strategies).map(([k, v]) => `${k} n${v.n} avg ₹${f2(v.avg, 0)} t${f2(v.t)} ${v.verdict}`).join(' | ') || 'no trades yet');
+  await db.kvSet('ob_report', rep); // losing strategy band NAHI hoti (ob_disabled sirf manual switch hai); rep.update = jinhe update chahiye log('report', rep.n, 'closed trades;', Object.entries(rep.strategies).map(([k, v]) => `${k} n${v.n} avg ₹${f2(v.avg, 0)} t${f2(v.t)} ${v.verdict}`).join(' | ') || 'no trades yet');
   await db.del('ob_signals', `ts=lt.${new Date(Date.now() - 14 * 86400000).toISOString()}`).catch(() => {}); return rep;
 }
 
