@@ -45,3 +45,15 @@ A separate live paper engine. It does not use discovery: it runs a fixed set of 
 - **Dashboard:** `/ob` (the "⚡ Live buying" button).
 - **Verdict:** a strategy becomes a 'candidate' only after ≥100 paper trades, a multiple-testing-adjusted t, a positive bootstrap CI, and both halves positive. A strategy with t ≤ −1.5 is suspended automatically.
 - **Tests:** `node ob_test.js` (73 checks, no network, no DB), which is part of `npm test`.
+- **Historical replay** (`ob_replay.js`, `ob_hist.js`, `obhist.yml`):
+  - **Code:** the same engine code runs (analyze/manage/canOpen, all gates exactly as live) on NIFTY history.
+  - **Data:** Upstox Plus expired options (5m, with OI, ±500 strikes), futures (1m, with OI), index 1m, and NSE FII CSVs.
+  - **Timing:** the engine decides on every 5-min bar, and the order fills at the next bar's open price, at the ask.
+  - **Intrabar order:** within a bar, the adverse price is applied first (spot worst 1m close, option bar low), then the close.
+  - **Spread levels:** bid-ask of 0.3% and 1% (one side).
+  - **Not available in history:** order-book imbalance, Yahoo global cues, news and FII cash. The engine treats these as missing, which lowers coverage; it does not fill them with fake data.
+  - **Tests:** `test-obreplay.js` covers:
+    - look-ahead, across days and within a day (the per-decision fingerprint must be identical; two injected leaks were caught)
+    - fill on the next bar
+    - accounting
+  - **Report:** results go to lab_kv `ob_backtest` and appear on the `/ob` page.
