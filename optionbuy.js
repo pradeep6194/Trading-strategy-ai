@@ -7,26 +7,26 @@ import {
   CFG, ist, mean, sum, ok, last, clamp, normCandles, resample, parseChain, chainMetrics, snapshotMap, atmIV, realizedVol, pctRank,
   legCost, fillBuy, fillSell, spreadPct, verdict, tstat, sd,
 } from './ob_lib.js';
-import { features, computeFactors, composite, analyze, phaseOf, STRATEGIES } from './ob_brain.js';
+import { features, computeFactors, composite, analyze, phaseOf, STRATEGIES, cleanParams } from './ob_brain.js';
 import { db, upstox, loadMaster, globalCues, fiiParticipantOI, fiiDiiCash, news, fundamentals, buildEvents, eventFlags, INDEX, VIX_KEY, DEFAULT_STOCKS, pickExpiry, sleep, log } from './ob_feeds.js';
 
 const MODE = process.argv[2] || 'live';
 const IDX = (process.env.OB_INDICES || 'NIFTY,BANKNIFTY,SENSEX').split(',').map((s) => s.trim()).filter((s) => INDEX[s]);
 const STK = (process.env.OB_STOCKS ?? DEFAULT_STOCKS).split(',').map((s) => s.trim()).filter(Boolean);
 const LOOP_SEC = +process.env.OB_LOOP_SEC || 60, STOCK_EVERY = +process.env.OB_STOCK_EVERY || 5, END_MIN = 15 * 60 + 30;
-const S = { meta: new Map(), open: new Map(), day: { pnl: 0, n: 0, consec: 0, date: '' }, cool: new Map(), stopCool: new Map(), disabled: new Set(), g: {}, gAt: 0, fii: null, fiiCash: null, news: {}, newsAt: 0, vix: null, vixDaily: [], idxDaily: null, master: null, tick: 0, health: {}, lastSig: new Map(), lastSpot: {}, noData: 0, clock: null, events: buildEvents(Date.now()) };
+const S = { meta: new Map(), open: new Map(), day: { pnl: 0, n: 0, consec: 0, date: '' }, cool: new Map(), stopCool: new Map(), disabled: new Set(), params: {}, g: {}, gAt: 0, fii: null, fiiCash: null, news: {}, newsAt: 0, vix: null, vixDaily: [], idxDaily: null, master: null, tick: 0, health: {}, lastSig: new Map(), lastSpot: {}, noData: 0, clock: null, events: buildEvents(Date.now()) };
 const nowMs = () => S.clock ?? Date.now();
 const f2 = (x, d = 2) => (ok(x) ? +x.toFixed(d) : null);
 
 // ───────────────────────── persistence ─────────────────────────
 const tradeRow = (t) => ({ id: t.id, strategy: t.strategy, sym: t.sym, shape: t.shape, dir: t.dir, status: t.status, opened_at: new Date(t.openedAt).toISOString(), closed_at: t.closedAt ? new Date(t.closedAt).toISOString() : null,
   lots: t.lots, lot: t.lot, qty: t.qty, entry: t.entry, exit: t.exit ?? null, stop: t.stop, p1: t.p1, p2: t.p2, spot_entry: t.spotEntry, spot_stop: t.spotStop, spot_t1: t.spotT1, spot_t2: t.spotT2,
-  gross: t.gross ?? null, cost: t.cost ?? null, net: t.net ?? null, reason: t.reason ?? null, thesis: t.thesis, legs: t.legs, partial: t.partial ?? null, factors: t.factors, regime: t.regime, extra: { a15: t.a15, horizonMin: t.horizonMin, exitAt: t.exitAt, peak: t.peak, mfe: t.mfe, mae: t.mae } });
+  gross: t.gross ?? null, cost: t.cost ?? null, net: t.net ?? null, reason: t.reason ?? null, thesis: t.thesis, legs: t.legs, partial: t.partial ?? null, factors: t.factors, regime: t.regime, extra: { a15: t.a15, horizonMin: t.horizonMin, exitAt: t.exitAt, peak: t.peak, mfe: t.mfe, mae: t.mae, ver: t.ver, noPartial: t.noPartial || undefined } });
 const saveTrade = (t) => db.upsert('ob_trades', [tradeRow(t)], 'id').catch((e) => log('db trade fail', e.message));
 async function loadOpen() {
   const rows = await db.select('ob_trades', 'select=*&status=eq.open').catch(() => []);
   for (const r of rows) S.open.set(r.id, { id: r.id, strategy: r.strategy, sym: r.sym, shape: r.shape, dir: r.dir, status: 'open', openedAt: Date.parse(r.opened_at), lots: r.lots, lot: r.lot, qty: r.qty, entry: r.entry, stop: r.stop, p1: r.p1, p2: r.p2,
-    spotEntry: r.spot_entry, spotStop: r.spot_stop, spotT1: r.spot_t1, spotT2: r.spot_t2, thesis: r.thesis, legs: r.legs, partial: r.partial, factors: r.factors, regime: r.regime, a15: r.extra?.a15, horizonMin: r.extra?.horizonMin, exitAt: r.extra?.exitAt, peak: r.extra?.peak ?? r.spot_entry, mfe: r.extra?.mfe ?? 0, mae: r.extra?.mae ?? 0, buyCost: sum(r.legs.map((l) => legCost('BUY', l.entry, r.qty, INDEX[r.sym]?.exch || 'NSE'))) });
+    spotEntry: r.spot_entry, spotStop: r.spot_stop, spotT1: r.spot_t1, spotT2: r.spot_t2, thesis: r.thesis, legs: r.legs, partial: r.partial, factors: r.factors, regime: r.regime, a15: r.extra?.a15, horizonMin: r.extra?.horizonMin, exitAt: r.extra?.exitAt, peak: r.extra?.peak ?? r.spot_entry, mfe: r.extra?.mfe ?? 0, mae: r.extra?.mae ?? 0, ver: r.extra?.ver, noPartial: !!r.extra?.noPartial, buyCost: sum(r.legs.map((l) => legCost('BUY', l.entry, r.qty, INDEX[r.sym]?.exch || 'NSE'))) });
   if (rows.length) log('resumed open positions', rows.length);
 }
 async function dayStats() {
@@ -37,7 +37,8 @@ async function dayStats() {
 // ───────────────────────── prep (once per session) ─────────────────────────
 async function prep() {
   if (!upstox.enabled()) throw new Error('UPSTOX_ANALYTICS_TOKEN missing');
-  S.master = await loadMaster(); S.disabled = new Set((await db.kvGet('ob_disabled')) || []);
+  S.master = await loadMaster(); S.disabled = new Set((await db.kvGet('ob_disabled')) || []); // ob_disabled = sirf manual switch
+  S.params = cleanParams((await db.kvGet('ob_params'))?.params); if (Object.keys(S.params).length) log('strategy updates (ob_params):', JSON.stringify(S.params));
   const vd = await upstox.daily(VIX_KEY, 400); S.vixDaily = vd || [];
   for (const sym of [...IDX, ...STK]) {
     const isIdx = !!INDEX[sym]; let key, exch, name = sym; if (isIdx) ({ key, exch, name } = INDEX[sym]); else { const e = S.master.eq.get(sym); if (!e) { log('skip (no equity key)', sym); continue; } key = `NSE_EQ|${e.isin}`; exch = 'NSE'; name = e.name || sym; }
@@ -86,7 +87,7 @@ async function buildCtx(m, q, { withChain = true, only = null } = {}) {
   const iv = ivInfo(m, chain ? atmIV(chain) : NaN, vix?.last);
   return { sym: m.sym, kind: m.kind, exch: m.exch, nowMs: t, spot: chain?.spot || spot, daily: m.daily.filter((x) => ist(x.t).date < today), m1, m5: resample(m1, 5), m15: resample(m1, 15), futM1, futM5: futM1 ? resample(futM1, 5) : null,
     imb: m.imb, cvdSeries: m.cvd, chain, cm, prevChain: prevSnap, iv, vix: m.kind === 'index' ? vix : null, g: S.g, news: { market: S.news.market, fed: S.news.fed, sym: m.news }, fund: m.fund, fii: m.kind === 'index' ? S.fii : null, fiiCash: m.kind === 'index' ? S.fiiCash : null,
-    ev: { ...ev, indiaEvent: ev.indiaEvent }, lot: m.lot, idxDaily: m.kind === 'stock' ? S.idxDaily : null, only: ctxOnly, disabled: S.disabled, prevSnapRaw: null };
+    ev: { ...ev, indiaEvent: ev.indiaEvent }, lot: m.lot, idxDaily: m.kind === 'stock' ? S.idxDaily : null, only: ctxOnly, disabled: S.disabled, params: S.params, prevSnapRaw: null };
 }
 
 // ───────────────────────── execution (paper) ─────────────────────────
@@ -98,7 +99,7 @@ async function tryOpen(m, ctx, a, cand) {
   for (const l of p.legs) { const x = q.get(l.key); if (!x || !(x.ltp > 0)) return log('skip fill (no quote)', m.sym, cand.id); const o = { bid: x.bid, ask: x.ask, ltp: x.ltp }; const px = fillBuy(o); if (spreadPct(o) > CFG.maxSpreadPct * 1.25) return log('skip fill (spread)', m.sym, cand.id); if (px > l.entry * 1.03) return log('skip fill (slippage vs plan)', m.sym, cand.id, px, l.entry); legs.push({ ...l, entry: px, bid: x.bid, ask: x.ask }); }
   const entry = sum(legs.map((l) => l.entry)), k = entry / p.entryTot; const qty = p.qty;
   const tr = { id: `${m.sym}-${cand.id}-${t}`, strategy: cand.id, sym: m.sym, shape: p.shape, dir: cand.dir, status: 'open', openedAt: t, lots: p.lots, lot: p.lot, qty, entry, stop: p.premStop * k, p1: p.prem1 * k, p2: p.prem2 * k, spotEntry: ctx.spot, spotStop: p.spotStop, spotStop0: p.spotStop, spotT1: p.spotT1, spotT2: p.spotT2, thesis: cand.thesis, legs,
-    factors: snapFactors(a), regime: { trend: a.R.trend, phase: a.R.phase, ivCheap: a.R.ivCheap, dte: a.R.dte, rr: f2(p.rr), costEst: f2(p.costEst, 0), iv: f2(p.iv, 3) }, a15: a.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, m.exch))), partial: null };
+    factors: snapFactors(a), regime: { trend: a.R.trend, phase: a.R.phase, ivCheap: a.R.ivCheap, dte: a.R.dte, rr: f2(p.rr), costEst: f2(p.costEst, 0), iv: f2(p.iv, 3) }, a15: a.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, m.exch))), partial: null, ver: cand.ver, noPartial: !!cand.noPartial };
   S.open.set(tr.id, tr); S.cool.set(m.sym + cand.id, t); await saveTrade(tr);
   log(`OPEN ${tr.strategy} ${m.sym} ${tr.shape} ${legs.map((l) => l.strike + l.type).join('/')} x${p.lots} lot @${f2(entry)} stop ${f2(tr.stop)} t2 ${f2(tr.p2)} rr ${f2(p.rr)} | ${cand.thesis}`);
 }
@@ -120,12 +121,12 @@ async function manage(snap) {
     else if (dir !== 0) {
       if (dir * (spot - tr.spotStop) <= 0) reason = tr.partial ? 'trail_stop' : 'spot_stop';
       else if (dir * (spot - tr.spotT2) >= 0) reason = 'target';
-      else if (!tr.partial && dir * (spot - tr.spotT1) >= 0) partial = true;
+      else if (!tr.partial && !tr.noPartial && dir * (spot - tr.spotT1) >= 0) partial = true;
       else if (tr.partial) tr.spotStop = dir > 0 ? Math.max(tr.spotStop, tr.peak - 0.8 * tr.a15) : Math.min(tr.spotStop, tr.peak + 0.8 * tr.a15);
       if (!reason && !partial && !tr.partial && heldMin > tr.horizonMin) reason = 'time';
       if (!reason && !partial && heldMin > 30 && unit < tr.entry * 0.8 && Math.abs(spot - tr.spotEntry) < 0.3 * Math.abs(tr.spotEntry - tr.spotStop0 || tr.a15)) reason = 'decay';
       if (!reason && snap.flip?.get(tr.sym) === -dir) reason = 'flow_flip';
-    } else { if (unit >= tr.p2) reason = 'target'; else if (!tr.partial && unit >= tr.p1) partial = true; else if (heldMin > tr.horizonMin) reason = 'time'; }
+    } else { if (unit >= tr.p2) reason = 'target'; else if (!tr.partial && !tr.noPartial && unit >= tr.p1) partial = true; else if (heldMin > tr.horizonMin) reason = 'time'; }
     if (!tr.spotStop0) tr.spotStop0 = tr.spotStop;
     if (partial) { const sellLots = tr.lots >= 2 ? Math.floor(tr.lots / 2) : 0; if (sellLots) closeOrPartial(tr, sellLots, unit, 't1', false); else tr.partial = { lots: 0, unit, at: t, reason: 't1_be' }; if (dir !== 0) tr.spotStop = tr.spotEntry; else tr.stop = Math.max(tr.stop, tr.entry); log(`PARTIAL ${tr.id} @${f2(unit)} -> stop to breakeven`); await saveTrade(tr); continue; }
     if (reason) exits.push([tr, unit, reason]);
@@ -138,7 +139,7 @@ async function manage(snap) {
 
 // ───────────────────────── scanning ─────────────────────────
 const canOpen = (sym, id) => {
-  const t = nowMs(); if (S.day.pnl <= -CFG.dailyLossPct * CFG.capital) return 'daily loss limit'; if (S.day.consec >= CFG.maxConsecLoss) return 'consecutive losses'; if (S.open.size >= CFG.maxOpen) return 'max open';
+  const t = nowMs(); if (S.day.pnl <= -CFG.dailyLossPct * CFG.capital) return 'daily loss limit'; if (CFG.maxConsecLoss && S.day.consec >= CFG.maxConsecLoss) return 'consecutive losses'; if (S.open.size >= CFG.maxOpen) return 'max open';
   if ([...S.open.values()].some((x) => x.sym === sym)) return 'symbol already open'; if (t - (S.cool.get(sym + id) || 0) < CFG.cooldownMin * 60000) return 'cooldown'; return null;
 };
 async function scanAll(q) {
@@ -177,17 +178,18 @@ async function publishState(results) {
 // ───────────────────────── report / verdicts ─────────────────────────
 export function statsOf(nets) { const n = nets.length; const w = nets.filter((x) => x > 0), l = nets.filter((x) => x <= 0); let eq = 0, pk = 0, dd = 0; for (const x of nets) { eq += x; pk = Math.max(pk, eq); dd = Math.max(dd, pk - eq); } return { n, win: n ? w.length / n : NaN, avg: mean(nets), tot: sum(nets), pf: sum(l) ? sum(w) / -sum(l) : Infinity, maxDD: dd, t: tstat(nets) }; }
 export function buildReport(trades, nStrategies = Object.keys(STRATEGIES).length) {
-  const by = {}; for (const t of trades) (by[t.strategy] ||= []).push(t); const strategies = {}; const dis = [];
-  for (const [id, ts] of Object.entries(by)) { ts.sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at)); const nets = ts.map((x) => +x.net); const v = verdict(nets, { trials: nStrategies }); strategies[id] = { ...statsOf(nets), verdict: v.stage, tAdj: v.tAdj, ciLo: v.ciLo, reasons: Object.entries(ts.reduce((o, x) => ((o[x.reason] = (o[x.reason] || 0) + 1), o), {})).map(([k, c]) => `${k}:${c}`).join(' ') }; if (v.stage === 'suspend') dis.push(id); }
+  const by = {}; for (const t of trades) { const v = t.ver || t.extra?.ver; (by[v ? `${t.strategy}@${v}` : t.strategy] ||= []).push(t); } const strategies = {}; const dis = []; // naya version (ob_params) = naya hisaab
+  const trials = nStrategies + Object.keys(by).filter((k) => k.includes('@')).length; // har naya version = ek aur hypothesis -> multiple-testing sakht, kabhi dheela nahi
+  for (const [id, ts] of Object.entries(by)) { ts.sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at)); const nets = ts.map((x) => +x.net); const v = verdict(nets, { trials }); strategies[id] = { ...statsOf(nets), verdict: v.stage, tAdj: v.tAdj, ciLo: v.ciLo, reasons: Object.entries(ts.reduce((o, x) => ((o[x.reason] = (o[x.reason] || 0) + 1), o), {})).map(([k, c]) => `${k}:${c}`).join(' ') }; if (v.stage === 'losing') dis.push(id); }
   // factor attribution: did aligned factors precede better trades?
   const fa = {}; for (const t of trades) for (const x of t.factors?.top || []) { const al = x.s * t.dir; const k = x.id; const e = (fa[k] ||= { a: [], b: [] }); (al > 0.3 ? e.a : e.b).push(+t.net); }
   const factors = Object.fromEntries(Object.entries(fa).filter(([, v]) => v.a.length >= 8).map(([k, v]) => [k, { n: v.a.length, aligned: f2(mean(v.a), 0), other: v.b.length >= 5 ? f2(mean(v.b), 0) : null }]));
   const bySym = {}; for (const t of trades) (bySym[t.sym] ||= []).push(+t.net); const syms = Object.fromEntries(Object.entries(bySym).map(([k, v]) => [k, { n: v.length, tot: f2(sum(v), 0), avg: f2(mean(v), 0) }]));
-  return { at: new Date().toISOString(), n: trades.length, all: statsOf(trades.map((x) => +x.net)), strategies, factors, syms, disable: dis };
+  return { at: new Date().toISOString(), n: trades.length, all: statsOf(trades.map((x) => +x.net)), strategies, factors, syms, update: dis };
 }
 async function report() {
-  const rows = await db.select('ob_trades', 'select=strategy,sym,net,reason,closed_at,dir,factors&status=eq.closed&order=closed_at.asc&limit=5000').catch(() => []); const rep = buildReport(rows);
-  await db.kvSet('ob_report', rep); await db.kvSet('ob_disabled', rep.disable); log('report', rep.n, 'closed trades;', Object.entries(rep.strategies).map(([k, v]) => `${k} n${v.n} avg ₹${f2(v.avg, 0)} t${f2(v.t)} ${v.verdict}`).join(' | ') || 'no trades yet');
+  const rows = await db.select('ob_trades', 'select=strategy,sym,net,reason,closed_at,dir,factors,extra&status=eq.closed&order=closed_at.asc&limit=5000').catch(() => []); const rep = buildReport(rows);
+  await db.kvSet('ob_report', rep); // losing strategy band NAHI hoti (ob_disabled sirf manual switch hai); rep.update = jinhe update chahiye log('report', rep.n, 'closed trades;', Object.entries(rep.strategies).map(([k, v]) => `${k} n${v.n} avg ₹${f2(v.avg, 0)} t${f2(v.t)} ${v.verdict}`).join(' | ') || 'no trades yet');
   await db.del('ob_signals', `ts=lt.${new Date(Date.now() - 14 * 86400000).toISOString()}`).catch(() => {}); return rep;
 }
 
@@ -203,6 +205,15 @@ async function tickOnce() {
   S.noData = results.length ? 0 : S.noData + 1; await publishState(results);
   if (MODE === 'once') for (const r of results) if (r.a?.ok) { const a = r.a; console.log(`\n${r.m.sym} spot ${r.ctx.spot} D ${f2(a.comp.D)} conv ${f2(a.comp.conv)} cov ${f2(a.comp.coverage)} groups ${JSON.stringify(Object.fromEntries(Object.entries(a.comp.groups).map(([k, v]) => [k, f2(v.s)])))}\n  cands: ${a.cands.map((c) => c.id).join(',') || '-'}\n  rejected: ${a.rejected.map((x) => x.id + ':' + x.why.join('|')).join(' ; ') || '-'}`); }
 }
+// GitHub hosted runner job ko 6 ghante (360 min) par zabardasti band karta hai — 09:08 IST start = 15:08 par kat jaata (EOD exit + report nahi).
+// Isliye ~5h45m par (ya 45 min pehle jab koi position khuli na ho) naya run dispatch karke saaf exit; naya run DB se open positions + din ka hisaab uthata hai.
+const T_START = Date.now(), MAX_MIN = +process.env.OB_MAX_MIN || 345;
+export const shouldHandoff = (elapsedMin, openCount, nowMin, max = MAX_MIN) => nowMin < END_MIN - 5 && (elapsedMin >= max || (elapsedMin >= max - 45 && openCount === 0));
+async function handoff() {
+  const repo = process.env.GITHUB_REPOSITORY, tok = process.env.GH_TOKEN; if (!repo || !tok) { log('handoff: GITHUB_REPOSITORY/GH_TOKEN nahi — chalte rehte hain'); return false; }
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/optionbuy.yml/dispatches`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'trading-lab-ob' }, body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main', inputs: { mode: 'live' } }) }).catch((e) => ({ ok: false, status: e.message }));
+  log(r.ok ? 'handoff: naya optionbuy run dispatch kiya, ye run band (open positions DB se resume honge)' : `handoff fail (${r.status}) — chalte rehte hain`); return r.ok;
+}
 async function main() {
   if (MODE === 'report') { await report(); return; }
   await prep(); await loadOpen(); await dayStats();
@@ -212,6 +223,7 @@ async function main() {
     if (p.min < 555) { const w = (555 - p.min) * 60000 + 20000; log('waiting for open', Math.round(w / 60000), 'min'); await sleep(Math.min(w, 5 * 60000)); continue; }
     await tickOnce().catch((e) => log('tick error', e.message));
     if (S.noData >= 4 && p.min > 585) { log('no intraday candles for 4 ticks -> market holiday?'); break; }
+    if (MODE === 'live' && shouldHandoff((Date.now() - T_START) / 60000, S.open.size, ist(nowMs()).min) && (await handoff())) { for (const tr of S.open.values()) await saveTrade(tr); return; } // trailing stop/peak bhi DB mein, taaki naya run wahin se
     const wait = LOOP_SEC * 1000 - (nowMs() % (LOOP_SEC * 1000)) + 3000; await sleep(wait);
   }
   // flatten whatever is still open (paper), then recompute verdicts

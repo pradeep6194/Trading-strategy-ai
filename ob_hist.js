@@ -1,10 +1,11 @@
-// ob_hist.js — optionbuy engine ka historical test.   node ob_hist.js fetch | replay
+// ob_hist.js — optionbuy engine ka historical test.   node ob_hist.js fetch | replay | tune
 // fetch : Upstox (Plus) se NIFTY 1m + India VIX 1m + daily, expired NIFTY futures 1m (OI), expired NIFTY options 5m (OI, expiry se 14 din pehle tak,
 //         us waqt ki range ± OBH_RANGE strikes), NSE participant OI CSV (FII). Cache: obdata/ (resumable, OBH_MIN minute budget).
 // replay: obdata se data bana kar ob_replay.replay() — bid-ask 0.3% aur 1% (ek taraf) — report console + lab_kv ob_backtest.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { ist } from './ob_lib.js';
+import { ist, mean, sum, tstat } from './ob_lib.js';
+import { STRATEGIES, cleanParams } from './ob_brain.js';
 import { parseParticipant, fiiDerived } from './ob_feeds.js';
 import { replay, summarize, T0 } from './ob_replay.js';
 
@@ -118,5 +119,65 @@ async function runReplay() {
     missing: ['order-book imbalance (live quotes)', 'US/Asia/crude/DXY (Yahoo)', 'news', 'FII cash', 'BANKNIFTY/SENSEX/stocks (sirf NIFTY)'], runs };
   if (process.env.SUPABASE_URL) { const { sb } = await import('./sb.js'); await sb.upsert('lab_kv', [{ k: 'ob_backtest', v: out, updated_at: new Date().toISOString() }], 'k'); console.log('\nlab_kv ob_backtest likha'); }
 }
+
+// ---------- tune: losing strategy ko band karne ki jagah UPDATE (walk-forward) ----------
+// History (din ke kram mein) ka pehla 60% = train, baaki 40% = test. Har losing strategy ke ~10 pehle se tay variants (neeche) ek hi pass mein
+// (replay books) chalte hain, har ek dono fill tareekon (bura bhav pehle / sirf close) mein. Train par sabse achha variant chuna jaata hai
+// (dono tareekon ka kam wala t). Test data chunte waqt dekha hi nahi gaya — us par SIRF chuna hua variant purane version se compare hota hai.
+// Test par bhi dono tareekon mein per-trade avg behtar ho tabhi naya version ob_params mein jaata hai; warna purana hi chalta hai.
+// Ye "candidate" ka saboot NAHI hai — wo gate (live paper n>=100, adjusted t, CI, dono halves) bilkul waisa hi hai. Naye version ka hisaab alag (STRATEGY@ver).
+export const VARIANTS = [['delta 0.4 (OTM strike)', { delta: 0.4 }], ['delta 0.6 (ITM strike)', { delta: 0.6 }], ['stop 0.75x (tight)', { stopX: 0.75 }], ['stop 1.4x (wide)', { stopX: 1.4 }],
+  ['target 2.5R', { t2R: 2.5 }], ['target 3R', { t2R: 3 }], ['gate sakht +1', { strict: 1 }], ['gate sakht +2', { strict: 2 }], ['entry sirf 12:00 tak', { win: 'am' }], ['T1 partial nahi', { noPartial: true }]];
+export const MODES = ['adverse', 'close'];
+const st = (ts) => { const nets = ts.map((t) => t.net); return { n: nets.length, avg: nets.length ? mean(nets) : NaN, t: nets.length > 2 ? tstat(nets) : NaN, tot: sum(nets) }; };
+// byLabel: { current: {adverse: trades[], close: trades[]}, '<variant>': {...} } — pure, test hota hai
+export function decide(byLabel, cutDay, { minTrain = 20, minTest = 15, minAll = 30, forceLosing = false } = {}) {
+  const S = {}; for (const [lab, m] of Object.entries(byLabel)) { S[lab] = {}; for (const md of MODES) { const ts = m[md] || [];
+    S[lab][md] = { train: st(ts.filter((t) => ist(t.openedAt).date < cutDay)), test: st(ts.filter((t) => ist(t.openedAt).date >= cutDay)), all: st(ts) }; } }
+  const cur = S.current, nAll = Math.min(...MODES.map((md) => cur[md].all.n)), allAvg = mean(MODES.map((md) => cur[md].all.avg));
+  const score = (x) => Math.min(...MODES.map((md) => (x[md].train.n >= minTrain && Number.isFinite(x[md].train.t) ? x[md].train.t : -Infinity)));
+  const scores = Object.fromEntries(Object.keys(S).map((k) => [k, score(S[k])])); const out = { stats: S, scores, losing: nAll >= minAll && (allAvg < 0 || forceLosing) };
+  if (nAll < minAll) return { ...out, status: `history mein kam trades (${nAll}<${minAll}) — update nahi` };
+  if (!out.losing) return { ...out, status: 'losing nahi — badlav ki zaroorat nahi' };
+  let best = null; for (const k of Object.keys(S)) if (k !== 'current' && scores[k] > -Infinity && (!best || scores[k] > scores[best])) best = k;
+  if (!best || !(scores[best] > scores.current)) return { ...out, status: 'train par koi variant purane se behtar nahi — purana hi chalega' };
+  const b = S[best]; out.best = best;
+  if (MODES.some((md) => b[md].test.n < minTest)) return { ...out, status: `test mein kam trades (<${minTest}) — purana hi chalega` };
+  if (!MODES.every((md) => b[md].test.avg > cur[md].test.avg)) return { ...out, status: 'test (unseen) par behtar nahi nikla — purana hi chalega' };
+  const positive = MODES.every((md) => b[md].test.avg > 0);
+  return { ...out, adopt: true, positive, status: positive ? 'UPDATE: test (unseen) par bhi kharch ke baad plus' : 'UPDATE: test par purane se behtar, par abhi bhi minus' };
+}
+const knobsOf = (P) => { const { ver, ...k } = P || {}; return k; };
+const nextVer = (P) => 'v' + ((+(P?.ver || 'v1').slice(1) || 1) + 1);
+async function runTune() {
+  const D = loadD(); let cur = {}, live = [], sb = null;
+  if (process.env.SUPABASE_URL) { ({ sb } = await import('./sb.js')); for (const x of (await sb.select('lab_kv', 'select=k,v&k=in.(ob_params,ob_report)')) || []) { if (x.k === 'ob_params') cur = x.v?.params || {}; if (x.k === 'ob_report') live = (x.v?.update || []).map((k) => k.split('@')[0]); } }
+  const { out, params } = await tuneOn(D, cur, live); out.applied = process.env.OBH_APPLY !== '0'; out.data = `options ${D.have}/${D.total} expiries`; // OBH_APPLY=0: sirf report (dry run), ob_params nahi badalta
+  if (sb) { const now = new Date().toISOString(); await sb.upsert('lab_kv', [{ k: 'ob_tune', v: out, updated_at: now }, ...(out.applied ? [{ k: 'ob_params', v: { at: now, params }, updated_at: now }] : [])], 'k'); console.log(out.applied ? '\nlab_kv ob_tune + ob_params likha. Updates:' : '\nDRY RUN: sirf ob_tune likha (ob_params nahi badla). Milne wale updates:', Object.entries(out.results).filter(([, r]) => r.adopt).map(([k, r]) => `${k}→${r.ver} (${r.best})`).join(', ') || 'koi nahi'); }
+}
+export async function tuneOn(D, cur0, live = [], { ids = Object.keys(STRATEGIES), cutFrac = 0.6, minAll, minTrain, minTest, log = console.log } = {}) {
+  const cur = cleanParams(cur0), books = [], labels = {};
+  for (const id of ids) { const P0 = cur[id] || null; labels[id] = [['current', P0]];
+    for (const [lab, v] of VARIANTS) { const k = { ...knobsOf(P0), ...v }; if (JSON.stringify(k) === JSON.stringify(knobsOf(P0))) continue; labels[id].push([lab, { ...k, ver: nextVer(P0) }]); }
+    for (const [lab, P] of labels[id]) for (const md of MODES) books.push({ name: `${id}|${lab}|${md}`, intrabar: md, only: [id], params: P ? { [id]: P } : null }); }
+  log(`tune: ${D.days.length} din (${D.days[0]} .. ${D.days[D.days.length - 1]}), ${ids.length} strategies, ${books.length} books (variant x fill tareeka), live losing: ${live.join(',') || '-'}`);
+  const t0 = Date.now(), R = await replay(D, { spread: 0.003, books }), cut = R.days[Math.floor(R.days.length * cutFrac)];
+  log(`  pass ${((Date.now() - t0) / 1000).toFixed(0)}s · train ${R.days[0]} .. ${cut} se pehle · test ${cut} .. ${R.days[R.days.length - 1]}`);
+  const params = { ...cur }, results = {}, r0 = (x) => (Number.isFinite(x) ? Math.round(x) : null), r2 = (x) => (Number.isFinite(x) ? +x.toFixed(2) : null);
+  const brief = (x) => Object.fromEntries(MODES.map((md) => [md, Object.fromEntries(['train', 'test', 'all'].map((p) => [p, { n: x[md][p].n, avg: r0(x[md][p].avg), t: r2(x[md][p].t) }]))]));
+  for (const id of ids) {
+    const byLabel = Object.fromEntries(labels[id].map(([lab]) => [lab, Object.fromEntries(MODES.map((md) => [md, R.books[`${id}|${lab}|${md}`]]))]));
+    const d = decide(byLabel, cut, { forceLosing: live.includes(id), ...(minAll ? { minAll } : {}), ...(minTrain ? { minTrain } : {}), ...(minTest ? { minTest } : {}) }); const P = d.best ? labels[id].find(([l]) => l === d.best)[1] : null;
+    if (d.adopt) params[id] = P;
+    results[id] = { status: d.status, losing: d.losing, adopt: !!d.adopt, positive: !!d.positive, best: d.best || null, ver: d.adopt ? P.ver : cur[id]?.ver || null, from: cur[id] || null, to: d.adopt ? P : null,
+      current: brief(d.stats.current), bestStats: d.best ? brief(d.stats[d.best]) : null, scores: Object.fromEntries(Object.entries(d.scores).map(([k, v]) => [k, r2(v)])) };
+    const c = d.stats.current; if (c.adverse.all.n === 0 && c.close.all.n === 0) continue;
+    log(`\n${id}: ${d.status}`);
+    for (const lab of ['current', ...(d.best ? [d.best] : [])]) { const x = d.stats[lab]; log(`  ${(lab === 'current' ? 'abhi wala' : lab).padEnd(24)} ` + MODES.map((md) => `${md}: train n${x[md].train.n} avg ₹${r0(x[md].train.avg)} t ${r2(x[md].train.t)} | test n${x[md].test.n} avg ₹${r0(x[md].test.avg)}`).join(' ‖ ')); }
+    if (d.losing) log('  train score (dono tareekon ka kam wala t): ' + Object.entries(d.scores).map(([k, v]) => `${k} ${Number.isFinite(v) ? v.toFixed(2) : '-'}`).join(' · '));
+  }
+  const out = { at: new Date().toISOString(), days: R.days.length, from: R.days[0], cut, to: R.days[R.days.length - 1], books: books.length, live, variants: VARIANTS.map(([l]) => l), results };
+  return { out, params };
+}
 const cmd = process.argv[2];
-if (process.argv[1]?.endsWith('ob_hist.js')) (cmd === 'fetch' ? fetchAll() : cmd === 'replay' ? runReplay() : Promise.reject(new Error('fetch | replay'))).then(() => process.exit(0)).catch((e) => { console.error('FATAL', e); process.exit(1); });
+if (process.argv[1]?.endsWith('ob_hist.js')) (cmd === 'fetch' ? fetchAll() : cmd === 'replay' ? runReplay() : cmd === 'tune' ? runTune() : Promise.reject(new Error('fetch | replay | tune'))).then(() => process.exit(0)).catch((e) => { console.error('FATAL', e); process.exit(1); });

@@ -147,13 +147,13 @@ export function regimeOf(ctx, f) {
 
 // ───────────────────────── stop / target builder ─────────────────────────
 // structStop = invalidation level of the idea. Returns null if the geometry is unusable (too wide / blocked by a level).
-export function stopsFor(ctx, f, dir, structStop, { allowBlock = false } = {}) {
+export function stopsFor(ctx, f, dir, structStop, { allowBlock = false, t2R = 2 } = {}) {
   const A = f.a15, entry = ctx.spot; let risk = Math.abs(entry - structStop); if (dir * (entry - structStop) <= 0) return null;
   risk = Math.max(risk, 0.5 * A); if (risk > 1.4 * A) return null; const stop = entry - dir * risk;
   const ahead = f.levels.filter((l) => l.w >= 0.9 && dir * (l.p - entry) > 0.2 * A).sort((a, b) => dir * (a.p - b.p)); const obs = ahead[0];
-  let t1 = entry + dir * 1.0 * risk, t2 = entry + dir * 2.0 * risk;
+  let t1 = entry + dir * Math.min(1.0, 0.6 * t2R) * risk, t2 = entry + dir * t2R * risk;
   // a strong level between entry and target caps the targets; the premium R:R gate then decides if the trade is still worth it
-  if (obs && !allowBlock) { const d = Math.abs(obs.p - entry); if (d < 2.2 * risk) { t2 = obs.p - dir * 0.1 * A; if (dir * (t1 - t2) > 0) t1 = entry + dir * 0.6 * Math.abs(t2 - entry); } }
+  if (obs && !allowBlock) { const d = Math.abs(obs.p - entry); if (d < (t2R + 0.2) * risk) { t2 = obs.p - dir * 0.1 * A; if (dir * (t1 - t2) > 0) t1 = entry + dir * 0.6 * Math.abs(t2 - entry); } }
   return { stop, t1, t2, risk, obstacle: obs?.p ?? null };
 }
 
@@ -216,10 +216,10 @@ export function gate(cand, comp, R) {
   if (cand.family === 'vol') { if (R.ivRich) why.push('iv rich'); return { pass: !why.length, why }; }
   const gs = comp.groups; const d = cand.dir;
   if (cand.family === 'trend') {
-    if (d * comp.D <= 0) why.push('composite disagrees'); if (comp.conv < CFG.minConviction) why.push(`conv ${comp.conv.toFixed(2)}<${CFG.minConviction}`); if (comp.groupsAgree < CFG.minGroupsAgree) why.push(`groups ${comp.groupsAgree}<${CFG.minGroupsAgree}`);
+    const mc = CFG.minConviction + 0.1 * (cand.strict || 0); if (d * comp.D <= 0) why.push('composite disagrees'); if (comp.conv < mc) why.push(`conv ${comp.conv.toFixed(2)}<${mc}`); if (comp.groupsAgree < CFG.minGroupsAgree) why.push(`groups ${comp.groupsAgree}<${CFG.minGroupsAgree}`);
   } else { // reversal: levels + (flow or options) must back it; broad composite must not strongly oppose
     const lv = d * gs.levels.s, fl = Math.max(d * gs.flow.s, d * gs.options.s); const rv = (lv + fl) / 2;
-    if (lv < 0.15) why.push('levels group not backing reversal'); if (fl < 0.15) why.push('flow/options not backing reversal'); if (rv < 0.3) why.push(`reversal score ${rv.toFixed(2)}<0.3`); if (d * comp.D < -0.15) why.push('composite strongly opposes');
+    if (lv < 0.15) why.push('levels group not backing reversal'); if (fl < 0.15) why.push('flow/options not backing reversal'); const mr = 0.3 + 0.1 * (cand.strict || 0); if (rv < mr) why.push(`reversal score ${rv.toFixed(2)}<${mr}`); if (d * comp.D < -0.15) why.push('composite strongly opposes');
     if (comp.coverage < CFG.minCoverage) why.push('coverage');
   }
   return { pass: why.length === 0, why };
@@ -245,7 +245,7 @@ export function planOrder(ctx, f, cand, comp) {
     premStop = entryTot * 0.75; prem1 = entryTot * 1.25; prem2 = entryTot * 1.45; spotStop = spotT1 = spotT2 = null;
     const be = entryTot / ch.spot; const exp = (f.atrD * 0.9) / ch.spot; if (be > exp * 1.1 && cand.id === 'VOL_SQUEEZE_BREAK') return { ok: false, why: `breakeven move ${(be * 100).toFixed(2)}% > expected ${(exp * 100).toFixed(2)}%` };
   } else {
-    const st = stopsFor(ctx, f, cand.dir, cand.structStop); if (!st) return { ok: false, why: 'stop geometry (too wide/narrow)' }; 
+    const st = stopsFor(ctx, f, cand.dir, cand.structStop, { t2R: cand.t2R ?? 2 }); if (!st) return { ok: false, why: 'stop geometry (too wide/narrow)' }; 
     spotStop = st.stop; spotT1 = st.t1; spotT2 = st.t2; const L0 = legs[0]; const mdl = bs(ch.spot, L0.strike, T, L0.iv, L0.type).price; const rel = (S2, mins) => (mdl > 0 ? projectPremium({ K: L0.strike, type: L0.type, T, iv: L0.iv }, S2, mins) / mdl : 1);
     premStop = Math.max(L0.entry * rel(spotStop, 20), L0.entry * (1 - CFG.hardPremStop)); prem1 = L0.entry * rel(spotT1, 30); prem2 = L0.entry * rel(spotT2, 60);
     const burn = Math.abs(L0.theta) * (cand.horizonMin / 375); if (burn > 0.25 * (L0.entry - premStop)) return { ok: false, why: `theta burn ${burn.toFixed(1)} > 25% of risk ${(L0.entry - premStop).toFixed(1)}` };
@@ -257,23 +257,53 @@ export function planOrder(ctx, f, cand, comp) {
   return { ok: true, legs, lots, qty, lot, entryTot, premStop, prem1, prem2, spotEntry: ch.spot, spotStop, spotT1, spotT2, rr, costEst: cost, horizonMin: cand.horizonMin, exitAt: cand.exitAt, shape: cand.shape || legs[0].type, delta: legs[0].delta, T, iv: mean(legs.map((l) => l.iv)) };
 }
 
+// ───────────────────────── strategy update knobs (ob_hist.js tune) ─────────────────────────
+// Ek losing strategy ko band karne ki jagah uske rules ka naya version (ob_params) — walk-forward test se chuna jaata hai.
+// Knob sirf strike / stop / target / time / partial badalte hain, ya gate ko SAKHT karte hain. CFG ke gates (coverage, conviction,
+// groups, spread, R:R, liquidity) ko koi knob dheela nahi kar sakta.
+export const KNOBS = { delta: [0.3, 0.7], stopX: [0.5, 2], t2R: [1.2, 4], horizonX: [0.3, 3], strict: [0, 3], win: ['am', 'pm'], noPartial: [true] };
+export function cleanParams(all) {
+  const out = {}; for (const [id, x] of Object.entries(all || {})) { if (!STRATEGIES[id]) continue; const p = x?.p || x || {}, q = {};
+    for (const [k, v] of Object.entries(p)) { const r = KNOBS[k]; if (!r) continue; if (typeof r[0] === 'number' ? (typeof v === 'number' && v >= r[0] && v <= r[1]) : r.includes(v)) q[k] = v; }
+    if (Object.keys(q).length) { q.ver = String(x?.ver || p.ver || 'v2').slice(0, 12); out[id] = q; } }
+  return out;
+}
+function applyKnobs(c0, P, ctx, f) {
+  if (P.win === 'am' && f.p.min > 720) return { skip: 'update: entry sirf 12:00 tak' }; if (P.win === 'pm' && f.p.min < 720) return { skip: 'update: entry 12:00 ke baad' };
+  const c = { ...c0, ver: P.ver };
+  if (c.family !== 'vol') { if (P.delta) c.delta = P.delta; if (P.stopX && ok(c.structStop)) c.structStop = ctx.spot - c.dir * (ctx.spot - c.structStop) * P.stopX; if (P.t2R) c.t2R = P.t2R; }
+  if (P.horizonX) c.horizonMin = Math.round(c.horizonMin * P.horizonX); if (P.noPartial) c.noPartial = true; if (P.strict) c.strict = P.strict;
+  return c;
+}
+
 // ───────────────────────── top-level: analyse one symbol ─────────────────────────
-export function analyze(ctx) {
+// analyzeBase = features/factors/composite/regime (mehenga, ek baar); pickCands = strategy triggers + gate + plan (sasta; params ke hisaab se).
+export function analyzeBase(ctx) {
   const f = features(ctx); if (!f) return { ok: false, why: 'insufficient candles' };
   const factors = computeFactors(ctx, f); ctx.factors = factors; const comp = composite(ctx, factors); const R = regimeOf(ctx, f);
   f.daily_opposes = ctx.daily.length > 60 && Math.sign(f.e20 - f.e50) !== Math.sign(comp.D) && Math.abs(ctx.spot - f.e50) > 2 * f.atrD;
-  const out = { ok: true, f, factors, comp, R, cands: [], rejected: [] };
+  const out = { ok: true, f, factors, comp, R, cands: [], rejected: [], _raw: new Map(), _res: new Map() };
   if (!['morning', 'open15', 'mid', 'late'].includes(f.phase) || f.p.min < CFG.entryFromMin && f.phase !== 'open15' || f.p.min > CFG.entryToMin) { out.window = false; return out; } out.window = true;
-  if (ctx.ev?.block) { out.rejected.push({ id: '*', why: ['event window blocks entries'] }); return out; }
-  if (f.p.min < CFG.entryFromMin) { out.rejected.push({ id: '*', why: ['before 09:30'] }); return out; }
+  if (ctx.ev?.block) { out.rejected.push({ id: '*', why: ['event window blocks entries'] }); out.blocked = true; return out; }
+  if (f.p.min < CFG.entryFromMin) { out.rejected.push({ id: '*', why: ['before 09:30'] }); out.blocked = true; return out; }
+  return out;
+}
+export function pickCands(ctx, base, { params = ctx.params, only = null } = {}) {
+  const out = { ...base, cands: [], rejected: [...base.rejected] }; if (!base.ok || !base.window || base.blocked) return out; const { f, comp, R } = base;
   for (const [id, fn] of Object.entries(STRATEGIES)) {
-    if (ctx.only && !ctx.only.has(id)) continue; if (ctx.disabled && ctx.disabled.has(id)) continue;
-    let c = null; try { c = fn(ctx, f, R, comp); } catch (e) { out.rejected.push({ id, why: ['strategy error ' + e.message] }); continue; } if (!c) continue;
-    if (c.family === 'vol' && ctx.kind === 'stock' && c.id === 'EVENT_STRADDLE') continue;
-    const g = gate(c, comp, R); if (!g.pass) { out.rejected.push({ id, dir: c.dir, why: g.why }); continue; }
-    const plan = planOrder(ctx, f, c, comp); if (!plan.ok) { out.rejected.push({ id, dir: c.dir, why: [plan.why] }); continue; }
-    out.cands.push({ ...c, plan, quality: (c.family === 'vol' ? 0.4 : comp.conv) * Math.min(plan.rr, 3) });
+    if (ctx.only && !ctx.only.has(id)) continue; if (only && !only.has(id)) continue; if (ctx.disabled && ctx.disabled.has(id)) continue;
+    if (!base._raw.has(id)) { let r; try { r = { c: fn(ctx, f, R, comp) }; } catch (e) { r = { err: 'strategy error ' + e.message }; } base._raw.set(id, r); }
+    const raw = base._raw.get(id); if (raw.err) { out.rejected.push({ id, why: [raw.err] }); continue; } if (!raw.c) continue;
+    if (raw.c.family === 'vol' && ctx.kind === 'stock' && raw.c.id === 'EVENT_STRADDLE') continue;
+    const P = params?.[id], key = id + '|' + (P ? JSON.stringify(P) : '');
+    if (!base._res.has(key)) { let c = P ? applyKnobs(raw.c, P, ctx, f) : raw.c, res;
+      if (c.skip) res = { rej: { id, dir: raw.c.dir, why: [c.skip] } };
+      else { const g = gate(c, comp, R); if (!g.pass) res = { rej: { id, dir: c.dir, why: g.why } };
+        else { const plan = planOrder(ctx, f, c, comp); res = plan.ok ? { cand: { ...c, plan, quality: (c.family === 'vol' ? 0.4 : comp.conv) * Math.min(plan.rr, 3) } } : { rej: { id, dir: c.dir, why: [plan.why] } }; } }
+      base._res.set(key, res); }
+    const res = base._res.get(key); if (res.rej) out.rejected.push(res.rej); else out.cands.push(res.cand);
   }
   out.cands.sort((a, b) => b.quality - a.quality); return out;
 }
+export function analyze(ctx) { const b = analyzeBase(ctx); return b.ok ? pickCands(ctx, b) : b; }
 export { REVERSAL_IDS, sd };

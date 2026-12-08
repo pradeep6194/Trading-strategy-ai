@@ -5,7 +5,7 @@
 // Jo live feeds history mein nahi milte (order-book imbalance, Yahoo global cues, news, FII cash) wo khaali rehte hain —
 // engine unhe live jaisa hi "missing" maanta hai (coverage kam), koi nakli data nahi.
 import { CFG, ist, resample, parseChain, chainMetrics, snapshotMap, atmIV, realizedVol, pctRank, fillBuy, spreadPct, legCost, ok, sum, mean } from './ob_lib.js';
-import { analyze } from './ob_brain.js';
+import { analyzeBase, pickCands } from './ob_brain.js';
 import { db, buildEvents, eventFlags } from './ob_feeds.js';
 import { S, manage, canOpen, buildReport, statsOf } from './optionbuy.js';
 
@@ -53,16 +53,20 @@ function chainRaw(bk, m, spot, E, s) {
 function pickSnap(snaps, t) { let best = null; for (const s of snaps) { const age = (t - s.t) / 60000; if (age >= 5 && (!best || Math.abs(age - 15) < Math.abs((t - best.t) / 60000 - 15))) best = s; } return best ? best.map : null; }
 const prevSessions = (map, d, n) => { const out = []; for (const x of [...map.keys()].filter((x) => x < d).sort().slice(-n)) out.push(...map.get(x)); return out; };
 
-// opts: { spread: one-side bid-ask fraction (0.003 = 0.3%), intrabar: 'adverse' | 'close', from, to, quiet }
+// opts: { spread: one-side bid-ask fraction (0.003 = 0.3%), intrabar: 'adverse' | 'close', from, to, quiet, params, trace,
+//         books: [{ name, intrabar, params: {STRATEGY: knobs}, only: [ids] }] — ek hi pass mein kai alag "kitaab" (har ek ka apna open/cooldown/din ka hisaab).
+//         analysis (features/factors/composite) ek baar; har book apne params se candidates + apna manage. books na do to ek hi book (purana tareeka).
 export async function replay(D, opts = {}) {
   const s = opts.spread ?? 0.003, quiet = opts.quiet ?? true, days = D.days.filter((d) => (!opts.from || d >= opts.from) && (!opts.to || d <= opts.to));
   const wasDb = db.enabled; db.enabled = false; const log0 = console.log; if (quiet) console.log = () => {};
-  const closed = [], diag = { buckets: 0, window: 0, noChain: 0, lowCov: 0, cands: 0, rej: {}, cov: [], skipFill: 0, groups: {} };
-  S.open = new Map(); S.cool = new Map(); S.stopCool = new Map(); S.disabled = new Set(); S.meta = new Map();
+  const diag = { buckets: 0, window: 0, noChain: 0, lowCov: 0, cands: 0, rej: {}, cov: [], skipFill: 0, groups: {} };
+  const books = (opts.books || [{ name: 'main', intrabar: opts.intrabar, params: opts.params || null }]).map((b) => ({ ...b, only: b.only ? new Set(b.only) : null, open: new Map(), cool: new Map(), stopCool: new Map(), day: null, clock: S.clock, closed: [] }));
+  const use = (b) => { S.open = b.open; S.cool = b.cool; S.stopCool = b.stopCool; S.day = b.day; S.clock = b.clock; }, keep = (b) => { b.clock = S.clock; };
+  S.disabled = new Set(); S.meta = new Map();
   try {
     for (const d of days) {
       const n1 = D.n1.get(d); if (!n1 || n1.length < 30) continue;
-      S.day = { pnl: 0, n: 0, consec: 0, date: d }; const hist = prevSessions(D.n1, d, 6), daily = D.ndaily.filter((x) => x.t < T0(d));
+      for (const b of books) b.day = { pnl: 0, n: 0, consec: 0, date: d }; const hist = prevSessions(D.n1, d, 6), daily = D.ndaily.filter((x) => x.t < T0(d));
       const vd = D.vdaily.filter((x) => x.t < T0(d)), vClose = vd.map((x) => x.c), hv = realizedVol(daily.map((x) => x.c), 20);
       const F = futFor(D, d), fHist = F ? prevSessions(F.by, d, 6) : null, fToday = F ? F.by.get(d) : null, v1 = D.v1.get(d) || [];
       const fii = fiiFor(D, d), events = buildEvents(T0(d) + 12 * 3600000, EXTRA), snaps = []; let lot = null;
@@ -73,12 +77,12 @@ export async function replay(D, opts = {}) {
         const sp = lastOf(n1, m); if (!sp) continue; const inB = n1.filter((b) => b.m >= m && b.m < m + 5);
         const qOf = (key, adverse) => { const [tk, E] = key.split('@'); const type = tk.slice(0, 2), K = +tk.slice(2); const x = book(D, E, d).find((y) => y.type === type && y.K === K); if (!x) return null; const q = quoteAt(x, m, s); const p = adverse ? q.low : q.ltp; return { ltp: p, ...ba(p, s) }; };
         const legQ = (adverse) => { const q = new Map(); for (const tr of S.open.values()) for (const l of tr.legs) { const x = qOf(l.key, adverse); if (x) q.set(l.key, x); } return q; };
-        const run = async (adverse, flip) => { const before = new Map(S.open); const worst = (dir) => (dir > 0 ? Math.min(...inB.map((b) => b.c)) : dir < 0 ? Math.max(...inB.map((b) => b.c)) : sp.c);
+        const run = async (bk, adverse, flip) => { const before = new Map(S.open); const worst = (dir) => (dir > 0 ? Math.min(...inB.map((b) => b.c)) : dir < 0 ? Math.max(...inB.map((b) => b.c)) : sp.c);
           S.clock = adverse ? now - 60000 : now; const dirs = new Map([...S.open.values()].map((t) => [t.sym, t.dir]));
           await manage({ q: legQ(adverse), spot: (sym) => (adverse && inB.length ? worst(dirs.get(sym)) : sp.c), flip });
-          for (const [id, tr] of before) if (!S.open.has(id) && tr.status === 'closed') closed.push(tr); };
+          for (const [id, tr] of before) if (!S.open.has(id) && tr.status === 'closed') bk.closed.push(tr); keep(bk); };
         // intrabar 'adverse' (default): pehle bar ka sabse bura bhav (spot worst 1m close, option low), phir close. 'close': sirf bar close (5-min polling).
-        if (S.open.size) { if (opts.intrabar !== 'close') await run(true, null); await run(false, null); }
+        for (const bk of books) { use(bk); if (S.open.size) { if (bk.intrabar !== 'close') await run(bk, true, null); await run(bk, false, null); } }
         // ---- scan (live buildCtx ke barabar) ----
         let E = nextE, only = null; if (near === d && nowM >= 780 && nowM <= 860) { E = near; only = new Set(['EXPIRY_GAMMA_BURST']); }
         let chain = null, cm = null, ref = null;
@@ -90,36 +94,39 @@ export async function replay(D, opts = {}) {
         const atm = chain ? atmIV(chain) : NaN, iv = { atm, hv, ratio: ok(atm) && ok(hv) && hv > 0 ? atm / hv : NaN, rank: vClose.length > 120 && ok(vixLast) ? pctRank(vixLast, vClose.slice(-252)) : NaN };
         const ctx = { sym: D.sym, kind: 'index', exch: 'NSE', nowMs: now, spot: chain?.spot || sp.c, daily, m1, m5: resample(m1, 5), m15: resample(m1, 15), futM1, futM5: futM1 ? resample(futM1, 5) : null,
           imb: [], cvdSeries: cvd, chain, cm, prevChain: ref, iv, vix, g: {}, news: {}, fund: null, fii, fiiCash: null, ev: eventFlags(now, events), lot: lot || D.lot, idxDaily: null, only, disabled: S.disabled };
-        const a = analyze(ctx); if (!a.ok) continue;
+        const base = analyzeBase(ctx); if (!base.ok) continue;
+        const A = books.map((bk) => pickCands(ctx, base, { params: bk.params, only: bk.only })), a = A[0];
         if (opts.trace) opts.trace.push(`${d} ${nowM} ${a.comp.D.toFixed(9)} ${a.comp.conv.toFixed(9)} ${a.cands.map((c) => c.id + ':' + c.plan.legs[0].strike + ':' + c.plan.entryTot.toFixed(6)).join('+')} ${chain ? chain.rows.length + ':' + chain.spot + ':' + (ok(atm) ? atm.toFixed(9) : '-') : '-'}`);
-        const flip = new Map(); if ([...S.open.values()].some((t) => t.sym === D.sym) && a.comp.conv >= 0.45) flip.set(D.sym, a.comp.dir);
-        if (S.open.size) await run(false, flip);
-        if (!a.window) continue; diag.window++; diag.cov.push(a.comp.coverage); if (a.comp.coverage < CFG.minCoverage) diag.lowCov++;
-        for (const [g, v] of Object.entries(a.comp.groups)) (diag.groups[g] ||= []).push(v.cov);
+        for (const bk of books) { use(bk); const flip = new Map(); if ([...S.open.values()].some((t) => t.sym === D.sym) && base.comp.conv >= 0.45) flip.set(D.sym, base.comp.dir); if (S.open.size) await run(bk, false, flip); }
+        if (!base.window) continue; diag.window++; diag.cov.push(base.comp.coverage); if (base.comp.coverage < CFG.minCoverage) diag.lowCov++;
+        for (const [g, v] of Object.entries(base.comp.groups)) (diag.groups[g] ||= []).push(v.cov);
         for (const r of a.rejected) for (const w of r.why) { const k = r.id + ': ' + w.replace(/[\d.]+/g, '#'); diag.rej[k] = (diag.rej[k] || 0) + 1; }
         if (nowM < CFG.entryFromMin || nowM > CFG.entryToMin) continue; diag.cands += a.cands.length;
         // ---- entries (optionbuy.entries + tryOpen jaisa; fill = AGLE 5m bar ka open, ask par) ----
-        for (const c of a.cands) {
-          if (canOpen(D.sym, c.id)) continue; if (S.stopCool.has(D.sym + c.dir) && now - S.stopCool.get(D.sym + c.dir) < CFG.stopCooldownMin * 60000) continue;
-          const p = c.plan, legs = []; let bad = false;
-          for (const l of p.legs) { const [tk, Ex] = l.key.split('@'); const x = book(D, Ex, d).find((y) => y.type === tk.slice(0, 2) && y.K === +tk.slice(2)); const nb = x?.today.find((b) => b.m === m + 5);
-            if (!nb) { bad = true; break; } const o = { ltp: nb.o, ...ba(nb.o, s) }; const px = fillBuy(o); if (spreadPct(o) > CFG.maxSpreadPct * 1.25 || px > l.entry * 1.03) { bad = true; break; } legs.push({ ...l, entry: px, bid: o.bid, ask: o.ask }); }
-          if (bad) { diag.skipFill++; continue; }
-          const entry = sum(legs.map((l) => l.entry)), k = entry / p.entryTot, qty = p.qty;
-          const tr = { id: `${D.sym}-${c.id}-${now}`, strategy: c.id, sym: D.sym, shape: p.shape, dir: c.dir, status: 'open', openedAt: now, lots: p.lots, lot: p.lot, qty, entry, stop: p.premStop * k, p1: p.prem1 * k, p2: p.prem2 * k,
-            spotEntry: ctx.spot, spotStop: p.spotStop, spotStop0: p.spotStop, spotT1: p.spotT1, spotT2: p.spotT2, thesis: c.thesis, legs, factors: { comp: { D: a.comp.D, conv: a.comp.conv, cov: a.comp.coverage }, top: a.factors.filter((x) => Math.abs(x.s * x.c) > 0.15).slice(0, 8).map((x) => ({ id: x.id, s: x.s })) },
-            regime: { trend: a.R.trend, dte: a.R.dte }, a15: a.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, 'NSE'))), partial: null, sigAt: now };
-          S.open.set(tr.id, tr); S.cool.set(D.sym + c.id, now);
+        for (let bi = 0; bi < books.length; bi++) { const bk = books[bi]; use(bk); S.clock = now; keep(bk); // canOpen ka cooldown abhi ke waqt se (live = asli ghadi); pehle ghadi pichhle manage par atki reh jaati thi
+          for (const c of A[bi].cands) {
+            if (canOpen(D.sym, c.id)) continue; if (S.stopCool.has(D.sym + c.dir) && now - S.stopCool.get(D.sym + c.dir) < CFG.stopCooldownMin * 60000) continue;
+            const p = c.plan, legs = []; let bad = false;
+            for (const l of p.legs) { const [tk, Ex] = l.key.split('@'); const x = book(D, Ex, d).find((y) => y.type === tk.slice(0, 2) && y.K === +tk.slice(2)); const nb = x?.today.find((b) => b.m === m + 5);
+              if (!nb) { bad = true; break; } const o = { ltp: nb.o, ...ba(nb.o, s) }; const px = fillBuy(o); if (spreadPct(o) > CFG.maxSpreadPct * 1.25 || px > l.entry * 1.03) { bad = true; break; } legs.push({ ...l, entry: px, bid: o.bid, ask: o.ask }); }
+            if (bad) { if (bi === 0) diag.skipFill++; continue; }
+            const entry = sum(legs.map((l) => l.entry)), k = entry / p.entryTot, qty = p.qty;
+            const tr = { id: `${D.sym}-${c.id}-${now}`, strategy: c.id, sym: D.sym, shape: p.shape, dir: c.dir, status: 'open', openedAt: now, lots: p.lots, lot: p.lot, qty, entry, stop: p.premStop * k, p1: p.prem1 * k, p2: p.prem2 * k,
+              spotEntry: ctx.spot, spotStop: p.spotStop, spotStop0: p.spotStop, spotT1: p.spotT1, spotT2: p.spotT2, thesis: c.thesis, legs, factors: { comp: { D: base.comp.D, conv: base.comp.conv, cov: base.comp.coverage }, top: base.factors.filter((x) => Math.abs(x.s * x.c) > 0.15).slice(0, 8).map((x) => ({ id: x.id, s: x.s })) },
+              regime: { trend: base.R.trend, dte: base.R.dte }, a15: base.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, 'NSE'))), partial: null, sigAt: now, ver: c.ver, noPartial: !!c.noPartial };
+            S.open.set(tr.id, tr); S.cool.set(D.sym + c.id, now);
+          }
         }
       }
       // din ke aakhir tak kuch khula reh gaya (data khatam) -> aakhri bhav par band (live main() bhi flatten karta hai)
-      if (S.open.size) { S.clock = tOf(d, CFG.exitAtMin); const before = new Map(S.open); const q = new Map(); for (const tr of S.open.values()) for (const l of tr.legs) { const [tk, E] = l.key.split('@'); const x = book(D, E, d).find((y) => y.type === tk.slice(0, 2) && y.K === +tk.slice(2)); const b = x?.today[x.today.length - 1]; const p = b ? b.c : l.entry; q.set(l.key, { ltp: p, ...ba(p, s) }); }
-        await manage({ q, spot: () => n1[n1.length - 1].c, flip: null }); for (const [id, tr] of before) if (!S.open.has(id)) closed.push(tr);
-        for (const tr of S.open.values()) { tr.status = 'closed'; tr.closedAt = S.clock; tr.reason = 'data_end'; tr.exit = tr.entry; tr.gross = 0; tr.cost = tr.buyCost; tr.net = -tr.cost; closed.push(tr); } S.open = new Map(); }
+      for (const bk of books) { use(bk); if (!S.open.size) continue;
+        S.clock = tOf(d, CFG.exitAtMin); const before = new Map(S.open); const q = new Map(); for (const tr of S.open.values()) for (const l of tr.legs) { const [tk, E] = l.key.split('@'); const x = book(D, E, d).find((y) => y.type === tk.slice(0, 2) && y.K === +tk.slice(2)); const b = x?.today[x.today.length - 1]; const p = b ? b.c : l.entry; q.set(l.key, { ltp: p, ...ba(p, s) }); }
+        await manage({ q, spot: () => n1[n1.length - 1].c, flip: null }); for (const [id, tr] of before) if (!S.open.has(id)) bk.closed.push(tr);
+        for (const tr of S.open.values()) { tr.status = 'closed'; tr.closedAt = S.clock; tr.reason = 'data_end'; tr.exit = tr.entry; tr.gross = 0; tr.cost = tr.buyCost; tr.net = -tr.cost; bk.closed.push(tr); } bk.open = new Map(); keep(bk); }
       D._book = null;
     }
-  } finally { db.enabled = wasDb; console.log = log0; }
-  return { trades: closed, diag, days };
+  } finally { db.enabled = wasDb; console.log = log0; S.open = new Map(); }
+  return { trades: books[0].closed, books: Object.fromEntries(books.map((b) => [b.name, b.closed])), diag, days };
 }
 
 // Report: live ka buildReport (per-strategy verdict, multiple testing) + saal/mahine, equity, coverage.

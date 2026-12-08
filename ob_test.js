@@ -2,7 +2,7 @@
 import * as L from './ob_lib.js';
 import * as B from './ob_brain.js';
 import { makeCtx, path1m, rng } from './ob_world.js';
-import { S, manage, closeOrPartial, buildReport } from './optionbuy.js';
+import { S, manage, closeOrPartial, buildReport, canOpen, shouldHandoff } from './optionbuy.js';
 
 let pass = 0, fail = 0; const T = (name, cond, extra = '') => { if (cond) { pass++; console.log('  ok  ', name); } else { fail++; console.log('  FAIL', name, extra); } };
 const sec = (n) => console.log('\n# ' + n);
@@ -51,7 +51,7 @@ sec('verdict (multiple testing, fail-closed)');
   let anyCand = 0, sims = 300; for (let s = 0; s < sims; s++) { let hit = false; for (let k = 0; k < 20; k++) { const v = L.verdict(Array.from({ length: 150 }, () => g() * 800), { trials: 20 }); if (v.stage === 'candidate') hit = true; } if (hit) anyCand++; }
   T(`zero-edge x20 strategies: P(any 'candidate') <= 8% (got ${(100 * anyCand / sims).toFixed(1)}%)`, anyCand / sims <= 0.08);
   T('planted edge (+0.4 sd, n=150) => candidate', L.verdict(Array.from({ length: 150 }, () => 320 + g() * 800), { trials: 20 }).stage === 'candidate');
-  T('negative edge => suspend', L.verdict(Array.from({ length: 60 }, () => -400 + g() * 800), { trials: 20 }).stage === 'suspend'); T('n<30 => collecting', L.verdict([1, 2, 3], {}).stage === 'collecting'); }
+  T('negative edge => losing', L.verdict(Array.from({ length: 60 }, () => -400 + g() * 800), { trials: 20 }).stage === 'losing'); T('n<30 => collecting', L.verdict([1, 2, 3], {}).stage === 'collecting'); }
 
 sec('brain: direction, gates, fail-closed');
 const scan = (sc, seeds, mins, mut) => { const out = []; for (const seed of seeds) for (const m of mins) { const ctx = makeCtx(sc, { seed, nowMin: m }); if (mut) mut(ctx); const a = B.analyze(ctx); out.push({ ctx, a }); } return out; };
@@ -79,6 +79,24 @@ const seeds = Array.from({ length: 40 }, (_, i) => i + 1), mins = [600, 645, 720
   const noCap = scan('bull', seeds.slice(0, 15), mins, () => { L.CFG.capital = 20000; }); L.CFG.capital = 500000; T('tiny capital => sizing rejects (never over-risks)', noCap.flatMap((r) => r.a.cands || []).every((c) => (c.plan.entryTot - c.plan.premStop) * c.plan.qty <= 20000 * L.CFG.riskPct * 1.001));
 }
 
+sec('strategy update knobs (ob_params): sirf strike/stop/target/time/sakhti — CFG gates kabhi dheele nahi');
+{ const cp = B.cleanParams({ SQUEEZE_UNWIND: { ver: 'v3', p: { stopX: 1.4, strict: -1, minConviction: 0.1, minCoverage: 0.2, delta: 0.95, win: 'am' } }, NOPE: { p: { delta: 0.4 } } });
+  T('cleanParams: anjaan / gate-dheela karne wale keys aur range ke bahar values hat jaate', JSON.stringify(cp) === JSON.stringify({ SQUEEZE_UNWIND: { stopX: 1.4, win: 'am', ver: 'v3' } }), JSON.stringify(cp));
+  const all = (P) => Object.fromEntries(Object.keys(B.STRATEGIES).map((id) => [id, { ...P, ver: 'vT' }]));
+  const sc = (P) => { const out = []; for (const seed of seeds.slice(0, 25)) for (const m of mins) { const ctx = makeCtx('bull', { seed, nowMin: m }); ctx.params = P; out.push(B.analyze(ctx)); } return out; };
+  const cs = (as) => as.flatMap((a) => (a.cands || []).filter((c) => c.family !== 'vol'));
+  const base = sc(undefined), strict = sc(all({ strict: 2 })), am = sc(all({ win: 'am' })), d4 = sc(all({ delta: 0.4 })), d6 = sc(all({ delta: 0.6 })), t3 = sc(all({ t2R: 3 })), s14 = sc(all({ stopX: 1.4 })), s075 = sc(all({ stopX: 0.75 })), np = sc(all({ noPartial: true, horizonX: 2 }));
+  T('params na ho to wahi purana analyze (cands same)', JSON.stringify(base.map((a) => (a.cands || []).map((c) => c.id + c.plan.entryTot))) === JSON.stringify(sc({}).map((a) => (a.cands || []).map((c) => c.id + c.plan.entryTot))));
+  T('gate sakht +2: candidates purane ka subset, trend conv >= min+0.2', cs(base).length > cs(strict).length && strict.every((a, i) => (a.cands || []).every((c) => (base[i].cands || []).some((b) => b.id === c.id) && (c.family !== 'trend' || a.comp.conv >= L.CFG.minConviction + 0.2 - 1e-12))));
+  T('naya version tag (ver) har candidate par', cs(strict).length > 0 && cs(strict).every((c) => c.ver === 'vT'));
+  T('entry sirf 12:00 tak: 12:00 ke baad koi candidate nahi', cs(am).length > 0 && am.every((a) => !(a.cands || []).length || a.f.p.min <= 720));
+  const dl = (as) => cs(as).map((c) => Math.abs(c.plan.delta)); T('delta knob: 0.4 wale strike ka delta 0.6 wale se kam', dl(d4).length > 0 && dl(d6).length > 0 && L.mean(dl(d4)) < L.mean(dl(d6)) - 0.05, `${L.mean(dl(d4)).toFixed(2)} vs ${L.mean(dl(d6)).toFixed(2)}`);
+  const xR = (c) => Math.abs(c.plan.spotT2 - c.plan.spotEntry) / Math.abs(c.plan.spotEntry - c.plan.spotStop);
+  T('target 3R: T2 kabhi 3R se aage nahi, level na ho to theek 3R', cs(t3).length > 0 && cs(t3).every((c) => xR(c) <= 3 + 1e-9) && cs(t3).some((c) => Math.abs(xR(c) - 3) < 1e-6) && cs(base).every((c) => xR(c) <= 2 + 1e-9));
+  const rk = (as) => L.mean(cs(as).map((c) => Math.abs(c.plan.spotEntry - c.plan.spotStop))); T('stop knob: 1.4x ka spot risk 0.75x se bada', rk(s14) > rk(s075), `${rk(s14).toFixed(1)} vs ${rk(s075).toFixed(1)}`);
+  T('noPartial + horizon 2x knob candidate/plan tak pahunchta', cs(np).length > 0 && np.every((a, i) => (a.cands || []).every((c) => { const b0 = (base[i].cands || []).find((b) => b.id === c.id); return c.noPartial === true && (!b0 || c.plan.horizonMin === Math.round(b0.horizonMin * 2)); })) && np.some((a, i) => (a.cands || []).some((c) => (base[i].cands || []).some((b) => b.id === c.id))));
+  T('kisi bhi knob ke saath CFG gates poore (coverage, R:R, trend conv + groups)', [base, strict, am, d4, d6, t3, s14, s075, np].every((as) => as.every((a) => (a.cands || []).every((c) => a.comp.coverage >= L.CFG.minCoverage && c.plan.rr >= L.CFG.minRR && (c.family !== 'trend' || (a.comp.conv >= L.CFG.minConviction && a.comp.groupsAgree >= L.CFG.minGroupsAgree)))))); }
+
 sec('pipeline P&L: random-walk has no edge, planted edge pays (after costs, with theta + spread)');
 { // take every plan the engine produces, then replay the NEXT 90 minutes on a synthetic path with (a) zero drift, (b) drift continuing in the signalled direction.
   const play = (c, fut) => { const p = c.plan, d = c.dir, A = 1; void A; let t = 0, S0 = p.spotEntry, stop = p.spotStop, peak = S0, partial = false; let unit = p.entryTot; const leg = p.legs[0]; const Tm0 = p.T; let exitUnit = null;
@@ -92,6 +110,14 @@ sec('pipeline P&L: random-walk has no edge, planted edge pays (after costs, with
   console.log(`   trades: null ${nul.length} avg ₹${m(nul).toFixed(0)} t=${L.tstat(nul).toFixed(2)} | planted ${pl.length} avg ₹${m(pl).toFixed(0)} t=${L.tstat(pl).toFixed(2)}`);
   T('no edge on random walk: average net after costs <= 0', m(nul) <= 0); T('planted edge: average net > 0 and t > 2', m(pl) > 0 && L.tstat(pl) > 2); T('costs matter: planted edge pays more than null by a wide margin', m(pl) - m(nul) > 500); }
 
+sec('paper risk rules');
+{ S.open = new Map(); S.cool = new Map(); S.day = { pnl: -100, n: 5, consec: 5 }; T('paper: 5 lagataar loss ke baad bhi naya trade allowed (3-loss stop off)', canOpen('NIFTY', 'X') === null);
+  S.day = { pnl: -L.CFG.dailyLossPct * L.CFG.capital - 1, n: 5, consec: 0 }; T('daily -2% loss limit abhi bhi lagu', canOpen('NIFTY', 'X') === 'daily loss limit');
+  const rep = buildReport(Array.from({ length: 40 }, (_, i) => ({ strategy: 'BAD', net: -500 + (i % 3) * 10, closed_at: new Date(1.79e12 + i * 6e5).toISOString(), reason: 'prem_stop', dir: 1, sym: 'NIFTY' })));
+  T('losing strategy band nahi hoti, update list mein jaati hai', rep.strategies.BAD.verdict === 'losing' && rep.update.includes('BAD') && rep.disable === undefined); S.day = { pnl: 0, n: 0, consec: 0 }; }
+{ T('6h limit: 345 min par handoff (positions khuli hon tab bhi)', shouldHandoff(345, 2, 870, 345) && !shouldHandoff(330, 2, 870, 345));
+  T('handoff 45 min pehle sirf jab koi position khuli na ho', shouldHandoff(301, 0, 860, 345) && !shouldHandoff(299, 0, 860, 345));
+  T('15:25 ke baad handoff nahi (session khatam, report isi run mein)', !shouldHandoff(350, 0, 926, 345)); }
 sec('trade management & accounting (paper)');
 { const mk = (over = {}) => ({ id: 'T1', strategy: 'TEST', sym: 'NIFTY', shape: 'CE', dir: 1, status: 'open', openedAt: Date.parse('2026-12-08T04:30:00Z'), lots: 2, lot: 65, qty: 130, entry: 200, stop: 170, p1: 230, p2: 260, spotEntry: 25000, spotStop: 24950, spotStop0: 24950, spotT1: 25050, spotT2: 25100, legs: [{ key: 'K1', type: 'CE', strike: 25000, entry: 200 }], horizonMin: 90, peak: 25000, mfe: 0, mae: 0, a15: 40, partial: null, buyCost: L.legCost('BUY', 200, 130), ...over });
   const q = (ltp) => new Map([['K1', { ltp, bid: ltp * 0.998, ask: ltp * 1.002 }]]); const run = async (tr, spot, ltp, clock = '2026-12-08T05:00:00Z') => { S.open = new Map([[tr.id, tr]]); S.clock = Date.parse(clock); S.day = { pnl: 0, n: 0, consec: 0 }; await manage({ q: q(ltp), spot: () => spot, flip: null }); return tr; };
@@ -100,7 +126,12 @@ sec('trade management & accounting (paper)');
   tr = await run(mk(), 25020, 150); T('premium hard stop (prem<=stop) => prem_stop', tr.reason === 'prem_stop');
   tr = await run(mk(), 25055, 232); T('T1 => partial half off, stop to breakeven', tr.status === 'open' && tr.partial && tr.lots === 1 && tr.spotStop === 25000 && Number.isFinite(tr.partial.net));
   await run(tr, 25200, 330); T('after partial, further run to T2 closes remainder', tr.status === 'closed' && tr.reason === 'target');
+  { const rep = buildReport([{ strategy: 'X', net: 10, closed_at: '2026-12-08T05:00:00Z' }, { strategy: 'X', net: -5, closed_at: '2026-12-08T06:00:00Z', extra: { ver: 'v2' } }, { strategy: 'X', net: 3, closed_at: '2026-12-08T07:00:00Z', ver: 'v2' }]);
+    T('report: naye version ka hisaab alag (X aur X@v2)', rep.strategies.X?.n === 1 && rep.strategies['X@v2']?.n === 2); }
+  { const mk2 = (k, ver) => Array.from({ length: 40 }, (_, i) => ({ strategy: k, net: 100 + (i % 2 ? 150 : -150), closed_at: new Date(1.79e12 + i * 6e5).toISOString(), ...(ver ? { ver } : {}) }));
+    const a1 = buildReport(mk2('X'), 19).strategies.X.tAdj, a2 = buildReport([...mk2('X'), ...mk2('Y', 'v2'), ...mk2('Z', 'v3')], 19).strategies.X.tAdj; T('versions badhne par candidate ka t-threshold sakht hota (kabhi dheela nahi)', a2 > a1, `${a1} -> ${a2}`); }
   const nets = tr.net; const manual = ((tr.partial.unit - 200) * 65) + ((tr.exit - 200) * 65) - tr.cost; T('accounting: net = gross - total costs; partial + final consistent', Math.abs(tr.gross - ((tr.partial.unit - 200) * 65 + (tr.exit - 200) * 65)) < 1e-6 && Math.abs(tr.net - manual) < 1e-6, `${nets} vs ${manual}`);
+  { const t2 = await run(mk({ id: 'T9', noPartial: true }), 25055, 232); T('update knob noPartial: T1 par partial nahi, poori position chalti', t2.status === 'open' && !t2.partial && t2.lots === 2 && t2.spotStop === 24950); }
   tr = await run(mk({ openedAt: Date.parse('2026-12-08T03:00:00Z') }), 25010, 205, '2026-12-08T05:00:00Z'); T('time stop after horizon without progress', tr.reason === 'time');
   tr = await run(mk(), 25010, 205, '2026-12-08T09:46:00Z'); T('15:15 IST => forced eod exit (no overnight)', tr.reason === 'eod');
   tr = mk({ dir: -1, shape: 'PE', spotStop: 25050, spotStop0: 25050, spotT1: 24950, spotT2: 24900 }); await run(tr, 24890, 262); T('PE trade: target on downside', tr.reason === 'target' && tr.net > 0);
