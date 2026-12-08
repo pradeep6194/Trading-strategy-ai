@@ -75,7 +75,7 @@ export const upstox = {
         const tok = q.instrument_token || k; const d = q.depth || {};
         const bq = ok(q.total_buy_quantity) && q.total_buy_quantity > 0 ? q.total_buy_quantity : (d.buy || []).reduce((s, x) => s + (x.quantity || 0), 0);
         const aq = ok(q.total_sell_quantity) && q.total_sell_quantity > 0 ? q.total_sell_quantity : (d.sell || []).reduce((s, x) => s + (x.quantity || 0), 0);
-        const row = { key: tok, ltp: q.last_price, vol: q.volume, oi: q.oi, poi: q.previous_oi, bid: d.buy?.[0]?.price || 0, ask: d.sell?.[0]?.price || 0, bq, aq, ohlc: q.ohlc, t: +q.last_trade_time || Date.now() }; out.set(tok, row); out.set(k.replace(':', '|'), row);
+        const row = { key: tok, ltp: q.last_price, vol: q.volume, oi: q.oi, poi: q.previous_oi, bid: d.buy?.[0]?.price || 0, ask: d.sell?.[0]?.price || 0, bq, aq, ohlc: q.ohlc, chg: q.net_change, t: +q.last_trade_time || Date.now() }; out.set(tok, row); out.set(k.replace(':', '|'), row);
       }
     }
     return out;

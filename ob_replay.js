@@ -4,7 +4,7 @@
 // Har 5-min bar ke band hone par ek "tick": us waqt tak ka hi data dikhta hai (look-ahead nahi), order AGLE bar ke open par fill.
 // Jo live feeds history mein nahi milte (order-book imbalance, Yahoo global cues, news, FII cash) wo khaali rehte hain —
 // engine unhe live jaisa hi "missing" maanta hai (coverage kam), koi nakli data nahi.
-import { CFG, ist, resample, parseChain, chainMetrics, snapshotMap, atmIV, realizedVol, pctRank, fillBuy, spreadPct, legCost, ok, sum, mean } from './ob_lib.js';
+import { CFG, ist, resample, parseChain, chainMetrics, snapshotMap, atmIV, realizedVol, pctRank, fillBuy, spreadPct, legCost, ok, sum, mean, impliedVol, yearsTo, pinOf, breadthOf } from './ob_lib.js';
 import { analyzeBase, pickCands } from './ob_brain.js';
 import { db, buildEvents, eventFlags } from './ob_feeds.js';
 import { S, manage, canOpen, buildReport, statsOf } from './optionbuy.js';
@@ -20,7 +20,8 @@ export const FIRST = 555, LAST = 925; // 5-min bars 09:15 .. 15:25 (bar start mi
 
 // D = { sym, days[], n1: Map(d -> 1m bars {t,m,o,h,l,c,v}), v1: Map(d -> 1m VIX bars), ndaily[{t,o,h,l,c}], vdaily[{t,c}],
 //       fut: [{E, by: Map(d -> 1m bars {t,m,o,h,l,c,v,oi})}] (E asc), opt: Map(E -> {lot, by: Map('CE|K' -> Map(d -> 5m bars {m,o,h,l,c,v,oi}))}),
-//       exps[] (asc), fii: Map(d -> derived row of that day's NSE participant CSV) }
+//       exps[] (asc), fii: Map(d -> derived row of that day's NSE participant CSV),
+//       eq (optional): Map(NIFTY-50 symbol ya sector index key -> Map(d -> Float64Array(75) 5m closes, slot i = bar 09:15+5i)) — breadth ke liye }
 function futFor(D, d) { return D.fut.find((f) => f.E >= d && f.by.has(d)) || null; }
 function fiiFor(D, d) { // live: aaj ki CSV shaam ko aati hai -> din d par sirf d se pehle ki do CSV
   const ds = (D._fiiDays ??= [...D.fii.keys()].sort()); let i = ds.length - 1; while (i >= 0 && ds[i] >= d) i--; if (i < 0) return null;
@@ -50,10 +51,28 @@ function chainRaw(bk, m, spot, E, s) {
     by.set(x.K, r); }
   return [...by.values()];
 }
+// agle expiry ka ATM IV (term structure) — sirf ATM strike, poora chain parse nahi (sasta)
+function atmIvLite(bk, m, spot, E, now, s) {
+  const by = new Map(); for (const x of bk) { const q = quoteAt(x, m, s); if (q.ltp > 0) (by.get(x.K) || by.set(x.K, {}).get(x.K))[x.type] = q.ltp; }
+  let K = null; for (const [k, v] of by) if (v.CE && v.PE && (K === null || Math.abs(k - spot) < Math.abs(K - spot))) K = k; if (K === null) return NaN;
+  const T = yearsTo(E, now), v = [impliedVol(by.get(K).CE, spot, K, T, 'CE'), impliedVol(by.get(K).PE, spot, K, T, 'PE')].filter((x) => ok(x) && x > 0.01); return v.length ? mean(v) : NaN;
+}
+function pinLite(bk, m, spot, s) { const by = new Map(); for (const x of bk) { const q = quoteAt(x, m, s); if (!(q.ltp > 0)) continue; const r = by.get(x.K) || by.set(x.K, { k: x.K }).get(x.K); if (x.type === 'CE') { r.ceOi = q.oi; r.ceLtp = q.ltp; } else { r.peOi = q.oi; r.peLtp = q.ltp; } } return pinOf([...by.values()], spot); }
+// din d ka breadth: har 5m slot par {now, ago(~30 min pehle), ad} ; prev = pichhle din ka aakhri close
+function breadthDay(D, d) {
+  if (!D.eq || !D.eq.size) return null; const prev = new Map(), cols = [];
+  for (const [k, byD] of D.eq) { const a = byD.get(d); let pd = null; for (const dd of byD.keys()) if (dd < d && (!pd || dd > pd)) pd = dd;
+    if (pd) { const b = byD.get(pd); for (let i = b.length - 1; i >= 0; i--) if (b[i] > 0) { prev.set(k, b[i]); break; } } if (a) cols.push([k, a]); }
+  const N = 75, at = []; for (let i = 0; i < N; i++) { const now = new Map(), ago = new Map(), j = Math.max(0, i - 6);
+    for (const [k, a] of cols) { let v = NaN; for (let x = i; x >= 0; x--) if (a[x] > 0) { v = a[x]; break; } if (v > 0) now.set(k, v); if (i >= 2) { let w = NaN; for (let x = j; x >= 0; x--) if (a[x] > 0) { w = a[x]; break; } if (w > 0) ago.set(k, w); } }
+    at.push({ now, ago }); }
+  const ad = at.map((x) => breadthOf('NIFTY', x.now, prev, new Map()).ad); return { prev, at, ad };
+}
 function pickSnap(snaps, t) { let best = null; for (const s of snaps) { const age = (t - s.t) / 60000; if (age >= 5 && (!best || Math.abs(age - 15) < Math.abs((t - best.t) / 60000 - 15))) best = s; } return best ? best.map : null; }
 const prevSessions = (map, d, n) => { const out = []; for (const x of [...map.keys()].filter((x) => x < d).sort().slice(-n)) out.push(...map.get(x)); return out; };
 
 // opts: { spread: one-side bid-ask fraction (0.003 = 0.3%), intrabar: 'adverse' | 'close', from, to, quiet, params, trace,
+//         weights: cleanWeights(ob_weights) (naapa hua factor/group weight + modifiers; na do to hand weights), rows: [] (study ke liye decision rows),
 //         books: [{ name, intrabar, params: {STRATEGY: knobs}, only: [ids] }] — ek hi pass mein kai alag "kitaab" (har ek ka apna open/cooldown/din ka hisaab).
 //         analysis (features/factors/composite) ek baar; har book apne params se candidates + apna manage. books na do to ek hi book (purana tareeka).
 export async function replay(D, opts = {}) {
@@ -70,7 +89,7 @@ export async function replay(D, opts = {}) {
       const vd = D.vdaily.filter((x) => x.t < T0(d)), vClose = vd.map((x) => x.c), hv = realizedVol(daily.map((x) => x.c), 20);
       const F = futFor(D, d), fHist = F ? prevSessions(F.by, d, 6) : null, fToday = F ? F.by.get(d) : null, v1 = D.v1.get(d) || [];
       const fii = fiiFor(D, d), events = buildEvents(T0(d) + 12 * 3600000, EXTRA), snaps = []; let lot = null;
-      const near = D.exps.find((e) => e >= d), nextE = D.exps.find((e) => dteOf(e, d) >= 1);
+      const near = D.exps.find((e) => e >= d), nextE = D.exps.find((e) => dteOf(e, d) >= 1), BD = breadthDay(D, d);
       const lastOf = (arr, m) => { let r = null; for (const b of arr) { if (b.m >= m + 5) break; r = b; } return r; };
       for (let m = FIRST; m <= LAST; m += 5) {
         const now = tOf(d, m + 5), nowM = m + 5; diag.buckets++;
@@ -92,9 +111,17 @@ export async function replay(D, opts = {}) {
         let cum = 0; const cvd = F ? fToday.filter((b) => b.m < m + 5).map((b) => ({ ltp: b.c, vol: (cum += b.v) })).slice(-120) : [];
         const vb = lastOf(v1, m), vixLast = vb ? vb.c : NaN, vix = ok(vixLast) && vClose.length ? { last: vixLast, chgPct: (vixLast / vClose[vClose.length - 1] - 1) * 100 } : null;
         const atm = chain ? atmIV(chain) : NaN, iv = { atm, hv, ratio: ok(atm) && ok(hv) && hv > 0 ? atm / hv : NaN, rank: vClose.length > 120 && ok(vixLast) ? pctRank(vixLast, vClose.slice(-252)) : NaN };
+        // naye factors ke inputs (live jaisa): VIX 1m series, agle expiry ka ATM IV, expiry-day pin, NIFTY-50 breadth, futures expiry (basis carry)
+        const E2 = E ? D.exps.find((e) => e > E) : null, iv2 = E2 && chain ? { atm: atmIvLite(book(D, E2, d), m, sp.c, E2, now, s) } : null;
+        const pin0 = near === d && E !== near ? pinLite(book(D, near, d), m, sp.c, s) : null, si = (m - FIRST) / 5;
+        const breadth = BD && BD.at[si] ? breadthOf(D.sym, BD.at[si].now, BD.prev, BD.at[si].ago, si >= 6 ? BD.ad[si - 6] : NaN) : null;
         const ctx = { sym: D.sym, kind: 'index', exch: 'NSE', nowMs: now, spot: chain?.spot || sp.c, daily, m1, m5: resample(m1, 5), m15: resample(m1, 15), futM1, futM5: futM1 ? resample(futM1, 5) : null,
-          imb: [], cvdSeries: cvd, chain, cm, prevChain: ref, iv, vix, g: {}, news: {}, fund: null, fii, fiiCash: null, ev: eventFlags(now, events), lot: lot || D.lot, idxDaily: null, only, disabled: S.disabled };
+          imb: [], cvdSeries: cvd, chain, cm, prevChain: ref, iv, vix, g: {}, news: {}, fund: null, fii, fiiCash: null, ev: eventFlags(now, events), lot: lot || D.lot, idxDaily: null, only, disabled: S.disabled,
+          vixSeries: v1.filter((b) => b.m < m + 5), iv2, pin0, breadth, futE: F ? F.E : null, weights: opts.weights || null };
         const base = analyzeBase(ctx); if (!base.ok) continue;
+        // study rows (factor asar naapne ke liye): har decision bar par factor s,c + composite + bucket; aage ka move baad mein n1 se
+        if (opts.rows && base.window && nowM >= CFG.entryFromMin && nowM <= CFG.entryToMin) opts.rows.push({ d, t: nowM, spot: sp.c, a15: base.f.a15, D: base.comp.D, damp: base.comp.damp,
+          f: Object.fromEntries(base.factors.map((x) => [x.id, [x.s, x.c]])), b: base.comp.buckets });
         const A = books.map((bk) => pickCands(ctx, base, { params: bk.params, only: bk.only })), a = A[0];
         if (opts.trace) opts.trace.push(`${d} ${nowM} ${a.comp.D.toFixed(9)} ${a.comp.conv.toFixed(9)} ${a.cands.map((c) => c.id + ':' + c.plan.legs[0].strike + ':' + c.plan.entryTot.toFixed(6)).join('+')} ${chain ? chain.rows.length + ':' + chain.spot + ':' + (ok(atm) ? atm.toFixed(9) : '-') : '-'}`);
         for (const bk of books) { use(bk); const flip = new Map(); if ([...S.open.values()].some((t) => t.sym === D.sym) && base.comp.conv >= 0.45) flip.set(D.sym, base.comp.dir); if (S.open.size) await run(bk, false, flip); }
@@ -113,7 +140,7 @@ export async function replay(D, opts = {}) {
             const entry = sum(legs.map((l) => l.entry)), k = entry / p.entryTot, qty = p.qty;
             const tr = { id: `${D.sym}-${c.id}-${now}`, strategy: c.id, sym: D.sym, shape: p.shape, dir: c.dir, status: 'open', openedAt: now, lots: p.lots, lot: p.lot, qty, entry, stop: p.premStop * k, p1: p.prem1 * k, p2: p.prem2 * k,
               spotEntry: ctx.spot, spotStop: p.spotStop, spotStop0: p.spotStop, spotT1: p.spotT1, spotT2: p.spotT2, thesis: c.thesis, legs, factors: { comp: { D: base.comp.D, conv: base.comp.conv, cov: base.comp.coverage }, top: base.factors.filter((x) => Math.abs(x.s * x.c) > 0.15).slice(0, 8).map((x) => ({ id: x.id, s: x.s })) },
-              regime: { trend: base.R.trend, dte: base.R.dte }, a15: base.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, 'NSE'))), partial: null, sigAt: now, ver: c.ver, noPartial: !!c.noPartial };
+              regime: { trend: base.R.trend, dte: base.R.dte }, a15: base.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, 'NSE'))), partial: null, sigAt: now, ver: c.ver, noPartial: !!c.noPartial, wv: opts.weights?.ver };
             S.open.set(tr.id, tr); S.cool.set(D.sym + c.id, now);
           }
         }

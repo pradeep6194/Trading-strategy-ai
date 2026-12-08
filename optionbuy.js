@@ -5,28 +5,28 @@
 // NO orders are ever sent to a broker. Upstox token is a read-only Analytics token.
 import {
   CFG, ist, mean, sum, ok, last, clamp, normCandles, resample, parseChain, chainMetrics, snapshotMap, atmIV, realizedVol, pctRank,
-  legCost, fillBuy, fillSell, spreadPct, verdict, tstat, sd,
+  legCost, fillBuy, fillSell, spreadPct, verdict, tstat, sd, BREADTH, breadthKeys, breadthOf,
 } from './ob_lib.js';
-import { features, computeFactors, composite, analyze, phaseOf, STRATEGIES, cleanParams } from './ob_brain.js';
+import { features, computeFactors, composite, analyze, phaseOf, STRATEGIES, cleanParams, cleanWeights } from './ob_brain.js';
 import { db, upstox, loadMaster, globalCues, fiiParticipantOI, fiiDiiCash, news, fundamentals, buildEvents, eventFlags, INDEX, VIX_KEY, DEFAULT_STOCKS, pickExpiry, sleep, log } from './ob_feeds.js';
 
 const MODE = process.argv[2] || 'live';
 const IDX = (process.env.OB_INDICES || 'NIFTY,BANKNIFTY,SENSEX').split(',').map((s) => s.trim()).filter((s) => INDEX[s]);
 const STK = (process.env.OB_STOCKS ?? DEFAULT_STOCKS).split(',').map((s) => s.trim()).filter(Boolean);
 const LOOP_SEC = +process.env.OB_LOOP_SEC || 60, STOCK_EVERY = +process.env.OB_STOCK_EVERY || 5, END_MIN = 15 * 60 + 30;
-const S = { meta: new Map(), open: new Map(), day: { pnl: 0, n: 0, consec: 0, date: '' }, cool: new Map(), stopCool: new Map(), disabled: new Set(), params: {}, g: {}, gAt: 0, fii: null, fiiCash: null, news: {}, newsAt: 0, vix: null, vixDaily: [], idxDaily: null, master: null, tick: 0, health: {}, lastSig: new Map(), lastSpot: {}, noData: 0, clock: null, events: buildEvents(Date.now()) };
+const S = { meta: new Map(), weights: null, bKey: new Map(), ser: new Map(), prevClose: new Map(), adHist: [], bNow: null, open: new Map(), day: { pnl: 0, n: 0, consec: 0, date: '' }, cool: new Map(), stopCool: new Map(), disabled: new Set(), params: {}, g: {}, gAt: 0, fii: null, fiiCash: null, news: {}, newsAt: 0, vix: null, vixDaily: [], idxDaily: null, master: null, tick: 0, health: {}, lastSig: new Map(), lastSpot: {}, noData: 0, clock: null, events: buildEvents(Date.now()) };
 const nowMs = () => S.clock ?? Date.now();
 const f2 = (x, d = 2) => (ok(x) ? +x.toFixed(d) : null);
 
 // ───────────────────────── persistence ─────────────────────────
 const tradeRow = (t) => ({ id: t.id, strategy: t.strategy, sym: t.sym, shape: t.shape, dir: t.dir, status: t.status, opened_at: new Date(t.openedAt).toISOString(), closed_at: t.closedAt ? new Date(t.closedAt).toISOString() : null,
   lots: t.lots, lot: t.lot, qty: t.qty, entry: t.entry, exit: t.exit ?? null, stop: t.stop, p1: t.p1, p2: t.p2, spot_entry: t.spotEntry, spot_stop: t.spotStop, spot_t1: t.spotT1, spot_t2: t.spotT2,
-  gross: t.gross ?? null, cost: t.cost ?? null, net: t.net ?? null, reason: t.reason ?? null, thesis: t.thesis, legs: t.legs, partial: t.partial ?? null, factors: t.factors, regime: t.regime, extra: { a15: t.a15, horizonMin: t.horizonMin, exitAt: t.exitAt, peak: t.peak, mfe: t.mfe, mae: t.mae, ver: t.ver, noPartial: t.noPartial || undefined } });
+  gross: t.gross ?? null, cost: t.cost ?? null, net: t.net ?? null, reason: t.reason ?? null, thesis: t.thesis, legs: t.legs, partial: t.partial ?? null, factors: t.factors, regime: t.regime, extra: { a15: t.a15, horizonMin: t.horizonMin, exitAt: t.exitAt, peak: t.peak, mfe: t.mfe, mae: t.mae, ver: t.ver, noPartial: t.noPartial || undefined, wv: t.wv || undefined } });
 const saveTrade = (t) => db.upsert('ob_trades', [tradeRow(t)], 'id').catch((e) => log('db trade fail', e.message));
 async function loadOpen() {
   const rows = await db.select('ob_trades', 'select=*&status=eq.open').catch(() => []);
   for (const r of rows) S.open.set(r.id, { id: r.id, strategy: r.strategy, sym: r.sym, shape: r.shape, dir: r.dir, status: 'open', openedAt: Date.parse(r.opened_at), lots: r.lots, lot: r.lot, qty: r.qty, entry: r.entry, stop: r.stop, p1: r.p1, p2: r.p2,
-    spotEntry: r.spot_entry, spotStop: r.spot_stop, spotT1: r.spot_t1, spotT2: r.spot_t2, thesis: r.thesis, legs: r.legs, partial: r.partial, factors: r.factors, regime: r.regime, a15: r.extra?.a15, horizonMin: r.extra?.horizonMin, exitAt: r.extra?.exitAt, peak: r.extra?.peak ?? r.spot_entry, mfe: r.extra?.mfe ?? 0, mae: r.extra?.mae ?? 0, ver: r.extra?.ver, noPartial: !!r.extra?.noPartial, buyCost: sum(r.legs.map((l) => legCost('BUY', l.entry, r.qty, INDEX[r.sym]?.exch || 'NSE'))) });
+    spotEntry: r.spot_entry, spotStop: r.spot_stop, spotT1: r.spot_t1, spotT2: r.spot_t2, thesis: r.thesis, legs: r.legs, partial: r.partial, factors: r.factors, regime: r.regime, a15: r.extra?.a15, horizonMin: r.extra?.horizonMin, exitAt: r.extra?.exitAt, peak: r.extra?.peak ?? r.spot_entry, mfe: r.extra?.mfe ?? 0, mae: r.extra?.mae ?? 0, ver: r.extra?.ver, noPartial: !!r.extra?.noPartial, wv: r.extra?.wv || null, buyCost: sum(r.legs.map((l) => legCost('BUY', l.entry, r.qty, INDEX[r.sym]?.exch || 'NSE'))) });
   if (rows.length) log('resumed open positions', rows.length);
 }
 async function dayStats() {
@@ -39,6 +39,7 @@ async function prep() {
   if (!upstox.enabled()) throw new Error('UPSTOX_ANALYTICS_TOKEN missing');
   S.master = await loadMaster(); S.disabled = new Set((await db.kvGet('ob_disabled')) || []); // ob_disabled = sirf manual switch
   S.params = cleanParams((await db.kvGet('ob_params'))?.params); if (Object.keys(S.params).length) log('strategy updates (ob_params):', JSON.stringify(S.params));
+  S.weights = cleanWeights(await db.kvGet('ob_weights')); log('factor weights:', S.weights ? `${S.weights.ver} (history par naape, ob_weights)` : 'hand (naye factors sirf observe)');
   const vd = await upstox.daily(VIX_KEY, 400); S.vixDaily = vd || [];
   for (const sym of [...IDX, ...STK]) {
     const isIdx = !!INDEX[sym]; let key, exch, name = sym; if (isIdx) ({ key, exch, name } = INDEX[sym]); else { const e = S.master.eq.get(sym); if (!e) { log('skip (no equity key)', sym); continue; } key = `NSE_EQ|${e.isin}`; exch = 'NSE'; name = e.name || sym; }
@@ -48,6 +49,11 @@ async function prep() {
     S.meta.set(sym, m);
   }
   S.idxDaily = S.meta.get('NIFTY')?.daily || null;
+  // breadth: NIFTY-50 shares + sector indices ke quote har tick; heavyweights/sectors/VIX ki ~45 min series (restart par aaj ke 1m se bharo)
+  for (const n of breadthKeys()) { const k = n.includes('|') ? n : S.master.eq.get(n)?.key; if (k) S.bKey.set(n, k); }
+  const track = [...new Set([...Object.values(BREADTH.hw).flat().map(([n]) => n), ...Object.values(BREADTH.sec).flat()])].filter((n) => S.bKey.has(n));
+  for (const n of [...track, VIX_KEY]) { const k = S.bKey.get(n) || n, c = await upstox.intraday1m(k); S.ser.set(n, (c || []).filter((x) => ist(x.t).date === ist(nowMs()).date).map((x) => ({ t: x.t, c: x.c }))); }
+  log('breadth keys', S.bKey.size, '/', breadthKeys().length, 'tracked series', S.ser.size);
   // 5 prior sessions of 1m candles (underlying + futures) for 5m/15m structure; today's candles are fetched every tick
   for (const m of S.meta.values()) { const h = await upstox.minutes(m.key, 1, 6); m.hist1m = (h || []).filter((x) => ist(x.t).date < ist(nowMs()).date); if (m.futKey) { const hf = await upstox.minutes(m.futKey, 1, 6); m.histFut1m = (hf || []).filter((x) => ist(x.t).date < ist(nowMs()).date); } }
   // IV history (stocks need own history; indices use India VIX history)
@@ -60,6 +66,23 @@ async function refreshMacro(force = false) {
   S.g = (await globalCues()) || {}; if (!S.fii || t - (S.fiiAt || 0) > 3 * 3600000) { S.fii = await fiiParticipantOI(t); S.fiiCash = await fiiDiiCash(); S.fiiAt = t; }
   if (t - S.newsAt > 30 * 60000) { S.newsAt = t; S.news.market = await news('Nifty OR Sensex OR "Indian stock market" OR "Dalal Street"', t); S.news.fed = await news('Federal Reserve rates OR Powell OR "US inflation"', t); S.news.crude = await news('crude oil prices OR OPEC', t); }
   S.health = { us: Object.keys(S.g).length, fii: !!S.fii, fiiCash: !!S.fiiCash, newsMkt: !!S.news.market, newsFed: !!S.news.fed };
+}
+
+// ───────────────────────── breadth (NIFTY-50 + sectors) ─────────────────────────
+const price = (q, n) => q.get(S.bKey.get(n) || n)?.ltp;
+export function breadthTick(q, t) {
+  for (const [n, arr] of S.ser) { const v = price(q, n); if (v > 0) { arr.push({ t, c: v }); while (arr.length && arr[0].t < t - 45 * 60000) arr.shift(); } }
+  for (const n of BREADTH.list) { const x = q.get(S.bKey.get(n)); if (x?.ltp > 0 && ok(x.chg)) S.prevClose.set(n, x.ltp - x.chg); }
+  const now = new Map(); for (const n of BREADTH.list) { const v = price(q, n); if (v > 0) now.set(n, v); } const b = breadthOf('NIFTY', now, S.prevClose, new Map());
+  if (ok(b.ad)) { S.adHist.push({ t, ad: b.ad }); while (S.adHist.length && S.adHist[0].t < t - 45 * 60000) S.adHist.shift(); } S.bNow = now;
+}
+// ~30 min pehle ki value (kam se kam 10 min purani ho, warna NaN)
+export const agoOf = (arr, t, f = (x) => x.c) => { if (!arr?.length) return NaN; let best = null; for (const x of arr) if (x.t <= t - 29 * 60000) best = x; best ||= arr[0]; return t - best.t >= 10 * 60000 ? f(best) : NaN; };
+export function breadthCtx(sym, t) {
+  if (!S.bNow) return null; const ago = new Map(); for (const [n, arr] of S.ser) { const v = agoOf(arr, t); if (ok(v)) ago.set(n, v); }
+  const now = new Map(S.bNow); for (const n of Object.values(BREADTH.sec).flat()) { const a = S.ser.get(n); if (a?.length) now.set(n, a[a.length - 1].c); }
+  for (const [n] of Object.values(BREADTH.hw).flat()) { const a = S.ser.get(n); if (!now.has(n) && a?.length) now.set(n, a[a.length - 1].c); }
+  return breadthOf(sym, now, S.prevClose, ago, agoOf(S.adHist, t, (x) => x.ad));
 }
 
 // ───────────────────────── data for one symbol ─────────────────────────
@@ -85,13 +108,22 @@ async function buildCtx(m, q, { withChain = true, only = null } = {}) {
     if (expiry) { const raw = await upstox.chain(m.key, expiry); chain = raw ? parseChain(raw, t) : null; if (chain) { const ref = pickSnap(m, t); cm = chainMetrics(chain, ref); prevSnap = ref; if (m.pushTick === S.tick && m.snapTick !== S.tick) { m.snapTick = S.tick; m.snaps.push({ t, map: snapshotMap(chain) }); if (m.snaps.length > 40) m.snaps.shift(); } } }
   }
   const iv = ivInfo(m, chain ? atmIV(chain) : NaN, vix?.last);
+  // naye factors ke inputs (index): agle expiry ka ATM IV (har 10 min), expiry ke din aaj wale chain ka pin (har 5 min), breadth, VIX series
+  let iv2 = null, pin0 = null;
+  if (m.kind === 'index' && chain && expiry) {
+    const all = [...new Set(m.contracts.map((c) => c.expiry))].sort(), E2 = all.find((e) => e > expiry), near = all.find((e) => e >= today);
+    if (E2) { if (!m.iv2 || m.iv2.E !== E2 || t - m.iv2.at > 10 * 60000) { const raw = await upstox.chain(m.key, E2), ch = raw ? parseChain(raw, t) : null; m.iv2 = { E: E2, at: t, atm: ch ? atmIV(ch) : NaN }; } iv2 = ok(m.iv2.atm) ? { atm: m.iv2.atm } : null; }
+    if (near === today && expiry !== near) { if (!m.pin0 || t - m.pin0.at > 5 * 60000) { const raw = await upstox.chain(m.key, near), ch = raw ? parseChain(raw, t) : null, c0 = ch ? chainMetrics(ch) : null; m.pin0 = { at: t, v: c0 && ok(c0.straddle) ? { maxPain: c0.maxPain, straddle: c0.straddle } : null }; } pin0 = m.pin0.v; }
+  }
+  const vixSeries = m.kind === 'index' ? (S.ser.get(VIX_KEY) || []).filter((x) => ist(x.t).date === today) : null, fe = S.master?.fut.get(m.sym)?.expiry;
   return { sym: m.sym, kind: m.kind, exch: m.exch, nowMs: t, spot: chain?.spot || spot, daily: m.daily.filter((x) => ist(x.t).date < today), m1, m5: resample(m1, 5), m15: resample(m1, 15), futM1, futM5: futM1 ? resample(futM1, 5) : null,
     imb: m.imb, cvdSeries: m.cvd, chain, cm, prevChain: prevSnap, iv, vix: m.kind === 'index' ? vix : null, g: S.g, news: { market: S.news.market, fed: S.news.fed, sym: m.news }, fund: m.fund, fii: m.kind === 'index' ? S.fii : null, fiiCash: m.kind === 'index' ? S.fiiCash : null,
-    ev: { ...ev, indiaEvent: ev.indiaEvent }, lot: m.lot, idxDaily: m.kind === 'stock' ? S.idxDaily : null, only: ctxOnly, disabled: S.disabled, params: S.params, prevSnapRaw: null };
+    ev: { ...ev, indiaEvent: ev.indiaEvent }, lot: m.lot, idxDaily: m.kind === 'stock' ? S.idxDaily : null, only: ctxOnly, disabled: S.disabled, params: S.params, prevSnapRaw: null,
+    weights: m.kind === 'index' ? S.weights : null, vixSeries, iv2, pin0, breadth: m.kind === 'index' ? breadthCtx(m.sym, t) : null, futE: fe ? ist(fe).date : null };
 }
 
 // ───────────────────────── execution (paper) ─────────────────────────
-function snapFactors(a) { return { comp: { D: f2(a.comp.D), conv: f2(a.comp.conv), cov: f2(a.comp.coverage), agree: f2(a.comp.agree), g: Object.fromEntries(Object.entries(a.comp.groups).map(([k, v]) => [k, f2(v.s)])) }, top: a.factors.filter((x) => Math.abs(x.s * x.c) > 0.15).sort((x, y) => Math.abs(y.s * y.c) - Math.abs(x.s * x.c)).slice(0, 12).map((x) => ({ id: x.id, s: f2(x.s), c: f2(x.c), why: x.why })) }; }
+function snapFactors(a) { return { comp: { D: f2(a.comp.D), conv: f2(a.comp.conv), cov: f2(a.comp.coverage), agree: f2(a.comp.agree), mod: f2(a.comp.mod), bk: a.comp.buckets || null, g: Object.fromEntries(Object.entries(a.comp.groups).map(([k, v]) => [k, f2(v.s)])) }, top: a.factors.filter((x) => Math.abs(x.s * x.c) > 0.15).sort((x, y) => Math.abs(y.s * y.c) - Math.abs(x.s * x.c)).slice(0, 12).map((x) => ({ id: x.id, s: f2(x.s), c: f2(x.c), why: x.why })) }; }
 async function tryOpen(m, ctx, a, cand) {
   const p = cand.plan; const t = nowMs();
   // fresh quote right before the paper fill — re-check spread and slippage vs plan
@@ -99,7 +131,7 @@ async function tryOpen(m, ctx, a, cand) {
   for (const l of p.legs) { const x = q.get(l.key); if (!x || !(x.ltp > 0)) return log('skip fill (no quote)', m.sym, cand.id); const o = { bid: x.bid, ask: x.ask, ltp: x.ltp }; const px = fillBuy(o); if (spreadPct(o) > CFG.maxSpreadPct * 1.25) return log('skip fill (spread)', m.sym, cand.id); if (px > l.entry * 1.03) return log('skip fill (slippage vs plan)', m.sym, cand.id, px, l.entry); legs.push({ ...l, entry: px, bid: x.bid, ask: x.ask }); }
   const entry = sum(legs.map((l) => l.entry)), k = entry / p.entryTot; const qty = p.qty;
   const tr = { id: `${m.sym}-${cand.id}-${t}`, strategy: cand.id, sym: m.sym, shape: p.shape, dir: cand.dir, status: 'open', openedAt: t, lots: p.lots, lot: p.lot, qty, entry, stop: p.premStop * k, p1: p.prem1 * k, p2: p.prem2 * k, spotEntry: ctx.spot, spotStop: p.spotStop, spotStop0: p.spotStop, spotT1: p.spotT1, spotT2: p.spotT2, thesis: cand.thesis, legs,
-    factors: snapFactors(a), regime: { trend: a.R.trend, phase: a.R.phase, ivCheap: a.R.ivCheap, dte: a.R.dte, rr: f2(p.rr), costEst: f2(p.costEst, 0), iv: f2(p.iv, 3) }, a15: a.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, m.exch))), partial: null, ver: cand.ver, noPartial: !!cand.noPartial };
+    factors: snapFactors(a), regime: { trend: a.R.trend, phase: a.R.phase, ivCheap: a.R.ivCheap, dte: a.R.dte, rr: f2(p.rr), costEst: f2(p.costEst, 0), iv: f2(p.iv, 3) }, a15: a.f.a15, horizonMin: p.horizonMin, exitAt: p.exitAt, peak: ctx.spot, mfe: 0, mae: 0, buyCost: sum(legs.map((l) => legCost('BUY', l.entry, qty, m.exch))), partial: null, ver: cand.ver, noPartial: !!cand.noPartial, wv: m.kind === 'index' ? S.weights?.ver || null : null };
   S.open.set(tr.id, tr); S.cool.set(m.sym + cand.id, t); await saveTrade(tr);
   log(`OPEN ${tr.strategy} ${m.sym} ${tr.shape} ${legs.map((l) => l.strike + l.type).join('/')} x${p.lots} lot @${f2(entry)} stop ${f2(tr.stop)} t2 ${f2(tr.p2)} rr ${f2(p.rr)} | ${cand.thesis}`);
 }
@@ -166,7 +198,7 @@ async function entries(results) {
 }
 async function publishState(results) {
   const t = nowMs(); const symbols = {};
-  for (const r of results) { if (r.a?.ok) { const a = r.a; symbols[r.m.sym] = { spot: f2(r.ctx.spot, 1), D: f2(a.comp.D), conv: f2(a.comp.conv), cov: f2(a.comp.coverage), groups: Object.fromEntries(Object.entries(a.comp.groups).map(([k, v]) => [k, f2(v.s)])), regime: { trend: a.R.trend, ivCheap: a.R.ivCheap, dte: a.R.dte, phase: a.R.phase }, cands: a.cands.map((c) => c.id), rej: a.rejected.slice(0, 4).map((x) => `${x.id}: ${x.why.slice(0, 2).join(', ')}`), top: snapFactors(a).top.slice(0, 6) }; }
+  for (const r of results) { if (r.a?.ok) { const a = r.a; symbols[r.m.sym] = { spot: f2(r.ctx.spot, 1), D: f2(a.comp.D), conv: f2(a.comp.conv), mod: f2(a.comp.mod), bk: a.comp.buckets || null, cov: f2(a.comp.coverage), groups: Object.fromEntries(Object.entries(a.comp.groups).map(([k, v]) => [k, f2(v.s)])), regime: { trend: a.R.trend, ivCheap: a.R.ivCheap, dte: a.R.dte, phase: a.R.phase }, cands: a.cands.map((c) => c.id), rej: a.rejected.slice(0, 4).map((x) => `${x.id}: ${x.why.slice(0, 2).join(', ')}`), top: snapFactors(a).top.slice(0, 6) }; }
     else if (r.pre) symbols[r.m.sym] = { D: f2(r.pre.D), conv: f2(r.pre.conv), pre: true }; }
   const open = [...S.open.values()].map((x) => ({ id: x.id, strategy: x.strategy, sym: x.sym, shape: x.shape, dir: x.dir, entry: f2(x.entry), stop: f2(x.stop), lots: x.lots, openedAt: x.openedAt, partial: !!x.partial, spotStop: f2(x.spotStop, 1), spotT2: f2(x.spotT2, 1) }));
   await db.kvSet('ob_state', { at: new Date(t).toISOString(), tick: S.tick, symbols, open, day: S.day, health: S.health, vix: S.vix, events: eventFlags(t, S.events).names, disabled: [...S.disabled], mode: 'PAPER' });
@@ -178,8 +210,9 @@ async function publishState(results) {
 // ───────────────────────── report / verdicts ─────────────────────────
 export function statsOf(nets) { const n = nets.length; const w = nets.filter((x) => x > 0), l = nets.filter((x) => x <= 0); let eq = 0, pk = 0, dd = 0; for (const x of nets) { eq += x; pk = Math.max(pk, eq); dd = Math.max(dd, pk - eq); } return { n, win: n ? w.length / n : NaN, avg: mean(nets), tot: sum(nets), pf: sum(l) ? sum(w) / -sum(l) : Infinity, maxDD: dd, t: tstat(nets) }; }
 export function buildReport(trades, nStrategies = Object.keys(STRATEGIES).length) {
-  const by = {}; for (const t of trades) { const v = t.ver || t.extra?.ver; (by[v ? `${t.strategy}@${v}` : t.strategy] ||= []).push(t); } const strategies = {}; const dis = []; // naya version (ob_params) = naya hisaab
-  const trials = nStrategies + Object.keys(by).filter((k) => k.includes('@')).length; // har naya version = ek aur hypothesis -> multiple-testing sakht, kabhi dheela nahi
+  // naya version (ob_params @v) ya naye factor weights (ob_weights #w) = naya hisaab; purane trades naye version ka saboot nahi bante
+  const by = {}; for (const t of trades) { const v = t.ver || t.extra?.ver, w = t.wv || t.extra?.wv; (by[t.strategy + (v ? `@${v}` : '') + (w ? `#${w}` : '')] ||= []).push(t); } const strategies = {}; const dis = [];
+  const trials = nStrategies + Object.keys(by).filter((k) => /[@#]/.test(k)).length; // har naya version = ek aur hypothesis -> multiple-testing sakht, kabhi dheela nahi
   for (const [id, ts] of Object.entries(by)) { ts.sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at)); const nets = ts.map((x) => +x.net); const v = verdict(nets, { trials }); strategies[id] = { ...statsOf(nets), verdict: v.stage, tAdj: v.tAdj, ciLo: v.ciLo, reasons: Object.entries(ts.reduce((o, x) => ((o[x.reason] = (o[x.reason] || 0) + 1), o), {})).map(([k, c]) => `${k}:${c}`).join(' ') }; if (v.stage === 'losing') dis.push(id); }
   // factor attribution: did aligned factors precede better trades?
   const fa = {}; for (const t of trades) for (const x of t.factors?.top || []) { const al = x.s * t.dir; const k = x.id; const e = (fa[k] ||= { a: [], b: [] }); (al > 0.3 ? e.a : e.b).push(+t.net); }
@@ -196,8 +229,9 @@ async function report() {
 // ───────────────────────── main loop ─────────────────────────
 async function tickOnce() {
   S.tick++; const t = nowMs(); await refreshMacro(S.tick === 1);
-  const keys = new Set([VIX_KEY]); for (const m of S.meta.values()) { keys.add(m.key); if (m.futKey) keys.add(m.futKey); } for (const tr of S.open.values()) for (const l of tr.legs) keys.add(l.key);
+  const keys = new Set([VIX_KEY, ...S.bKey.values()]); for (const m of S.meta.values()) { keys.add(m.key); if (m.futKey) keys.add(m.futKey); } for (const tr of S.open.values()) for (const l of tr.legs) keys.add(l.key);
   const q = await upstox.quotes([...keys]); if (!q.size) { log('no quotes this tick'); return; }
+  breadthTick(q, t);
   const spotOf = (sym) => { const m = S.meta.get(sym); const v = q.get(m?.key)?.ltp; if (v > 0) { S.lastSpot[sym] = v; return v; } return S.lastSpot[sym]; };
   await manage({ q, spot: spotOf, flip: null });
   const { results, flip } = await scanAll(q); if (S.open.size) await manage({ q, spot: spotOf, flip });
