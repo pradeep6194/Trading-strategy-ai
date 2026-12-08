@@ -12,6 +12,7 @@ h1{font-size:18px;margin:4px 0}h2{font-size:13px;color:var(--mut);text-transform
 .mut{color:var(--mut)}.g{color:var(--g)}.r{color:var(--r)}.y{color:var(--y)}.chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:#262b36;margin:2px 3px 2px 0}
 .bar{position:relative;height:10px;border-radius:6px;background:#262b36;margin:8px 0}.bar i{position:absolute;top:0;bottom:0;border-radius:6px}.bar b{position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;background:#555}
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 4px;border-bottom:1px solid #262b36;text-align:left}th{color:var(--mut);font-weight:500}.tag{padding:1px 7px;border-radius:6px;font-size:12px}
+.tt td,.tt th{padding:3px 4px;font-size:12.5px}.tt td:first-child{color:var(--mut);width:70px}
 .stale{background:#3a2a10;color:var(--y);padding:6px 10px;border-radius:8px;margin:8px 0}
 </style></head><body><div class="mut"><a href="/" style="color:var(--b)">← Strategy Lab</a></div><h1>Option Buying <span class="chip y">PAPER ONLY</span></h1><div id="hdr" class="mut">loading…</div><div id="root"></div>
 <script>
@@ -22,6 +23,25 @@ function bar(d,conv){const w=Math.min(50,Math.abs(d)*50);return '<div class="bar
 async function load(){try{const j=await (await fetch('/api/ob')).json();render(j)}catch(e){$('#hdr').textContent='error: '+e.message}}
 function spark(c){if(!c||c.length<2)return'';const ys=c.map(x=>x[1]),mn=Math.min(0,...ys),mx=Math.max(0,...ys),W=300,H=60,sx=i=>i/(c.length-1)*W,sy=y=>H-(y-mn)/((mx-mn)||1)*H;return '<svg viewBox="0 0 300 60" style="width:100%;height:60px;margin:6px 0"><line x1="0" x2="300" y1="'+sy(0).toFixed(1)+'" y2="'+sy(0).toFixed(1)+'" stroke="#555" stroke-width="0.5"/><polyline fill="none" stroke="'+(ys[ys.length-1]>=0?'#2ecc71':'#ff5c5c')+'" stroke-width="1.5" points="'+c.map((x,i)=>sx(i).toFixed(1)+','+sy(x[1]).toFixed(1)).join(' ')+'"/></svg>'}
 const tf=x=>x==null||!isFinite(x)?'-':(+x).toFixed(2);
+const RS={prem_stop:'premium stop hit',spot_stop:'spot stop hit',trail_stop:'trailing stop',target:'target T2 hit',time:'time khatam',decay:'theta decay',flow_flip:'flow ulta hua',eod:'15:15 EOD exit',event_done:'event ke baad exit'};
+const IST={timeZone:'Asia/Kolkata'},hm=x=>x?new Date(x).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false}):'-',dk=x=>new Date(x).toLocaleDateString('en-CA',IST),dl=x=>new Date(x).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',weekday:'short',day:'numeric',month:'short'});
+const dur=(a,b)=>{const m=Math.max(0,Math.round(((b?Date.parse(b):Date.now())-Date.parse(a))/60000));return m<60?m+' min':Math.floor(m/60)+'h '+(m%60)+'m'};
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],xd=s=>{const p=String(s||'').split('-');return p.length===3?(+p[2])+' '+MON[+p[1]-1]:E(s)};
+const n2=x=>x==null||x===''||!isFinite(+x)?'-':(+x).toFixed(2),n1=x=>x==null||x===''||!isFinite(+x)?'-':(+x).toLocaleString('en-IN',{maximumFractionDigits:1}),pc=x=>(x>0?'+':'')+(Math.round(x*1000)/10)+'%';
+const legTxt=t=>(t.legs||[]).map(l=>E(l.strike)+' '+E(l.type)).join(' + ')||E(t.shape),expTxt=t=>{const e=[...new Set((t.legs||[]).map(l=>l.expiry).filter(Boolean))];return e.length?' · expiry '+e.map(xd).join('/'):''};
+function tradeCard(t){const open=t.status!=='closed',x=t.extra||{},p=t.partial,net=+t.net;
+ let h='<div class="card"><div class="row"><b>'+E(t.sym)+' '+legTxt(t)+'</b>'+(open?'<span class="chip y">OPEN · '+dur(t.opened_at)+'</span>':'<b class="'+(net>0?'g':'r')+'">'+inr(net)+'</b>')+'</div>';
+ h+='<div class="mut" style="font-size:12px">'+E(t.strategy)+' · '+(t.dir>0?'bullish':t.dir<0?'bearish':'neutral')+' · '+E(t.lots)+' lot × '+E(t.lot)+' = '+E(t.qty)+' qty'+expTxt(t)+'</div>';
+ h+='<table class="tt" style="margin-top:4px"><tr><th></th><th>time</th><th>premium</th><th>spot / note</th></tr><tr><td>Entry</td><td>'+hm(t.opened_at)+'</td><td>₹'+n2(t.entry)+'</td><td>'+n1(t.spot_entry)+'</td></tr>';
+ if(p&&p.at)h+='<tr><td>T1</td><td>'+hm(p.at)+'</td><td>₹'+n2(p.unit)+'</td><td class="mut">'+(p.lots?p.lots+' lot booked'+(p.net!=null?' '+inr(+p.net):'')+' · ':'')+'stop → breakeven</td></tr>';
+ h+=open?'<tr><td>Abhi</td><td colspan="3" class="mut">open hai · '+dur(t.opened_at)+' se</td></tr>':'<tr><td>Exit</td><td>'+hm(t.closed_at)+'</td><td>₹'+n2(t.exit)+'</td><td class="'+(net>0?'g':'r')+'">'+E(RS[t.reason]||t.reason)+'</td></tr>';
+ h+='</table><div class="mut" style="font-size:12px;margin-top:4px">'+(open?'':'hold '+dur(t.opened_at,t.closed_at)+' · ')+'stop ₹'+n2(t.stop)+' (spot '+n1(t.spot_stop)+') · T1 spot '+n1(t.spot_t1)+' · T2 ₹'+n2(t.p2)+' (spot '+n1(t.spot_t2)+')</div>';
+ if(!open)h+='<div class="mut" style="font-size:12px">gross '+inr(+t.gross||0)+' − cost '+inr(+t.cost||0)+' = net '+inr(net||0)+(x.mfe!=null?' · premium best '+pc(x.mfe)+' / worst '+pc(x.mae||0):'')+'</div>';
+ if(t.thesis)h+='<div class="mut" style="font-size:12px;font-style:italic;margin-top:2px">'+E(t.thesis)+'</div>';
+ return h+'</div>'}
+function tradesBox(ts){if(!ts||!ts.length)return '<div class="card mut">abhi koi closed trade nahi</div>';const g={};for(const t of ts){const k=dk(t.opened_at);(g[k]=g[k]||[]).push(t)}
+ return Object.keys(g).sort().reverse().map(k=>{const a=g[k],tot=a.reduce((s,t)=>s+(+t.net||0),0),w=a.filter(t=>t.net>0).length;
+  return '<div class="row" style="margin:12px 2px 6px"><b>'+dl(a[0].opened_at)+'</b><span class="mut">'+a.length+(a.length===1?' trade':' trades')+' · '+w+' win · <b class="'+(tot>0?'g':'r')+'">'+inr(tot)+'</b></span></div>'+a.map(tradeCard).join('')}).join('')}
 function btBox(b){if(!b)return'';let h='<h2>Historical replay — NIFTY backtest</h2>';
  for(const r of b.runs){const a=r.all;h+='<div class="card"><div class="row"><b>bid-ask '+(r.spread*100).toFixed(1)+'%'+(r.intrabar==='close'?' · sirf bar close':' · bar ka bura bhav pehle')+'</b><span class="mut">'+E(r.from)+' → '+E(r.to)+' · '+r.days+' din</span></div>'+
   '<div style="font-size:20px" class="'+(a.tot>0?'g':'r')+'">'+inr(a.tot||0)+' <span class="mut" style="font-size:13px">'+a.n+' trades · avg '+inr(a.avg||0)+' · t '+tf(a.t)+' · win '+Math.round((a.win||0)*100)+'% · PF '+tf(a.pf)+' · maxDD '+inr(a.maxDD||0)+'</span></div>'+spark(r.curve)+
@@ -41,24 +61,26 @@ function render(j){const s=j.state,r=j.report;let h='';
   (v.cands?.length?'<div class="g" style="margin-top:4px">Signals: '+v.cands.map(E).join(', ')+'</div>':'<div class="mut" style="margin-top:4px">No trade: '+(v.rej?.length?E(v.rej[0]):'no strategy trigger')+'</div>')+
   '<div class="mut" style="font-size:12px;margin-top:4px">'+(v.top||[]).slice(0,4).map(f=>E(f.id)+' '+f.s).join(' · ')+'</div></div>'}
  h+='<h2>Open paper positions</h2>';
- h+=s.open?.length?s.open.map(o=>'<div class="card"><div class="row"><b>'+E(o.sym)+' '+E(o.shape)+'</b><span>'+E(o.strategy)+'</span></div><div class="mut">entry '+o.entry+' · premium stop '+o.stop+' · spot stop '+o.spotStop+' · target '+o.spotT2+' · '+o.lots+' lot'+(o.partial?' · partial booked':'')+'</div></div>').join(''):'<div class="card mut">none</div>';
+ h+=s.open?.length?s.open.map(o=>{const t=(j.open||[]).find(x=>x.id===o.id);return t?tradeCard({...t,stop:o.stop,spot_stop:o.spotStop,partial:t.partial||(o.partial?{}:null)}):'<div class="card"><div class="row"><b>'+E(o.sym)+' '+E(o.shape)+'</b><span>'+E(o.strategy)+'</span></div><div class="mut">entry '+o.entry+' @ '+hm(o.openedAt)+' · premium stop '+o.stop+' · spot stop '+o.spotStop+' · target '+o.spotT2+' · '+o.lots+' lot'+(o.partial?' · partial booked':'')+'</div></div>'}).join(''):'<div class="card mut">none</div>';
  if(r){h+='<h2>Strategy scoreboard (after costs)</h2><div class="card"><table><tr><th>strategy</th><th>n</th><th>avg ₹</th><th>t</th><th>verdict</th></tr>'+Object.entries(r.strategies||{}).sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>'<tr><td>'+E(k)+'</td><td>'+v.n+'</td><td class="'+(v.avg>0?'g':'r')+'">'+Math.round(v.avg)+'</td><td>'+(v.t==null?'-':(+v.t).toFixed(1))+'</td><td><span class="tag '+(VC[v.verdict]||'mut')+'">'+E(v.verdict)+'</span></td></tr>').join('')+'</table><div class="mut" style="margin-top:6px">A strategy is only a candidate after ≥100 paper trades with multiple-testing-adjusted t and positive CI. Until then treat everything as unproven.</div></div>'}
  h+=btBox(j.backtest);
- h+='<h2>Recent closed trades</h2><div class="card"><table>'+(j.trades||[]).map(t=>'<tr><td>'+E(t.sym)+' '+E(t.shape)+'</td><td>'+E(t.strategy)+'</td><td class="'+(t.net>0?'g':'r')+'">'+inr(+t.net)+'</td><td class="mut">'+E(t.reason)+'</td></tr>').join('')+'</table></div>';
+ h+='<h2>Paper trades — entry / exit (IST)</h2>'+tradesBox(j.trades);
  h+='<h2>Near-misses (conviction was real, trade rejected)</h2><div class="card">'+((j.signals||[]).map(x=>'<div style="margin-bottom:6px"><b>'+E(x.sym)+'</b> <span class="mut">'+E(new Date(x.ts).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}))+' conv '+x.conv+'</span><br><span class="mut">'+E(x.reason)+'</span></div>').join('')||'<span class="mut">none</span>')+'</div>';
  const hl=s.health||{};h+='<h2>Data feeds</h2><div class="card">'+Object.entries(hl).map(([k,v])=>'<span class="chip '+(v?'g':'r')+'">'+E(k)+' '+(v===true?'ok':v===false?'MISSING':v)+'</span>').join('')+'<div class="mut" style="margin-top:6px">Missing feeds lower coverage; below 0.60 the engine refuses to trade.</div></div>';
  $('#root').innerHTML=h}
 load();setInterval(load,30000);
 </script></body></html>`;
 
+const TCOLS = 'id,sym,shape,strategy,dir,status,opened_at,closed_at,lots,lot,qty,entry,exit,stop,p2,spot_entry,spot_stop,spot_t1,spot_t2,gross,cost,net,reason,thesis,legs,partial,extra';
 export async function handleOb(q, res) {
   const url = q.url || '';
   if (url === '/api/ob') {
     try {
-      const [state, report, trades, signals, backtest] = await Promise.all([db.kvGet('ob_state'), db.kvGet('ob_report'),
-        db.select('ob_trades', 'select=sym,shape,strategy,net,reason,closed_at&status=eq.closed&order=closed_at.desc&limit=15').catch(() => []),
+      const [state, report, trades, open, signals, backtest] = await Promise.all([db.kvGet('ob_state'), db.kvGet('ob_report'),
+        db.select('ob_trades', `select=${TCOLS}&status=eq.closed&order=opened_at.desc&limit=60`).catch(() => []),
+        db.select('ob_trades', `select=${TCOLS}&status=eq.open&order=opened_at.desc&limit=20`).catch(() => []),
         db.select('ob_signals', 'select=ts,sym,conv,reason&order=ts.desc&limit=8').catch(() => []), db.kvGet('ob_backtest')]);
-      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ state, report, trades, signals, backtest }));
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ state, report, trades, open, signals, backtest }));
     } catch (e) { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); }
     return true;
   }
