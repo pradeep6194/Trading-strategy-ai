@@ -167,4 +167,5 @@ const orow2 = FO.optRow(OB); ok(FO.OPT_COLS.every((k) => k in orow2), 'opt DB ro
 const OR = FP.reportOf([OB, OS], nowD + 9e5, { rules: FO.OPT_RULES }); ok(OR.rules === FO.OPT_RULES && OR.all.n === 2 && OR.closed[0].opt && OR.closed.length === 2, 'opt report: apne niyam + contract naam');
 const opp = await call('/api/flow/optpaper'), OPJ = JSON.parse(opp.body); ok(opp.st === 200 && OPJ.all.n > 0 && /ATM CE/.test(OPJ.rules), '/api/flow/optpaper (mock)');
 ok((await call('/flow-opt')).st === 200, '/flow-opt page');
+const ot = new Set([FO.optKeyOf('M&M', 'long')]); ok(FP.newPicks([orow('b'), orow('r')].map((r) => ({ ...r })), ot).map((r) => r.sd).join() === 'r' && FO.optKeyOf('X', 'b') === FO.optKeyOf('X', 'long'), 'options: aaj liya signal dobara nahi (newPicks wahi key)');
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
