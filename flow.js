@@ -189,7 +189,7 @@ const isOpen = (now) => { const p = ist(now); return p.dow >= 1 && p.dow <= 5 &&
 function applyQuotes(Q, now) {
   const live = S.live && isOpen(now);
   for (const x of [...S.st.values(), S.idx].filter(Boolean)) {
-    const q = Q.get(x.eq); if (q && q.last_price > 0) { x.ltp = q.last_price; if (fin(q.net_change)) x.prev = q.last_price - q.net_change; if (q.average_price > 0) x.vw = q.average_price; if (live) mergeTick(x, now, q.last_price, q.volume); }
+    const q = Q.get(x.eq); if (q && q.last_price > 0) { x.ltp = q.last_price; if (fin(q.net_change)) x.prev = q.last_price - q.net_change; if (q.average_price > 0) x.vw = q.average_price; x.bid = q.depth?.buy?.[0]?.price || 0; x.ask = q.depth?.sell?.[0]?.price || 0; if (live) mergeTick(x, now, q.last_price, q.volume); }
     const f = x.fut && Q.get(x.fut); if (f) { if (f.oi > 0) x.oi = f.oi; if (f.previous_oi > 0) x.poi = f.previous_oi; }
   }
 }
@@ -226,6 +226,10 @@ export async function refresh(now = Date.now()) {
   if ((open && S.date === today && now - S.quotedAt > QUOTE_EVERY) || (!open && S.date === today && S.quotedAt < closeMs + 120e3 && now > closeMs + 120e3)) { // market ke baad ek aakhri quote (closing bhav)
     S.busy = refreshQuotes(now).catch((e) => { S.err = e.message; }).finally(() => { S.busy = null; }); await S.busy; }
 }
+// flow_paper.js (GitHub Actions) ke liye: wahi state, wahi score
+export const flowState = S;
+export const settle = async () => { while (S.busy) await S.busy; };
+export async function niftyToday(now = Date.now()) { if (MOCK) return true; return (await intraday(IDX.key)).some((k) => ist(k[0]).date === ist(now).date); }
 // page ka JSON: column ke kram mein — bullish rank 1..n, phir bearish rank 1..n
 export function snapshot(st = S.st, idx = S.idx, meta = S) {
   const rows = [...st.values()].map((x) => ({ x, a: analyze(x) })), { bull, bear } = rankAll(rows);
@@ -266,6 +270,8 @@ export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
   if (p === '/flow') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
   if (p === '/api/flow') { await refresh(); if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, S.snap); return true; }
+  if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+    send(req, res, v || { empty: true }); return true; }
   const m = p.match(/^\/api\/flow\/s\/([^/]+)$/);
   if (m) { const d = detail(decodeURIComponent(m[1])); send(req, res, d || { error: 'stock nahi mila / data abhi load ho raha hai' }, d ? 200 : 404); return true; }
   return false;

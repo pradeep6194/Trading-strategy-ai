@@ -100,3 +100,16 @@ One screen for all NSE F&O stocks (about 212). Analysis only: it places no order
   - **Before 09:15 or on a holiday:** the last session is shown.
   - **Caches (lab_kv):** `flow_universe` (the F&O list, read by streaming the instrument master and refreshed at expiry) and `flow_poi` (previous-day OI for the day).
 - **Local:** `FLOW_MOCK=1 npm start`, then open `/flow`. It runs on synthetic data with no network. Tests: `test-flow.js`.
+
+### PICK paper record (`flow_paper.js`, `flowpaper.yml`)
+Tests whether the page's `PICK` label means anything. Paper only: no orders are placed. The rules were fixed before any data, so the record cannot be tuned after the fact. Changing them later counts as a new trial.
+- **Entry:** 09:30–14:45 IST. In the minute a stock becomes `PICK-BULLISH#1-3`, a cash intraday long is bought at the ask. For `PICK-BEARISH#1-3`, a short is sold at the bid. Each stock and side is entered at most once a day.
+- **Exit:** at the card's stop, or at its t2 target, whichever is crossed first. Prices are checked once a minute, so a stop can fill beyond the stop level. Anything still open is closed at 15:15.
+- **Size:** risk of ₹2,500 per trade (0.5% of ₹5 lakh, as in the engine), capped at ₹5 lakh notional.
+- **Costs:** brokerage min(₹20, 0.03%) per order, STT 0.025% on the sell, NSE transaction charge, SEBI fee, stamp duty 0.003% on the buy, and 18% GST.
+- **Also recorded:** whether t1 was touched, and MFE/MAE in R. Other exits (at t1, trailing) can be tested later on the same data.
+- **Verdict:** the engine's rule (`ob_lib` `verdict`, 3 trials):
+  - **collecting:** under 30 closed trades.
+  - **candidate:** needs 100+ trades, an adjusted t, a bootstrap CI above 0, and both halves positive.
+- **Storage:** trades go to the `flow_trades` table and the report to `lab_kv` `flow_paper`. Open "📒 PICK PAPER" in the `/flow` header to see them.
+- **Schedule:** `ticker.yml` starts the run on weekdays. It runs the whole session and hands off to a new run near the 6-hour job limit. A trade left open by a crashed run is marked `void` the next day and kept out of the stats.

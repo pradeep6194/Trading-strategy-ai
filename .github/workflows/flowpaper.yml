@@ -1,0 +1,34 @@
+name: flow-pick-paper
+
+# PAPER ONLY. /flow page ke PICK (bullish/bearish #1-3) ko poore session paper par record karta hai (flow_paper.js).
+# Table flow_trades, report lab_kv flow_paper. Koi order nahi lagta.
+# Start: ticker.yml (weekday, har 20 min check) — koi run active na ho aur aaj success se khatam na hua ho.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: flowpaper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # 6 ghante ki limit: ~5h45m par khud naya run dispatch (handoff), isliye actions: write
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node flow_paper.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          # Upstox calls dheere: live engine bhi yahi token use karta hai
+          FLOW_GAP_MS: '250'

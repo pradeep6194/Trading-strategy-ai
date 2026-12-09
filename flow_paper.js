@@ -1,0 +1,115 @@
+// flow_paper.js — /flow page ke PICK ka PAPER record (flowpaper.yml, GitHub Actions; poora session). Koi order nahi lagta.
+// Niyam pehle se tay hain; baad mein badle to purana record bekaar (ek naya "trial" ginna padega):
+//  - 09:30-14:45 IST: jo stock PICK-BULLISH#1-3 / PICK-BEARISH#1-3 bane, usi minute bullish = long (ask par), bearish = short (bid par), cash intraday.
+//  - stop = card ka stop, target = t2 (card ka R:R isi tak). Har minute ka quote (bid/ask): stop ya target ke paar mila to usi bhav par exit
+//    (1-min polling: stop ke neeche se bhi bhar sakta hai — asli jaisa). 15:15 par jo khula hai, band.
+//  - size: risk Rs 2,500 (5 lakh ka 0.5%, engine jaisa) / (entry - stop), notional 5 lakh tak. Ek stock + side din mein ek hi baar.
+//  - kharcha: brokerage min(Rs 20, 0.03%) har order, STT 0.025% (sell), NSE txn 0.00297%, SEBI, stamp 0.003% (buy), GST 18%.
+//  - t1 chhua ya nahi aur MFE/MAE (R mein) bhi likhte hain, taaki doosre exit (t1 / trailing) isi data par parkhe ja sakein.
+// Faisla engine wale niyam (ob_lib verdict) se: 30 se kam = collecting; PASS (candidate) ke liye 100+ trades, adjusted t, CI > 0, dono aadhe plus.
+// Table flow_trades, report lab_kv flow_paper (/flow par "PICK paper").
+import { ist, mean, sum, tstat, verdict, CFG } from './ob_lib.js';
+
+export const P = { risk: CFG.capital * CFG.riskPct, cap: CFG.capital, from: 570, to: 885, exitAt: 915, end: 920 }; // 09:30, 14:45, 15:15, 15:20 IST
+export const RULES = 'PICK-BULLISH/BEARISH #1-3 (09:30-14:45) -> usi minute long (ask) / short (bid), cash intraday · stop = card ka stop · target = t2 · 15:15 par band · risk Rs ' + P.risk + '/trade · kharcha shamil';
+const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null), iso = (t) => new Date(t).toISOString();
+const dirOf = (t) => (t.side === 'long' ? 1 : -1), keyOf = (sym, sd) => sym + (sd === 'b' || sd === 'long' ? 'L' : 'S');
+
+export function eqCost(buy, sell) {
+  const brk = Math.min(20, 0.0003 * buy) + Math.min(20, 0.0003 * sell), txn = 0.0000297 * (buy + sell), sebi = 1e-6 * (buy + sell);
+  return brk + 0.00025 * sell + txn + sebi + 0.00003 * buy + 0.18 * (brk + txn + sebi);
+}
+export const newPicks = (rows, taken) => rows.filter((r) => typeof r.rule === 'string' && r.rule.startsWith('PICK-') && r.lv && !taken.has(keyOf(r.s, r.sd)));
+// q = { ltp, bid, ask }. Bhav stop ya target ke paar pehle hi ho (card purana) to trade nahi.
+export function openPick(row, q, now) {
+  const dir = row.sd === 'b' ? 1 : -1, lv = row.lv; if (!lv || !q) return null;
+  const entry = dir > 0 ? (q.ask > 0 ? q.ask : q.ltp) : q.bid > 0 ? q.bid : q.ltp; if (!(entry > 0)) return null;
+  const risk = dir * (entry - lv.stop); if (!(risk > 0) || dir * (lv.t2 - entry) <= 0) return null;
+  const qty = Math.floor(Math.min(P.risk / risk, P.cap / entry)); if (qty < 1) return null;
+  const d = ist(now).date;
+  return { id: `${d}-${row.s}-${dir > 0 ? 'L' : 'S'}`, d, sym: row.s, side: dir > 0 ? 'long' : 'short', rule: row.rule, rk: row.rk, cv: row.cv, score: row.S, build: row.b || null, oi_pct: row.oiP ?? null,
+    entry_at: iso(now), entry, stop: lv.stop, t1: lv.t1, t2: lv.t2, qty, risk: r2(risk), status: 'open', mfe_r: 0, mae_r: 0, t1_at: null,
+    extra: { ltp: q.ltp, bid: q.bid, ask: q.ask, rr: lv.rr, zone: lv.zone, ob: lv.ob, pct: row.pct, vw: row.vw } };
+}
+export function closeTrade(tr, px, reason, now) {
+  const dir = dirOf(tr), buy = (dir > 0 ? tr.entry : px) * tr.qty, sell = (dir > 0 ? px : tr.entry) * tr.qty, gross = dir * (px - tr.entry) * tr.qty, cost = eqCost(buy, sell);
+  Object.assign(tr, { status: 'closed', exit: px, exit_at: iso(now), reason, gross: r2(gross), cost: r2(cost), net: r2(gross - cost), r: r2((dir * (px - tr.entry)) / tr.risk), net_r: r2((gross - cost) / (tr.risk * tr.qty)) });
+  return tr;
+}
+// har minute: long bid par, short ask par dekho. Lauta: exit ka kaaran ya null.
+export function manageTrade(tr, q, now) {
+  if (tr.status !== 'open' || !q) return null; const dir = dirOf(tr), px = dir > 0 ? (q.bid > 0 ? q.bid : q.ltp) : q.ask > 0 ? q.ask : q.ltp; if (!(px > 0)) return null;
+  const r = (dir * (px - tr.entry)) / tr.risk; tr.mfe_r = r2(Math.max(tr.mfe_r || 0, r)); tr.mae_r = r2(Math.min(tr.mae_r || 0, r));
+  if (!tr.t1_at && dir * (px - tr.t1) >= 0) tr.t1_at = iso(now);
+  const reason = dir * (px - tr.stop) <= 0 ? 'stop' : dir * (px - tr.t2) >= 0 ? 'target' : ist(now).min >= P.exitAt ? 'eod' : null;
+  if (reason) closeTrade(tr, px, reason, now); return reason;
+}
+export const COLS = ['id', 'd', 'sym', 'side', 'rule', 'rk', 'cv', 'score', 'build', 'oi_pct', 'entry_at', 'entry', 'stop', 't1', 't2', 'qty', 'risk', 'status', 'exit_at', 'exit', 'reason', 'gross', 'cost', 'net', 'r', 'net_r', 'mfe_r', 'mae_r', 't1_at', 'extra'];
+export const toRow = (t) => ({ ...Object.fromEntries(COLS.map((k) => [k, t[k] ?? null])), updated_at: new Date().toISOString() });
+const slim = (t) => ({ sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
+// report: band trades (exit ke kram mein) ka hisaab. 'void' (run toota, exit ka bhav nahi) ginti mein alag, hisaab se bahar.
+export function reportOf(trades, now = Date.now()) {
+  const closed = trades.filter((t) => t.status === 'closed').sort((a, b) => (a.exit_at < b.exit_at ? -1 : 1)), nets = closed.map((t) => +t.net);
+  const st = (arr) => { const n = arr.map((t) => +t.net), w = n.filter((x) => x > 0), l = n.filter((x) => x <= 0);
+    return { n: n.length, tot: r2(sum(n)), avg: r2(mean(n)), win: n.length ? r2(w.length / n.length) : null, pf: l.length && sum(l) < 0 ? r2(sum(w) / -sum(l)) : null, t: r2(tstat(n)),
+      avgR: r2(mean(arr.map((t) => +t.net_r))), t1: arr.length ? r2(arr.filter((t) => t.t1_at).length / arr.length) : null }; };
+  const by = (f) => Object.fromEntries([...new Set(closed.map(f))].sort().map((k) => [k, st(closed.filter((t) => f(t) === k))]));
+  const v = verdict(nets, { trials: 3, minN: 30 }), today = ist(now).date, reasons = {};
+  for (const t of closed) reasons[t.reason] = (reasons[t.reason] || 0) + 1;
+  return { at: iso(now), rules: RULES, days: new Set(closed.map((t) => t.d)).size, all: st(closed), long: st(closed.filter((t) => t.side === 'long')), short: st(closed.filter((t) => t.side === 'short')),
+    byRank: by((t) => '#' + t.rk), reasons, void: trades.filter((t) => t.status === 'void').length,
+    verdict: { stage: v.stage, n: v.n, t: r2(v.t), tAdj: r2(v.tAdj), ciLo: r2(v.ciLo), h1: r2(v.h1), h2: r2(v.h2) },
+    open: trades.filter((t) => t.status === 'open').map(slim), today: trades.filter((t) => t.d === today).map(slim) };
+}
+// nakli trades (FLOW_MOCK page ke liye)
+export function mockTrades(now = Date.now()) {
+  const out = [], d0 = ist(now).date, syms = ['FORTIS', 'ICICIGI', 'UNOMINDA', 'FORCEMOT', 'TATAELXSI', 'CROMPTON', 'MAXHEALTH', 'IDEA'];
+  for (let i = 0; i < 16; i++) { const d = new Date(Date.parse(d0) - Math.floor(i / 6) * 864e5).toISOString().slice(0, 10), sd = i % 2 ? 'r' : 'b', e = 500 + i * 37, dir = sd === 'b' ? 1 : -1;
+    const tr = openPick({ s: syms[i % syms.length], sd, rule: `PICK-${sd === 'b' ? 'BULLISH' : 'BEARISH'}#${(i % 3) + 1}`, rk: (i % 3) + 1, cv: 70 + i, S: 0.5, lv: { stop: e - dir * e * 0.006, t1: e + dir * e * 0.008, t2: e + dir * e * 0.015, rr: 2.5 } }, { ltp: e, bid: e - 0.05, ask: e + 0.05 }, Date.parse(d + 'T04:30:00Z') + i * 6e5);
+    tr.d = d; tr.id = d + '-' + tr.sym + '-' + i; if (i < 2 && d === d0) { tr.mfe_r = 0.4; out.push(tr); continue; }
+    const px = [tr.stop - dir * 0.1, tr.t2 + dir * 0.1, tr.entry + dir * tr.risk * 0.3][i % 3]; if (i % 3 !== 0) tr.t1_at = tr.entry_at; closeTrade(tr, px, ['stop', 'target', 'eod'][i % 3], Date.parse(tr.entry_at) + 36e5); out.push(tr); }
+  return out;
+}
+
+// ───────────────────────── session runner (GitHub Actions) ─────────────────────────
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+async function handoff() { // 6 ghante ki job limit: naya run dispatch karke band; naya run DB se khule trades uthata hai
+  const repo = process.env.GITHUB_REPOSITORY, tok = process.env.GH_TOKEN; if (!repo || !tok) return false;
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/flowpaper.yml/dispatches`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'trading-lab-flow' }, body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main' }) }).catch((e) => ({ ok: false, status: e.message }));
+  log(r.ok ? 'handoff: naya flowpaper run dispatch kiya' : `handoff fail (${r.status}) — chalte rehte hain`); return r.ok;
+}
+async function main() {
+  const { sb } = await import('./sb.js'), F = await import('./flow.js'), T0 = Date.now(), MAX = +process.env.FLOW_MAX_MIN || 345;
+  const all = ((await sb.select('flow_trades', 'select=*&order=entry_at.asc')) || []).map((t) => ({ ...t, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, risk: +t.risk, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 }));
+  const today = ist(Date.now()).date, taken = new Set(all.filter((t) => t.d === today).map((t) => keyOf(t.sym, t.side)));
+  const stale = all.filter((t) => t.status === 'open' && t.d !== today); // pichhle din ka khula = us din run 15:15 se pehle toota; exit ka bhav nahi -> void (hisaab se bahar)
+  for (const t of stale) Object.assign(t, { status: 'void', reason: 'no_exit_data' }); if (stale.length) await sb.upsert('flow_trades', stale.map(toRow), 'id');
+  let open = all.filter((t) => t.status === 'open');
+  const publish = () => sb.upsert('lab_kv', [{ k: 'flow_paper', v: reportOf(all), updated_at: new Date().toISOString() }], 'k').catch((e) => log('report fail', e.message));
+  await publish(); log(`flow_trades: ${all.length} (aaj ${taken.size}, khule ${open.length})`);
+  for (;;) { // market khulne aur NIFTY ki aaj ki candle ka intezaar; nahi aayi to chhutti
+    const p = ist(Date.now()); if (p.dow === 0 || p.dow === 6) { log('weekend'); return; } if (p.min >= P.end) { log('session khatam'); return; }
+    if (p.min < 556) { await sleep(Math.min(5 * 60e3, (556 - p.min) * 60e3)); continue; }
+    if (await F.niftyToday().catch(() => false)) break; if (p.min > 585) { log('aaj NIFTY candles nahi — chhutti?'); return; } await sleep(60e3);
+  }
+  for (;;) {
+    const now = Date.now(), p = ist(now); if (p.min >= P.end) break;
+    await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle();
+    const S = F.flowState, changed = new Set();
+    if (S.phase === 'ready' && S.live && S.date === ist(now).date && now - S.quotedAt < 150e3) {
+      const qOf = (sym) => { const x = S.st.get(sym); return x && x.ltp > 0 ? { ltp: x.ltp, bid: x.bid, ask: x.ask } : null; };
+      for (const tr of open) { const why = manageTrade(tr, qOf(tr.sym), now); if (why) { changed.add(tr); log('EXIT', tr.sym, tr.side, why, tr.net); } else if (p.min % 5 === 0) changed.add(tr); }
+      if (p.min >= P.from && p.min <= P.to) for (const row of newPicks(F.snapshot().st, taken)) { const tr = openPick(row, qOf(row.s), now); if (!tr) continue;
+        taken.add(keyOf(row.s, row.sd)); all.push(tr); open.push(tr); changed.add(tr); log('PICK paper', tr.sym, tr.side, tr.rule, tr.entry, 'stop', tr.stop, 't2', tr.t2, 'qty', tr.qty); }
+      open = open.filter((t) => t.status === 'open');
+    } else log('data abhi nahi', S.phase, S.err || '', S.live ? '' : '(live nahi)');
+    if (changed.size) await sb.upsert('flow_trades', [...changed].map(toRow), 'id').catch((e) => log('save fail', e.message));
+    if ([...changed].some((t) => t.status === 'closed' || t.mfe_r === 0) || p.min % 10 === 0) await publish();
+    if ((Date.now() - T0) / 60e3 >= MAX && p.min < P.exitAt - 5 && (await handoff())) { await publish(); return; }
+    await sleep(60e3 - (Date.now() % 60e3) + 5e3);
+  }
+  // 15:20: quote na milne se jo khula reh gaya, aakhri bhav par band
+  const S = F.flowState; for (const tr of open) { const x = S.st.get(tr.sym), px = tr.side === 'long' ? x?.bid || x?.ltp : x?.ask || x?.ltp; if (px > 0) closeTrade(tr, px, 'eod', Date.now()); else Object.assign(tr, { status: 'void', reason: 'no_exit_data' }); }
+  if (open.length) await sb.upsert('flow_trades', open.map(toRow), 'id'); await publish(); log('din khatam:', JSON.stringify(reportOf(all).all));
+}
+if (process.argv[1] && process.argv[1].endsWith('flow_paper.js')) main().then(() => process.exit(0)).catch((e) => { console.error('FATAL', e); process.exit(1); });

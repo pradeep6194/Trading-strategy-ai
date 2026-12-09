@@ -10,3 +10,7 @@ on conflict(k) do update set n=lab_greek_fp.n+1,m5=lab_greek_fp.m5+(r5-lab_greek
 create or replace function lab_cleanup() returns void language sql as $$
 delete from lab_trades where strategy_id in(select id from lab_strategies where stage in('rejected','paused') and updated_at<now()-interval '14 days');
 delete from lab_greek_fp where n<3 and last_seen<now()-interval '30 days' $$;
+-- /flow PICK paper record (flow_paper.js)
+create table if not exists flow_trades(id text primary key,d date not null,sym text not null,side text not null,rule text,rk int,cv numeric,score numeric,build text,oi_pct numeric,entry_at timestamptz,entry numeric,stop numeric,t1 numeric,t2 numeric,qty int,risk numeric,status text not null default 'open',exit_at timestamptz,exit numeric,reason text,gross numeric,cost numeric,net numeric,r numeric,net_r numeric,mfe_r numeric,mae_r numeric,t1_at timestamptz,extra jsonb,updated_at timestamptz default now());
+create index if not exists flow_trades_d on flow_trades(d);
+alter table flow_trades enable row level security;

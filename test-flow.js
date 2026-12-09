@@ -91,4 +91,33 @@ ok((await call('/api/flow/s/NOPE')).st === 404, 'anjaan stock 404');
 ok((await call('/api/summary')).handled === false, 'baaki routes server.js ke paas');
 ok(!fs.readFileSync(new URL('./flow.html', import.meta.url), 'utf8').includes('order-block.com'), 'page kisi aur site ka naam nahi leta');
 
+
+// ── PICK paper (flow_paper.js) ──
+const FP = await import('./flow_paper.js');
+const c1 = FP.eqCost(100000, 101000); ok(c1 > 60 && c1 < 110, 'kharcha 1 lakh intraday round-trip ~Rs 60-110: ' + c1.toFixed(1));
+const pk = (sd, lv, extra = {}) => ({ s: 'ABC', sd, rule: sd === 'b' ? 'PICK-BULLISH#1' : 'PICK-BEARISH#2', rk: sd === 'b' ? 1 : 2, cv: 80, S: 0.5, lv, ...extra });
+const t0 = Date.parse('2026-12-08T10:00:00+05:30');
+const L = FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104, rr: 2 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0);
+ok(L && L.side === 'long' && L.entry === 100.05 && L.qty === Math.floor(2500 / 2.05) && L.d === '2026-12-08' && L.id === '2026-12-08-ABC-L', 'long ask par, risk Rs 2500 se qty');
+const Sx = FP.openPick(pk('r', { stop: 102, t1: 98, t2: 96, rr: 2 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0);
+ok(Sx && Sx.side === 'short' && Sx.entry === 99.95 && Sx.risk === 2.05, 'short bid par');
+ok(FP.openPick(pk('b', { stop: 101, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0) === null, 'stop galat taraf = trade nahi');
+ok(FP.openPick(pk('b', { stop: 90, t1: 95, t2: 99 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0) === null, 'bhav t2 ke paar = trade nahi');
+ok(FP.openPick(pk('b', { stop: 99.9, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 99.98 }, t0).qty === Math.floor(500000 / 99.98), 'notional 5 lakh tak');
+ok(FP.manageTrade(L, { ltp: 101, bid: 100.9, ask: 101.1 }, t0 + 6e4) === null && L.mfe_r > 0.4 && !L.t1_at, 'beech mein: khula, MFE');
+ok(FP.manageTrade(L, { ltp: 102.2, bid: 102.1, ask: 102.3 }, t0 + 12e4) === null && L.t1_at, 't1 chhua (bid par)');
+ok(FP.manageTrade(L, { ltp: 97.5, bid: 97.4, ask: 97.6 }, t0 + 18e4) === 'stop' && L.exit === 97.4 && L.net < L.gross && L.gross < 0, 'stop: bid par (gap = stop se neeche), kharcha ghata');
+ok(FP.manageTrade(Sx, { ltp: 95.9, bid: 95.8, ask: 95.95 }, t0 + 6e4) === 'target' && Sx.exit === 95.95 && Sx.net > 0, 'short target: ask par');
+const E1 = FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0);
+ok(FP.manageTrade(E1, { ltp: 100.5, bid: 100.45, ask: 100.55 }, Date.parse('2026-12-08T15:15:00+05:30')) === 'eod' && E1.reason === 'eod', '15:15 par band');
+ok(FP.manageTrade(E1, { ltp: 1 }, t0) === null, 'band trade dobara nahi chhuta');
+const taken = new Set(['ABCL']), prow = [pk('b', { stop: 1 }), pk('r', { stop: 1 }), { s: 'X', sd: 'b', rule: 'WATCH', lv: {} }, { s: 'Y', sd: 'b', rule: 'PICK-BULLISH#3' }];
+ok(FP.newPicks(prow, taken).map((r) => r.s + r.sd).join() === 'ABCr', 'naya PICK: din mein stock+side ek baar, WATCH nahi, levels zaroori');
+const R = FP.reportOf([L, Sx, E1, { ...L, id: 'v', status: 'void' }], t0);
+ok(R.all.n === 3 && R.void === 1 && R.verdict.stage === 'collecting' && R.long.n === 2 && R.short.n === 1 && R.reasons.stop === 1 && R.today.length === 4, 'report: band trades ka hisaab, void alag');
+ok(Math.abs(R.all.tot - (L.net + Sx.net + E1.net)) < 0.02, 'report total = net ka jod');
+const row = FP.toRow(L); ok(FP.COLS.every((k) => k in row) && row.updated_at, 'DB row ke saare columns');
+const pp = await call('/api/flow/paper'), PJ = JSON.parse(pp.body); ok(pp.st === 200 && PJ.all.n > 0 && PJ.rules && PJ.verdict, '/api/flow/paper (mock)');
+ok(F.flowState && typeof F.settle === 'function' && (await F.niftyToday()) === true, 'runner ke liye state exports');
+
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
