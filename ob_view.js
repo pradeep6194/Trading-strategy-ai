@@ -14,7 +14,7 @@ h1{font-size:18px;margin:4px 0}h2{font-size:13px;color:var(--mut);text-transform
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 4px;border-bottom:1px solid #262b36;text-align:left}th{color:var(--mut);font-weight:500}.tag{padding:1px 7px;border-radius:6px;font-size:12px}
 .tt td,.tt th{padding:3px 4px;font-size:12.5px}.tt td:first-child{color:var(--mut);width:70px}
 .stale{background:#3a2a10;color:var(--y);padding:6px 10px;border-radius:8px;margin:8px 0}
-</style></head><body><div class="mut"><a href="/" style="color:var(--b)">← Strategy Lab</a> · <a href="/flow" style="color:var(--b)">Market Flow →</a></div><h1>Option Buying <span class="chip y">PAPER ONLY</span></h1><div id="hdr" class="mut">loading…</div><div id="root"></div>
+</style></head><body><div class="mut"><a href="/" style="color:var(--b)">← Strategy Lab</a> · <a href="/flow" style="color:var(--b)">Market Flow →</a> · <a href="/flow-opt" style="color:var(--b)">Flow Options →</a></div><h1>Option Buying <span class="chip y">PAPER ONLY</span></h1><div id="hdr" class="mut">loading…</div><div id="root"></div>
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const cls=x=>x>0.15?'g':x<-0.15?'r':'mut',inr=x=>(x<0?'-':'')+'₹'+Math.abs(Math.round(x)).toLocaleString('en-IN');

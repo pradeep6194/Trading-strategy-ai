@@ -81,9 +81,9 @@ export function scanBars(tr, bars, now) {
 }
 export const COLS = ['id', 'd', 'sym', 'side', 'rule', 'rk', 'cv', 'score', 'build', 'oi_pct', 'entry_at', 'entry', 'stop', 't1', 't2', 'qty', 'risk', 'status', 'exit_at', 'exit', 'reason', 'gross', 'cost', 'net', 'r', 'net_r', 'mfe_r', 'mae_r', 't1_at', 'extra'];
 export const toRow = (t) => ({ ...Object.fromEntries(COLS.map((k) => [k, t[k] ?? null])), updated_at: new Date().toISOString() });
-const slim = (t) => ({ d: t.d, qty: t.qty, via: t.extra?.via || null, cur: t.extra?.cur ?? null, upnl: t.extra?.upnl ?? null, cur_r: t.extra?.cur_r ?? null, sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
+const slim = (t) => ({ opt: t.extra?.opt || undefined, spot: t.extra?.spot_cur ?? undefined, d: t.d, qty: t.qty, via: t.extra?.via || null, cur: t.extra?.cur ?? null, upnl: t.extra?.upnl ?? null, cur_r: t.extra?.cur_r ?? null, sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
 // report: band trades (exit ke kram mein) ka hisaab. 'void' (run toota, exit ka bhav nahi) ginti mein alag, hisaab se bahar.
-export function reportOf(trades, now = Date.now()) {
+export function reportOf(trades, now = Date.now(), { rules = RULES } = {}) {
   const closed = trades.filter((t) => t.status === 'closed').sort((a, b) => (a.exit_at < b.exit_at ? -1 : 1)), nets = closed.map((t) => +t.net);
   const st = (arr) => { const n = arr.map((t) => +t.net), w = n.filter((x) => x > 0), l = n.filter((x) => x <= 0);
     return { n: n.length, tot: r2(sum(n)), avg: r2(mean(n)), win: n.length ? r2(w.length / n.length) : null, pf: l.length && sum(l) < 0 ? r2(sum(w) / -sum(l)) : null, t: r2(tstat(n)),
@@ -91,7 +91,7 @@ export function reportOf(trades, now = Date.now()) {
   const by = (f) => Object.fromEntries([...new Set(closed.map(f))].sort().map((k) => [k, st(closed.filter((t) => f(t) === k))]));
   const v = verdict(nets, { trials: 3, minN: 30 }), today = ist(now).date, reasons = {};
   for (const t of closed) reasons[t.reason] = (reasons[t.reason] || 0) + 1;
-  return { at: iso(now), rules: RULES, days: new Set(closed.map((t) => t.d)).size, all: st(closed), long: st(closed.filter((t) => t.side === 'long')), short: st(closed.filter((t) => t.side === 'short')),
+  return { at: iso(now), rules, days: new Set(closed.map((t) => t.d)).size, all: st(closed), long: st(closed.filter((t) => t.side === 'long')), short: st(closed.filter((t) => t.side === 'short')),
     byRank: by((t) => '#' + t.rk), reasons, void: trades.filter((t) => t.status === 'void').length,
     verdict: { stage: v.stage, n: v.n, t: r2(v.t), tAdj: r2(v.tAdj), ciLo: r2(v.ciLo), h1: r2(v.h1), h2: r2(v.h2) },
     live: (() => { const td = trades.filter((t) => t.d === today), cl = td.filter((t) => t.status === 'closed'), op = td.filter((t) => t.status === 'open');
@@ -125,6 +125,14 @@ async function main() {
   let open = all.filter((t) => t.status === 'open');
   const publish = () => sb.upsert('lab_kv', [{ k: 'flow_paper', v: reportOf(all), updated_at: new Date().toISOString() }], 'k').catch((e) => log('report fail', e.message));
   await publish(); log(`flow_trades: ${all.length} (aaj ${taken.size}, khule ${open.length})`);
+  // options book (/flow-opt): wahi PICK, ATM option kharid
+  const OPT = await import('./flow_opt.js'), num = (t) => ({ ...t, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, risk: +t.risk, qty: +t.qty, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
+  const oall = ((await sb.select('flow_opt_trades', 'select=*&order=entry_at.asc').catch((e) => (log('flow_opt_trades', e.message), []))) || []).map(num);
+  const otaken = new Set(oall.filter((t) => t.d === today).map((t) => OPT.optKeyOf(t.sym, t.side))), otry = new Map();
+  const ostale = oall.filter((t) => t.status === 'open' && t.d !== today); for (const t of ostale) Object.assign(t, { status: 'void', reason: 'no_exit_data' }); if (ostale.length) await sb.upsert('flow_opt_trades', ostale.map(OPT.optRow), 'id');
+  let oopen = oall.filter((t) => t.status === 'open'), oq = new Map(), lastOq = 0;
+  const opublish = () => sb.upsert('lab_kv', [{ k: 'flow_opt_paper', v: reportOf(oall, Date.now(), { rules: OPT.OPT_RULES }), updated_at: new Date().toISOString() }], 'k').catch((e) => log('opt report fail', e.message));
+  await opublish(); log(`flow_opt_trades: ${oall.length} (khule ${oopen.length})`);
   for (;;) { // market khulne aur NIFTY ki aaj ki candle ka intezaar; nahi aayi to chhutti
     const p = ist(Date.now()); if (p.dow === 0 || p.dow === 6) { log('weekend'); return; } if (p.min >= P.end) { log('session khatam'); return; }
     if (p.min < 556) { await sleep(Math.min(5 * 60e3, (556 - p.min) * 60e3)); continue; }
@@ -137,32 +145,47 @@ async function main() {
   let resized = false, lastSweep = 0, lastRefresh = 0, lastScan = 0, lastPub = Date.now(), lastSave = Date.now(), lastLog = 0;
   for (;;) {
     const now = Date.now(), p = ist(now); if (p.min >= P.end) break;
-    if (now - lastRefresh >= 60e3) { lastRefresh = now; await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle(); if (feed && F.flowState.phase === 'ready') feed.add(F.feedKeys()); }
-    const S = F.flowState, fl = !!feed?.live(now), changed = new Set(); let closedOrNew = false;
+    if (now - lastRefresh >= 60e3) { lastRefresh = now; await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle(); if (feed && F.flowState.phase === 'ready') feed.add([...F.feedKeys(), ...oopen.map((t) => t.opt_key)]); }
+    const S = F.flowState, fl = !!feed?.live(now), changed = new Set(), ochanged = new Set(); let closedOrNew = false, oclosedOrNew = false;
+    if (oopen.length && now - lastOq >= 60e3) { lastOq = now; try { const Q = await F.quoteMap(oopen.map((t) => t.opt_key)); oq = new Map(); for (const [k, q] of Q) oq.set(k, { ltp: q.last_price, bid: q.depth?.buy?.[0]?.price || 0, ask: q.depth?.sell?.[0]?.price || 0 }); } catch (e) { log('opt quotes', e.message); } }
+    const optQ = (tr) => feed?.fresh(tr.opt_key, now, 20e3) || (now - lastOq < 150e3 ? oq.get(tr.opt_key) : null) || null;
     if (!resized && S.phase === 'ready') { resized = true; const ch = all.filter((t) => resize(t, S.st.get(t.sym)?.lot)); // ek baar: purane trades futures 1 lot par
       if (ch.length) { log('futures 1 lot par dobara gine:', ch.length); await sb.upsert('flow_trades', ch.map(toRow), 'id').catch((e) => log('save fail', e.message)); await publish(); } }
     const restOk = S.live && S.date === ist(now).date && now - S.quotedAt < 150e3;
     if (S.phase === 'ready' && S.live && S.date === ist(now).date && (fl || restOk)) {
       const qOf = (sym) => { const x = S.st.get(sym); return x && x.ltp > 0 ? { ltp: x.ltp, bid: x.bid, ask: x.ask } : null; };
-      if (now - lastSweep >= 60e3 && open.length) { lastSweep = now; // 1-min bars: beech mein chhua stop/target (aur restart ka gap)
-        for (const tr of open) { const x = S.st.get(tr.sym); if (!x) continue; const bars = await F.bars1m(x.eq).catch((e) => (log('1m', tr.sym, e.message), null)); if (!bars) continue;
-          const why = scanBars(tr, bars.map((b) => b.slice(0, 5)), Date.now()); if (why) { changed.add(tr); closedOrNew = true; log('EXIT', tr.sym, tr.side, why, tr.exit, tr.net, '(1-min bar)'); } }
-        open = open.filter((t) => t.status === 'open'); }
+      if (now - lastSweep >= 60e3 && (open.length || oopen.length)) { lastSweep = now; // 1-min bars: beech mein chhua stop/target (aur restart ka gap)
+        const B = new Map(); for (const sym of new Set([...open, ...oopen].map((t) => t.sym))) { const x = S.st.get(sym); if (!x) continue; const bars = await F.bars1m(x.eq).catch((e) => (log('1m', sym, e.message), null)); if (bars) B.set(sym, bars.map((b) => b.slice(0, 5))); }
+        for (const tr of open) { const bars = B.get(tr.sym); if (!bars) continue;
+          const why = scanBars(tr, bars, Date.now()); if (why) { changed.add(tr); closedOrNew = true; log('EXIT', tr.sym, tr.side, why, tr.exit, tr.net, '(1-min bar)'); } }
+        for (const tr of oopen) { const bars = B.get(tr.sym); if (!bars) continue; const hit = OPT.barHit(tr, bars, Date.now()); if (!hit) continue;
+          const why = OPT.manageOpt(tr, S.st.get(tr.sym)?.ltp, optQ(tr), Date.now(), hit); if (why) { ochanged.add(tr); oclosedOrNew = true; log('OPT EXIT', tr.sym, tr.extra?.opt, why, tr.exit, tr.net, '(1-min bar)'); } }
+        open = open.filter((t) => t.status === 'open'); oopen = oopen.filter((t) => t.status === 'open'); }
+      for (const tr of oopen) { const why = OPT.manageOpt(tr, S.st.get(tr.sym)?.ltp, optQ(tr), now); if (why) { ochanged.add(tr); oclosedOrNew = true; log('OPT EXIT', tr.sym, tr.extra?.opt, why, tr.exit, tr.net); } }
+      oopen = oopen.filter((t) => t.status === 'open');
       for (const tr of open) { const why = manageTrade(tr, qOf(tr.sym), now); if (why) { changed.add(tr); closedOrNew = true; log('EXIT', tr.sym, tr.side, why, tr.net, fl ? '(live tick)' : '(minute)'); } }
-      if (now - lastSave >= 60e3) { lastSave = now; for (const tr of open) changed.add(tr); } // live P&L har minute DB mein
-      if (now - lastScan >= (fl ? 15e3 : 55e3) && p.min >= P.from && p.min <= P.to) { lastScan = now;
-        for (const row of newPicks(F.snapshot().st, taken)) { const tr = openPick(row, qOf(row.s), now, S.st.get(row.s)?.lot); if (!tr) continue;
+      if (now - lastSave >= 60e3) { lastSave = now; for (const tr of open) changed.add(tr); for (const tr of oopen) ochanged.add(tr); } // live P&L har minute DB mein
+      if (now - lastScan >= (fl ? 15e3 : 55e3) && p.min >= P.from && p.min <= P.to) { lastScan = now; const snapRows = F.snapshot().st;
+        for (const row of newPicks(snapRows, otaken).filter((r) => (otry.get(OPT.optKeyOf(r.s, r.sd)) || 0) < 3)) { const k = OPT.optKeyOf(row.s, row.sd), x = S.st.get(row.s); if (!x) continue;
+          try { const o = await OPT.fetchAtm(F.upstoxGet, x.eq, row.sd === 'b' ? 'CE' : 'PE', now); const tr = OPT.openOpt(row, o, Date.now(), x.lot); otaken.add(k); // illiquid / expiry nahi = aaj nahi
+            if (!tr) { log('OPT skip', row.s, row.rule, o ? `spread ${o.bid}/${o.ask}` : 'chain nahi'); continue; }
+            oall.push(tr); oopen.push(tr); ochanged.add(tr); oclosedOrNew = true; feed?.add([tr.opt_key]); log('OPT PICK', tr.sym, tr.extra.opt, 'prem', tr.entry, 'qty', tr.qty, 'spot', tr.spot_entry);
+          } catch (e) { otry.set(k, (otry.get(k) || 0) + 1); log('OPT fail', row.s, e.message); } }
+        for (const row of newPicks(snapRows, taken)) { const tr = openPick(row, qOf(row.s), now, S.st.get(row.s)?.lot); if (!tr) continue;
           taken.add(keyOf(row.s, row.sd)); all.push(tr); open.push(tr); changed.add(tr); closedOrNew = true; log('PICK paper', tr.sym, tr.side, tr.rule, tr.entry, 'stop', tr.stop, 't2', tr.t2, 'qty', tr.qty, fl ? '(live tick)' : '(minute)'); } }
       open = open.filter((t) => t.status === 'open');
     } else if (now - lastLog > 60e3) { lastLog = now; log('data abhi nahi', S.phase, S.err || '', S.live ? '' : '(live nahi)', feed ? JSON.stringify(feed.status()) : ''); }
     if (changed.size) await sb.upsert('flow_trades', [...changed].map(toRow), 'id').catch((e) => log('save fail', e.message));
-    if (closedOrNew || now - lastPub >= 60e3) { lastPub = now; await publish(); }
-    if ((Date.now() - T0) / 60e3 >= MAX && p.min < P.exitAt - 5 && (await handoff())) { feed?.stop(); await publish(); return; }
+    if (ochanged.size) await sb.upsert('flow_opt_trades', [...ochanged].map(OPT.optRow), 'id').catch((e) => log('opt save fail', e.message));
+    if (closedOrNew || oclosedOrNew || now - lastPub >= 60e3) { lastPub = now; await publish(); await opublish(); }
+    if ((Date.now() - T0) / 60e3 >= MAX && p.min < P.exitAt - 5 && (await handoff())) { feed?.stop(); await publish(); await opublish(); return; }
     await sleep(fl ? 1000 : Math.max(1000, 60e3 - (Date.now() % 60e3) + 5e3));
   }
   feed?.stop();
   // 15:20: quote na milne se jo khula reh gaya, aakhri bhav par band
   const S = F.flowState; for (const tr of open) { const x = S.st.get(tr.sym), px = tr.side === 'long' ? x?.bid || x?.ltp : x?.ask || x?.ltp; if (px > 0) closeTrade(tr, px, 'eod', Date.now()); else Object.assign(tr, { status: 'void', reason: 'no_exit_data' }); }
-  if (open.length) await sb.upsert('flow_trades', open.map(toRow), 'id'); await publish(); log('din khatam:', JSON.stringify(reportOf(all).all));
+  if (open.length) await sb.upsert('flow_trades', open.map(toRow), 'id'); await publish();
+  for (const tr of oopen) { const q = (feed && feed.q.get(tr.opt_key)) || oq.get(tr.opt_key), sp = S.st.get(tr.sym)?.ltp; if (q && (q.bid > 0 || q.ltp > 0)) OPT.closeOpt(tr, Math.round((q.bid > 0 ? q.bid : q.ltp * 0.994) * 100) / 100, 'eod', Date.now(), sp); else Object.assign(tr, { status: 'void', reason: 'no_exit_data' }); }
+  if (oopen.length) await sb.upsert('flow_opt_trades', oopen.map(OPT.optRow), 'id'); await opublish(); log('din khatam:', JSON.stringify(reportOf(all).all));
 }
 if (process.argv[1] && process.argv[1].endsWith('flow_paper.js')) main().then(() => process.exit(0)).catch((e) => { console.error('FATAL', e); process.exit(1); });

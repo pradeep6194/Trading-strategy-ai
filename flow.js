@@ -240,6 +240,9 @@ export function applyTicks(feed, keys, now = Date.now()) {
 }
 // 1-minute candles aaj ke (PICK paper: chhoote stop/target pakadne ke liye)
 export const bars1m = async (key) => candles((await upGet(`/v3/historical-candle/intraday/${enc(key)}/minutes/1`)).data?.candles);
+// options PICK paper (flow_opt.js) ke liye: wahi rate-limited Upstox client
+export const upstoxGet = (path) => upGet(path);
+export const quoteMap = (keys) => quotes(keys);
 export const feedKeys = () => [...[...S.st.values()].flatMap((x) => [x.eq, x.fut]), S.idx?.eq].filter(Boolean);
 export const flowState = S;
 export const settle = async () => { while (S.busy) await S.busy; };
@@ -282,8 +285,10 @@ function send(req, res, obj, status = 200) {
 }
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
-  if (p === '/flow') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
+  if (p === '/flow' || p === '/flow-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
   if (p === '/api/flow') { await refresh(); if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, S.snap); return true; }
+  if (p === '/api/flow/optpaper') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), FO = await import('./flow_opt.js'); v = FP.reportOf(FO.mockOptTrades(), Date.now(), { rules: FO.OPT_RULES }); } else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+    send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   const m = p.match(/^\/api\/flow\/s\/([^/]+)$/);
