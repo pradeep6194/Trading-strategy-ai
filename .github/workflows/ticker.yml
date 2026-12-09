@@ -40,6 +40,9 @@ jobs:
               # Option-buying paper engine (optionbuy.yml): poore session ka ek run. Aaj success ho chuka (session poora / holiday) to dobara nahi.
               ob=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/optionbuy.yml/runs?per_page=10" --jq "[.workflow_runs[]|select(.status!=\"completed\" or (.conclusion==\"success\" and (.created_at|startswith(\"$(date -u +%F)\"))))]|length" || echo 1)
               if [ "$ob" = "0" ]; then gh workflow run optionbuy.yml --repo "$GITHUB_REPOSITORY" --ref main -f mode=live && echo "optionbuy start"; fi
+              # /flow PICK paper record (flowpaper.yml): wahi niyam — active run nahi aur aaj success nahi to start.
+              fp=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/flowpaper.yml/runs?per_page=10" --jq "[.workflow_runs[]|select(.status!=\"completed\" or (.conclusion==\"success\" and (.created_at|startswith(\"$(date -u +%F)\"))))]|length" || echo 1)
+              if [ "$fp" = "0" ]; then gh workflow run flowpaper.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "flowpaper start"; fi
             fi
             [ $(( $(date +%s) + 20*60 )) -ge $end ] && break
             sleep 1200
