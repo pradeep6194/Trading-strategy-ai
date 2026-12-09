@@ -105,8 +105,8 @@ One screen for all NSE F&O stocks (about 212). Analysis only: it places no order
 Tests whether the page's `PICK` label means anything. Paper only: no orders are placed. The rules were fixed before any data, so the record cannot be tuned after the fact. Changing them later counts as a new trial.
 - **Entry:** 09:30–14:45 IST. In the minute a stock becomes `PICK-BULLISH#1-3`, a cash intraday long is bought at the ask. For `PICK-BEARISH#1-3`, a short is sold at the bid. Each stock and side is entered at most once a day.
 - **Exit:** at the card's stop, or at its t2 target, whichever is crossed first. Prices are checked once a minute, so a stop can fill beyond the stop level. Anything still open is closed at 15:15.
-- **Size:** risk of ₹2,500 per trade (0.5% of ₹5 lakh, as in the engine), capped at ₹5 lakh notional.
-- **Costs:** brokerage min(₹20, 0.03%) per order, STT 0.025% on the sell, NSE transaction charge, SEBI fee, stamp duty 0.003% on the buy, and 18% GST.
+- **Size:** one lot of the stock's futures, using the NSE lot size. Prices and levels come from the cash chart, since the futures basis moves almost in step intraday. Until the first day (9 Dec 2026), size was ₹2,500 risk in cash shares; that day's trades were recomputed at one futures lot at the same prices.
+- **Costs (futures):** brokerage min(₹20, 0.03%) per order, STT 0.02% on the sell, NSE transaction charge 0.00173%, SEBI fee, stamp duty 0.002% on the buy, and 18% GST. Open trades also show a live P&L: the cost of closing now at the bid (long) or ask (short).
 - **Also recorded:** whether t1 was touched, and MFE/MAE in R. Other exits (at t1, trailing) can be tested later on the same data.
 - **Verdict:** the engine's rule (`ob_lib` `verdict`, 3 trials):
   - **collecting:** under 30 closed trades.
