@@ -14,7 +14,8 @@ export const OPT_RULES = 'PICK-BULLISH/BEARISH #1-3 (09:30-14:45) -> ATM CE (bul
 export const MAX_SPREAD = 0.15;
 const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null), iso = (t) => new Date(t).toISOString();
 const dirOf = (t) => (t.side === 'long' ? 1 : -1);
-export const optKeyOf = (sym, sd) => sym + (sd === 'b' || sd === 'long' ? 'C' : 'P');
+// newPicks (flow_paper) isi key se 'aaj le liya' dekhta hai — dono ek hi format: SYM + L/S
+export const optKeyOf = (sym, sd) => sym + (sd === 'b' || sd === 'long' ? 'L' : 'S');
 
 // expiry: contracts = [{expiry}] -> sabse nazdeek jisme >= 3 din bache
 export function chooseExpiry(contracts, now) {
