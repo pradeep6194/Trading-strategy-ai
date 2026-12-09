@@ -1,0 +1,272 @@
+// flow.js — "Market Flow" page (/flow): NSE F&O stocks ka live flow, ek screen par.
+//   Baayein: har stock ki aaj ki line (5-min) -> beech ka column (bullish upar, bearish neeche) -> top-20 tiles (volume profile)
+//   -> top-3 picks (support/resistance, order block, R:R). Tile par click = detail (5-min candles, VWAP, OB, S/R).
+// Data: Upstox (UPSTOX_ANALYTICS_TOKEN). Render server khud laata hai, sirf jab page khula ho (lazy, koi background timer nahi):
+//   - pehli baar (ya din badalne par): har stock ki 5-min candles + futures ka pichhle din ka OI (lab_kv flow_poi mein din bhar cache)
+//   - phir har ~60s: sab stocks + futures ke quotes (100-100 ke batch, ~5 calls) se candles aage badhti hain
+//   Live engine (GitHub Actions) bhi yahi token chalata hai, isliye calls 5/s se zyada nahi (FLOW_GAP_MS).
+// Sirf analysis: koi order nahi lagta. Score aur levels ek andaaza hain (neeche analyze/levelsOf), koi pakka signal nahi.
+// FLOW_MOCK=1: bina network ke nakli data (local test / screenshot).
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { Readable } from 'node:stream';
+import { ist } from './ob_lib.js';
+import { sb } from './sb.js';
+
+const UP = 'https://api.upstox.com', MASTER = 'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz';
+const IDX = { key: 'NSE_INDEX|Nifty 50', s: 'NIFTY 50' };
+export const OPEN = 555, CLOSE = 930, SLOTS = 75; // 09:15..15:30 IST, 5-min bars
+export const TOP = 20, PICKS = 3;
+const GAP = +process.env.FLOW_GAP_MS || 200, QUOTE_EVERY = 55e3, MOCK = process.env.FLOW_MOCK === '1';
+const SB = () => !!process.env.SUPABASE_URL;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const enc = encodeURIComponent;
+const fin = (x) => typeof x === 'number' && Number.isFinite(x);
+const rd = (x, d = 2) => (fin(x) ? +x.toFixed(d) : null);
+const dayMs = (d) => Date.parse(d + 'T00:00:00+05:30');
+const addD = (d, n) => new Date(dayMs(d) + n * 864e5 + 6 * 3600e3).toISOString().slice(0, 10);
+
+// sector (tile/detail par dikhane ke liye; jo yahan nahi, uska khaali)
+const SECT = `BANK:AXISBANK,HDFCBANK,ICICIBANK,KOTAKBANK,SBIN,INDUSINDBK,FEDERALBNK,BANDHANBNK,BANKBARODA,BANKINDIA,CANBK,PNB,UNIONBANK,INDIANB,IDFCFIRSTB,AUBANK,RBLBANK,YESBANK
+FINANCE:BAJFINANCE,BAJAJFINSV,CHOLAFIN,SHRIRAMFIN,MUTHOOTFIN,MANAPPURAM,LICHSGFIN,PNBHOUSING,PFC,RECLTD,IRFC,IREDA,HUDCO,LTF,SBICARD,JIOFIN,ABCAPITAL,SAMMAANCAP,IIFL,POONAWALLA,BAJAJHLDNG,360ONE
+CAPITAL MKT:ANGELONE,BSE,CDSL,CAMS,KFINTECH,MCX,HDFCAMC,NUVAMA,MOTILALOFS,IEX
+INSURANCE:HDFCLIFE,SBILIFE,ICICIGI,ICICIPRULI,LICI,MFSL,POLICYBZR
+IT:INFY,TCS,HCLTECH,WIPRO,TECHM,LTIM,LTM,MPHASIS,COFORGE,PERSISTENT,KPITTECH,TATAELXSI,OFSS,TATATECH,CYIENT,BSOFT,SONATSOFTW
+PHARMA:SUNPHARMA,CIPLA,DRREDDY,DIVISLAB,LUPIN,AUROPHARMA,ALKEM,TORNTPHARM,ZYDUSLIFE,GLENMARK,BIOCON,LAURUSLABS,MANKIND,SYNGENE,PPLPHARMA,GRANULES,IPCALAB,ABBOTINDIA
+HEALTHCARE:APOLLOHOSP,FORTIS,MAXHEALTH
+AUTO:MARUTI,M&M,TATAMOTORS,TMPV,TMCV,BAJAJ-AUTO,HEROMOTOCO,EICHERMOT,TVSMOTOR,ASHOKLEY,BHARATFORG,MOTHERSON,BOSCHLTD,EXIDEIND,SONACOMS,UNOMINDA,TIINDIA,FORCEMOT,MRF,BALKRISIND,APOLLOTYRE
+FMCG:HINDUNILVR,ITC,NESTLEIND,BRITANNIA,DABUR,MARICO,GODREJCP,COLPAL,TATACONSUM,VBL,UNITDSPR,RADICO,PATANJALI,UBL
+METAL:TATASTEEL,JSWSTEEL,HINDALCO,VEDL,SAIL,NMDC,NATIONALUM,JINDALSTEL,HINDZINC,APLAPOLLO,HINDCOPPER
+OIL & GAS:RELIANCE,ONGC,IOC,BPCL,HINDPETRO,GAIL,OIL,PETRONET,IGL,MGL
+POWER:NTPC,POWERGRID,TATAPOWER,ADANIGREEN,ADANIENSOL,JSWENERGY,NHPC,TORNTPOWER,ADANIPOWER,SUZLON,INOXWIND,CESC,SJVN
+CAPITAL GOODS:BHEL,SIEMENS,ABB,CGPOWER,CUMMINSIND,HAL,BEL,BDL,MAZDOCK,POLYCAB,KEI,SOLARINDS,TITAGARH,COCHINSHIP,HFCL
+INFRA:LT,ADANIENT,ADANIPORTS,GMRAIRPORT,RVNL,NBCC,NCC,IRCON,CONCOR,DELHIVERY
+CONSUMER:TITAN,KALYANKJIL,HAVELLS,VOLTAS,BLUESTARCO,CROMPTON,DIXON,AMBER,PGEL,KAYNES,PAGEIND,TRENT,DMART,NYKAA,ETERNAL,SWIGGY,JUBLFOOD,INDHOTEL,IRCTC,NAUKRI,PAYTM,INDIGO,ABFRL
+CEMENT:ULTRACEMCO,SHREECEM,AMBUJACEM,DALBHARAT,GRASIM,ACC,RAMCOCEM
+REALTY:DLF,GODREJPROP,LODHA,OBEROIRLTY,PRESTIGE,PHOENIXLTD
+TELECOM:BHARTIARTL,IDEA,INDUSTOWER,TATACOMM
+CHEMICALS:SRF,PIIND,UPL,PIDILITIND,ASIANPAINT,TATACHEM,SUPREMEIND,ASTRAL,DEEPAKNTR,AARTIIND,COROMANDEL,CHAMBLFERT`;
+export const SECTOR = Object.fromEntries(SECT.split('\n').flatMap((l) => { const [s, x] = l.split(':'); return x.split(',').map((y) => [y, s]); }));
+
+// ───────────────────────── Upstox (apni chhoti queue: GAP ms ka faasla, 429/5xx par backoff) ─────────────────────────
+let chain = Promise.resolve(), lastAt = 0;
+function upGet(path) {
+  const p = chain.then(async () => {
+    for (let k = 0; ; k++) {
+      const w = lastAt + GAP - Date.now(); if (w > 0) await sleep(w); lastAt = Date.now();
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 20000);
+      try {
+        const r = await fetch(UP + path, { headers: { Accept: 'application/json', Authorization: 'Bearer ' + process.env.UPSTOX_ANALYTICS_TOKEN }, signal: ac.signal });
+        if (r.ok) return await r.json();
+        if (r.status === 401) { const e = new Error('Upstox token expire/galat hai (401)'); e.fatal = true; throw e; }
+        if ((r.status === 429 || r.status >= 500) && k < 4) { await sleep(1500 * 2 ** k); continue; }
+        const e = new Error('upstox ' + r.status + ' ' + (await r.text()).slice(0, 120)); e.fatal = true; throw e;
+      } catch (e) { if (e.fatal || k >= 3) throw e; await sleep(1000 * 2 ** k); } finally { clearTimeout(t); }
+    }
+  });
+  chain = p.catch(() => {}); return p;
+}
+// candle = [t, o, h, l, c, v, oi], purani se nayi
+export const candles = (raw) => (Array.isArray(raw) ? raw : []).map((r) => [Date.parse(r[0]), +r[1], +r[2], +r[3], +r[4], +r[5] || 0, +r[6] || 0])
+  .filter((x) => fin(x[0]) && x[4] > 0).sort((a, b) => a[0] - b[0]);
+const intraday = async (key) => candles((await upGet(`/v3/historical-candle/intraday/${enc(key)}/minutes/5`)).data?.candles);
+const hist5 = async (key, from, to) => candles((await upGet(`/v3/historical-candle/${enc(key)}/minutes/5/${to}/${from}`)).data?.candles);
+const daily = async (key, from, to) => candles((await upGet(`/v3/historical-candle/${enc(key)}/days/1/${to}/${from}`)).data?.candles);
+async function quotes(keys) {
+  const out = new Map();
+  for (let i = 0; i < keys.length; i += 100) { const j = await upGet(`/v2/market-quote/quotes?instrument_key=${enc(keys.slice(i, i + 100).join(','))}`); for (const [k, q] of Object.entries(j.data || {})) out.set(q.instrument_token || k.replace(':', '|'), q); }
+  return out;
+}
+
+// ───────────────────────── universe: har F&O stock (near-month future + uska NSE share) ─────────────────────────
+// Instrument master ~70MB JSON hai; Render free (512MB) par poora parse nahi — stream mein ek-ek object padhte hain.
+// Future: kal ya baad expire hone wala sabse paas ka (expiry ke din agle mahine wala — us din purane contract ka OI roll se girta hai).
+export async function parseMaster(chunks, now = Date.now()) {
+  const eq = new Map(), fut = new Map(), t0 = dayMs(ist(now).date) + 864e5, isEq = /"segment"\s*:\s*"NSE_EQ"/, isFut = /"instrument_type"\s*:\s*"FUT"/;
+  const take = (s) => { const e = isEq.test(s), f = !e && isFut.test(s); if (!e && !f) return; let x; try { x = JSON.parse(s); } catch { return; }
+    if (e && x.instrument_type === 'EQ') eq.set(x.trading_symbol, { key: x.instrument_key, nm: x.name });
+    else if (f && x.segment === 'NSE_FO' && x.expiry >= t0) { const c = fut.get(x.underlying_symbol); if (!c || x.expiry < c.exp) fut.set(x.underlying_symbol, { key: x.instrument_key, exp: x.expiry, lot: x.lot_size }); } };
+  let buf = '';
+  for await (const ch of chunks) { buf += ch; let s = 0, i; while ((i = buf.indexOf('}', s)) >= 0) { const j = buf.lastIndexOf('{', i); if (j >= s) take(buf.slice(j, i + 1)); s = i + 1; } buf = buf.slice(s); }
+  const list = []; let exp = Infinity;
+  for (const [u, f] of fut) { const e = eq.get(u); if (!e) continue; list.push({ s: u, eq: e.key, fut: f.key, lot: f.lot, nm: e.nm || u }); exp = Math.min(exp, f.exp); } // index futures (NIFTY...) ka NSE_EQ share nahi -> bahar
+  return { at: new Date(now).toISOString(), exp: fin(exp) ? ist(exp).date : null, list: list.sort((a, b) => (a.s < b.s ? -1 : 1)) };
+}
+async function loadUniverse(now) {
+  const today = ist(now).date;
+  if (SB()) try { const v = (await sb.select('lab_kv', 'select=v&k=eq.flow_universe'))?.[0]?.v; if (v?.list?.length > 100 && v.exp > today && now - Date.parse(v.at) < 7 * 864e5) return v; } catch {}
+  const r = await fetch(MASTER); if (!r.ok) throw new Error('instrument master ' + r.status);
+  const gz = Readable.fromWeb(r.body).pipe(zlib.createGunzip()); gz.setEncoding('utf8');
+  const u = await parseMaster(gz, now); if (u.list.length < 50) throw new Error('F&O list chhoti mili: ' + u.list.length);
+  if (SB()) sb.upsert('lab_kv', [{ k: 'flow_universe', v: u, updated_at: new Date().toISOString() }], 'k').catch(() => {});
+  return u;
+}
+
+// ───────────────────────── pure: analysis (ob_test jaisa, test-flow.js mein test) ─────────────────────────
+export const BUILD = { LB: 'LONG BUILD-UP', SB: 'SHORT BUILD-UP', SC: 'SHORT COVERING', LU: 'LONG UNWINDING' };
+// price + OI: upar+upar = long build-up, neeche+upar = short build-up, upar+neeche = short covering, neeche+neeche = long unwinding
+export const buildUp = (pct, oiP) => (!fin(pct) || !fin(oiP) ? null : pct >= 0 ? (oiP >= 0 ? 'LB' : 'SC') : oiP >= 0 ? 'SB' : 'LU');
+export const W = { mom: 0.3, vwap: 0.2, oi: 0.25, trend: 0.15, range: 0.1 }; // score ke hisse (page par bhi likha hai)
+export function analyze(x) {
+  const C = x.c; if (!C?.length) return null;
+  const L = x.ltp > 0 ? x.ltp : C[C.length - 1][4], P0 = x.prev > 0 ? x.prev : C[0][1];
+  let pv = 0, vv = 0, hi = L, lo = L, rs = 0;
+  for (const k of C) { const tp = (k[2] + k[3] + k[4]) / 3; pv += tp * k[5]; vv += k[5]; if (k[2] > hi) hi = k[2]; if (k[3] < lo) lo = k[3]; rs += k[2] - k[3]; }
+  const vw = x.vw > 0 ? x.vw : vv > 0 ? pv / vv : L, atr = Math.max(rs / C.length, L * 0.0008), pct = (L / P0 - 1) * 100;
+  const oiP = x.oi > 0 && x.poi > 0 ? (x.oi / x.poi - 1) * 100 : null, b = buildUp(pct, oiP), n = C.length, tr = (L / (n > 6 ? C[n - 7][4] : C[0][1]) - 1) * 100;
+  const parts = { mom: Math.tanh(pct / 1.5), vwap: Math.tanh(((L - vw) / vw) * 100 / 0.6), oi: b ? { LB: 1, SC: 0.5, SB: -1, LU: -0.5 }[b] * Math.min(1, Math.abs(oiP) / 4) : 0,
+    trend: Math.tanh(tr / 0.6), range: hi > lo ? (2 * (L - lo)) / (hi - lo) - 1 : 0 };
+  const S = Object.entries(W).reduce((s, [k, w]) => s + w * parts[k], 0);
+  return { L, P0, pct, chg: L - P0, vw, hi, lo, atr, oiP, oiD: oiP == null ? null : x.oi - x.poi, b, tr, S, parts };
+}
+// S >= 0 bullish (rank 1 = sabse mazboot), S < 0 bearish. pc = |S| ka percentile (sab stocks mein), cv = conviction 0-99 (|S| 0.7 = 99)
+export function rankAll(rows) {
+  const ok = rows.filter((r) => r.a), abs = ok.map((r) => Math.abs(r.a.S)).sort((p, q) => p - q);
+  const pr = (v) => { let lo = 0, hi = abs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (abs[m] < v) lo = m + 1; else hi = m; } return abs.length > 1 ? (lo / (abs.length - 1)) * 100 : 100; };
+  const bull = ok.filter((r) => r.a.S >= 0).sort((p, q) => q.a.S - p.a.S), bear = ok.filter((r) => r.a.S < 0).sort((p, q) => p.a.S - q.a.S);
+  for (const [sd, arr] of [['b', bull], ['r', bear]]) arr.forEach((r, i) => { const a = r.a; r.sd = sd; r.rk = i + 1; r.of = arr.length; r.pc = Math.min(100, pr(Math.abs(a.S))); r.cv = Math.round(Math.min(99, (Math.abs(a.S) / 0.7) * 100));
+    const al = sd === 'b' ? a.L > a.vw && (!a.b || a.b === 'LB' || a.b === 'SC') : a.L < a.vw && (!a.b || a.b === 'SB' || a.b === 'LU');
+    r.rule = r.rk <= PICKS && r.cv >= 60 && al ? `PICK-${sd === 'b' ? 'BULLISH' : 'BEARISH'}#${r.rk}` : r.rk <= TOP ? 'WATCH' : '-'; });
+  return { bull, bear };
+}
+// swing high/low: dono taraf k candles se ooncha/neecha
+export function swings(C, k = 2) {
+  const H = [], L = [];
+  for (let i = k; i < C.length - k; i++) { let h = true, l = true; for (let j = 1; j <= k; j++) { if (!(C[i][2] > C[i - j][2] && C[i][2] >= C[i + j][2])) h = false; if (!(C[i][3] < C[i - j][3] && C[i][3] <= C[i + j][3])) l = false; } if (h) H.push(C[i][2]); if (l) L.push(C[i][3]); }
+  return { H, L };
+}
+// order block: ulti candle jiske baad 3 candles mein >= 1 ATR ka zor (bullish: girti candle, phir uske high se ATR upar close). Jo zone baad mein close se toot gaya (mitigated) wo hata do.
+export function orderBlocks(C, atr) {
+  const out = [];
+  for (let i = 0; i < C.length - 1; i++) { const k = C[i], nx = C.slice(i + 1, i + 4);
+    if (k[4] < k[1] && Math.max(...nx.map((z) => z[4])) - k[2] >= atr) out.push({ d: 1, lo: k[3], hi: k[2], t: k[0], i });
+    if (k[4] > k[1] && k[3] - Math.min(...nx.map((z) => z[4])) >= atr) out.push({ d: -1, lo: k[3], hi: k[2], t: k[0], i }); }
+  return out.filter((o) => !C.slice(o.i + 1).some((z) => (o.d > 0 ? z[4] < o.lo : z[4] > o.hi)));
+}
+const tick = (v) => Math.round(v * 20) / 20; // 0.05
+// bullish: stop = sabse paas ka sahara neeche (OB low / swing low / VWAP), zone = abhi ke paas, t1/t2 = upar ke swing high / din ka high / bearish OB,
+// na mile to ATR/risk se projection. bearish ulta. risk % aur R:R (t2 tak) usi se.
+export function levelsOf(C, a, sd) {
+  const { L, atr, vw, hi, lo } = a, sw = swings(C), obs = orderBlocks(C, atr), up = sd === 'b', md = Math.max(0.3 * atr, 0.0015 * L); let ob, stop, t1, t2, zone; // md: stop kam se kam itna door (shor se bachne ko)
+  if (up) {
+    ob = obs.filter((o) => o.d > 0 && o.hi <= L).pop() || null;
+    const c = [ob?.lo, ...sw.L, vw < L ? vw - 0.2 * atr : null].filter((v) => fin(v) && v <= L - md && v >= L - 4 * atr);
+    stop = c.length ? Math.max(...c) : L - Math.max(1.5 * atr, md);
+    const res = [...sw.H, hi, ...obs.filter((o) => o.d < 0).map((o) => o.lo)].filter((v) => v >= L + 0.5 * atr).sort((p, q) => p - q);
+    t1 = res[0] ?? L + Math.max(1.5 * atr, 1.5 * (L - stop)); t2 = res.find((v) => v >= t1 + 0.5 * atr) ?? t1 + Math.max(1.5 * atr, t1 - L); zone = [L - 0.3 * atr, L];
+  } else {
+    ob = obs.filter((o) => o.d < 0 && o.lo >= L).pop() || null;
+    const c = [ob?.hi, ...sw.H, vw > L ? vw + 0.2 * atr : null].filter((v) => fin(v) && v >= L + md && v <= L + 4 * atr);
+    stop = c.length ? Math.min(...c) : L + Math.max(1.5 * atr, md);
+    const sup = [...sw.L, lo, ...obs.filter((o) => o.d > 0).map((o) => o.hi)].filter((v) => v <= L - 0.5 * atr).sort((p, q) => q - p);
+    t1 = sup[0] ?? L - Math.max(1.5 * atr, 1.5 * (stop - L)); t2 = sup.find((v) => v <= t1 - 0.5 * atr) ?? t1 - Math.max(1.5 * atr, L - t1); zone = [L, L + 0.3 * atr];
+  }
+  const S0 = tick(stop), T2 = tick(t2), risk = Math.max(Math.abs(L - S0), 0.05); // risk/R:R gol kiye levels se hi (jo dikh rahe hain)
+  return { stop: S0, zone: zone.map(tick), t1: tick(t1), t2: T2, ob: ob ? [tick(ob.lo), tick(ob.hi)] : null, risk: rd((risk / L) * 100), rr: rd(Math.abs(T2 - L) / risk, 1),
+    obs: obs.slice(-6).map((o) => ({ d: o.d, lo: tick(o.lo), hi: tick(o.hi), t: o.t })) };
+}
+// volume profile: din ki range nb hisson mein, har candle ka volume uske high-low ke hisson mein barabar. 0 = sabse neeche ka bhav. 1 = sabse zyada.
+export function volProfile(C, lo, hi, nb = 24) {
+  const v = new Array(nb).fill(0); if (!(hi > lo)) return v; const w = (hi - lo) / nb;
+  for (const k of C) { const a = Math.max(0, Math.min(nb - 1, Math.floor((k[3] - lo) / w))), b = Math.max(a, Math.min(nb - 1, Math.floor((k[2] - lo) / w))); for (let j = a; j <= b; j++) v[j] += k[5] / (b - a + 1); }
+  const mx = Math.max(...v) || 1; return v.map((x) => rd(x / mx));
+}
+export const slotOf = (t) => Math.round((ist(t).min - OPEN) / 5);
+// line: har 5-min bar ka close, pichhle din ke close se % (khaali bar = null)
+export function series(C, P0) { const out = []; for (const k of C) { const j = slotOf(k[0]); if (j >= 0 && j < SLOTS) out[j] = rd((k[4] / P0 - 1) * 100); } for (let j = 0; j < out.length; j++) if (out[j] === undefined) out[j] = null; return out; }
+// live quote se chalu 5-min bar aage badhao (volume = cumulative volume ka farak)
+export function mergeTick(x, now, ltp, vol) {
+  if (!(ltp > 0)) return; const p = ist(now); if (p.min < OPEN || p.min >= CLOSE) return;
+  const t = dayMs(p.date) + (OPEN + Math.floor((p.min - OPEN) / 5) * 5) * 60000, dv = x.lastVol > 0 && vol >= x.lastVol ? vol - x.lastVol : 0, b = x.c[x.c.length - 1];
+  if (fin(vol)) x.lastVol = vol;
+  if (b && b[0] === t) { b[2] = Math.max(b[2], ltp); b[3] = Math.min(b[3], ltp); b[4] = ltp; b[5] += dv; } else if (!b || b[0] < t) x.c.push([t, ltp, ltp, ltp, ltp, dv, 0]);
+}
+const vwapSeries = (C) => { let pv = 0, vv = 0; return C.map((k) => { pv += ((k[2] + k[3] + k[4]) / 3) * k[5]; vv += k[5]; return rd(vv > 0 ? pv / vv : k[4]); }); };
+
+// ───────────────────────── state + refresh ─────────────────────────
+const S = { phase: 'idle', err: null, done: 0, total: 0, date: null, live: false, st: new Map(), idx: null, quotedAt: 0, startedAt: 0, busy: null, snap: null };
+const isOpen = (now) => { const p = ist(now); return p.dow >= 1 && p.dow <= 5 && p.min >= OPEN && p.min < CLOSE; };
+function applyQuotes(Q, now) {
+  const live = S.live && isOpen(now);
+  for (const x of [...S.st.values(), S.idx].filter(Boolean)) {
+    const q = Q.get(x.eq); if (q && q.last_price > 0) { x.ltp = q.last_price; if (fin(q.net_change)) x.prev = q.last_price - q.net_change; if (q.average_price > 0) x.vw = q.average_price; if (live) mergeTick(x, now, q.last_price, q.volume); }
+    const f = x.fut && Q.get(x.fut); if (f) { if (f.oi > 0) x.oi = f.oi; if (f.previous_oi > 0) x.poi = f.previous_oi; }
+  }
+}
+async function refreshQuotes(now) { applyQuotes(await quotes([...[...S.st.values()].flatMap((x) => [x.eq, x.fut]), IDX.key]), now); S.quotedAt = now; S.err = null; S.snap = null; }
+async function backfill(now) {
+  S.phase = 'loading'; S.err = null; S.done = 0; S.startedAt = now; S.snap = null;
+  const uni = (await loadUniverse(now)).list, today = ist(now).date; S.total = uni.length * 2;
+  // session: aaj ki intraday; khaali (market se pehle / chhutti) to pichhla session
+  let ic = (await intraday(IDX.key)).filter((k) => ist(k[0]).date === today), live = ic.length > 0;
+  if (!live) { const h = await hist5(IDX.key, addD(today, -10), today); const D = h.length ? ist(h[h.length - 1][0]).date : null; ic = h.filter((k) => ist(k[0]).date === D); }
+  if (!ic.length) throw new Error('NIFTY ki candles nahi mili');
+  const D = ist(ic[ic.length - 1][0]).date; S.date = D; S.live = live; S.st = new Map(); S.idx = { s: IDX.s, eq: IDX.key, c: ic };
+  for (const u of uni) S.st.set(u.s, { ...u, c: [] });
+  try { applyQuotes(await quotes([...uni.flatMap((u) => [u.eq, u.fut]), IDX.key]), now); } catch (e) { if (e.fatal && /401/.test(e.message)) throw e; }
+  for (const x of S.st.values()) { try { x.c = (live ? await intraday(x.eq) : await hist5(x.eq, D, D)).filter((k) => ist(k[0]).date === D); } catch (e) { if (/401/.test(e.message)) throw e; } S.done++; S.snap = null; }
+  // pichhle din ka OI (futures daily candle) — din bhar lab_kv mein cache, taaki server restart par dobara 200+ calls na hon
+  let m = {}; if (SB()) try { const v = (await sb.select('lab_kv', 'select=v&k=eq.flow_poi'))?.[0]?.v; if (v?.date === D) m = v.m || {}; } catch {}
+  let fresh = 0;
+  for (const x of S.st.values()) { S.done++;
+    if (x.poi > 0) continue; if (m[x.fut] > 0) { x.poi = m[x.fut]; continue; }
+    try { const p = (await daily(x.fut, addD(D, -12), D)).filter((k) => ist(k[0]).date < D).pop(); if (p && p[6] > 0) { x.poi = m[x.fut] = p[6]; fresh++; } } catch (e) { if (/401/.test(e.message)) throw e; }
+    S.snap = null; }
+  if (fresh && SB()) sb.upsert('lab_kv', [{ k: 'flow_poi', v: { date: D, m }, updated_at: new Date().toISOString() }], 'k').catch(() => {});
+  S.quotedAt = now; S.phase = 'ready'; S.snap = null;
+}
+export async function refresh(now = Date.now()) {
+  if (MOCK) { if (!S.date) mockInit(now); return; }
+  if (!process.env.UPSTOX_ANALYTICS_TOKEN) { S.phase = 'error'; S.err = 'UPSTOX_ANALYTICS_TOKEN set nahi hai'; return; }
+  if (S.busy) return; // loading chal rahi hai: jitna aaya utna dikhao
+  const today = ist(now).date, open = isOpen(now);
+  const need = !S.date || (S.phase === 'error' && now - S.startedAt > 120e3) || (open && S.date !== today && now - S.startedAt > 10 * 60e3) || (open && S.date === today && now - S.quotedAt > 15 * 60e3); // 15 min se zyada ched = candles dobara
+  if (need) { S.busy = backfill(now).catch((e) => { S.phase = 'error'; S.err = e.message; }).finally(() => { S.busy = null; }); return; }
+  const closeMs = Date.parse(today + 'T15:30:00+05:30');
+  if ((open && S.date === today && now - S.quotedAt > QUOTE_EVERY) || (!open && S.date === today && S.quotedAt < closeMs + 120e3 && now > closeMs + 120e3)) { // market ke baad ek aakhri quote (closing bhav)
+    S.busy = refreshQuotes(now).catch((e) => { S.err = e.message; }).finally(() => { S.busy = null; }); await S.busy; }
+}
+// page ka JSON: column ke kram mein — bullish rank 1..n, phir bearish rank 1..n
+export function snapshot(st = S.st, idx = S.idx, meta = S) {
+  const rows = [...st.values()].map((x) => ({ x, a: analyze(x) })), { bull, bear } = rankAll(rows);
+  const out = [...bull, ...bear].map((r) => { const a = r.a, x = r.x, top = r.rk <= TOP;
+    return { s: x.s, nm: x.nm, sec: SECTOR[x.s] || '', ltp: rd(a.L), pct: rd(a.pct), chg: rd(a.chg), vw: rd(a.vw), oiP: rd(a.oiP, 1), oiD: a.oiD, b: a.b, S: rd(a.S, 3), cv: r.cv, pc: rd(r.pc, 1),
+      sd: r.sd, rk: r.rk, of: r.of, rule: r.rule, lo: rd(a.lo), hi: rd(a.hi), ser: series(x.c, a.P0), ...(top ? { vp: volProfile(x.c, a.lo, a.hi), lv: levelsOf(x.c, a, r.sd) } : {}) }; });
+  const ia = idx?.c?.length ? analyze(idx) : null;
+  return { ok: meta.phase !== 'error', phase: meta.phase, err: meta.err, done: meta.done, total: meta.total, at: new Date(meta.quotedAt || Date.now()).toISOString(), date: meta.date, live: !!meta.live && isOpen(Date.now()) && meta.date === ist(Date.now()).date,
+    n: out.length, nb: bull.length, nr: bear.length, w: W, idx: ia ? { s: IDX.s, ltp: rd(ia.L), pct: rd(ia.pct), ser: series(idx.c, ia.P0) } : null, st: out };
+}
+export function detail(sym) {
+  const x = S.st.get(sym); if (!x?.c?.length) return null;
+  const snap = S.snap || (S.snap = snapshot()), r = snap.st.find((y) => y.s === sym); if (!r) return null; const a = analyze(x);
+  return { ...r, lv: levelsOf(x.c, a, r.sd), c: x.c.map((k) => k.slice(0, 6)), vws: vwapSeries(x.c), parts: Object.fromEntries(Object.entries(a.parts).map(([k, v]) => [k, rd(v, 2)])) };
+}
+
+// ───────────────────────── mock (FLOW_MOCK=1): nakli din, bina network ─────────────────────────
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export function mockDay(now = Date.now(), seed = 7, upto = +process.env.FLOW_MOCK_UPTO || SLOTS) {
+  const R = rng(seed), g = () => { let u = 0; for (let i = 0; i < 6; i++) u += R(); return u - 3; }, D = ist(now).date, syms = Object.keys(SECTOR).slice(0, 212), st = new Map();
+  const mk = (s, base, drift, vol) => { const c = []; let p = base * (1 + g() * 0.004); for (let j = 0; j < upto; j++) { const o = p, r = drift / upto + g() * vol, cl = o * (1 + r), h = Math.max(o, cl) * (1 + R() * vol * 0.6), l = Math.min(o, cl) * (1 - R() * vol * 0.6), v = Math.round((40000 + R() * 90000) * (1.6 - Math.sin((j / 74) * Math.PI)));
+    c.push([dayMs(D) + (OPEN + j * 5) * 60000, +o.toFixed(2), +h.toFixed(2), +l.toFixed(2), +cl.toFixed(2), v, 0]); p = cl; } return c; };
+  const mkt = g() * 0.006;
+  for (const s of syms) { const base = 80 + R() * 4000, drift = mkt + g() * 0.014, c = mk(s, base, drift, 0.0016 + R() * 0.002), L = c[c.length - 1][4], poi = Math.round(1e6 + R() * 4e7);
+    st.set(s, { s, nm: s + ' LTD', eq: 'NSE_EQ|' + s, fut: 'NSE_FO|' + s, c, ltp: L, prev: base, poi, oi: Math.round(poi * (1 + g() * 0.06)) }); }
+  const ic = mk('NIFTY', 26000, mkt, 0.0009); return { st, idx: { s: IDX.s, eq: IDX.key, c: ic, ltp: ic[ic.length - 1][4], prev: 26000 }, date: D };
+}
+function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, idx: m.idx, date: m.date, live: false, phase: 'ready', quotedAt: now, done: 0, total: 0 }); }
+
+// ───────────────────────── http ─────────────────────────
+const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url));
+function send(req, res, obj, status = 200) {
+  const body = Buffer.from(JSON.stringify(obj)), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
+  res.end(gz ? zlib.gzipSync(body) : body);
+}
+export async function handleFlow(req, res) {
+  const p = (req.url || '').split('?')[0];
+  if (p === '/flow') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
+  if (p === '/api/flow') { await refresh(); if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, S.snap); return true; }
+  const m = p.match(/^\/api\/flow\/s\/([^/]+)$/);
+  if (m) { const d = detail(decodeURIComponent(m[1])); send(req, res, d || { error: 'stock nahi mila / data abhi load ho raha hai' }, d ? 200 : 404); return true; }
+  return false;
+}

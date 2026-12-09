@@ -81,3 +81,22 @@ A separate live paper engine. It does not use discovery: it runs a fixed set of 
   - **Data:** NIFTY-50 constituents and sector indices (5m closes) are downloaded by `ob_hist.js fetch` into `obdata/eq`. Breadth uses today's NIFTY-50 list for past days too (small survivorship bias in the breadth factor only).
   - **Report:** lab_kv `ob_study`, shown on `/ob` under "Factor asar".
   - **Dry run:** `mode=study, apply=no` measures and reports without touching `ob_weights` or the tune.
+
+## Market Flow page (`/flow`, `flow.js` + `flow.html`)
+One screen for all NSE F&O stocks (about 212). Analysis only: it places no orders, and its score and levels are estimates, not trade signals.
+- **Left:** every stock's line for the day (5-min closes, % from the previous close). Each line ends in that stock's slot in the middle column: bullish on top (rank 1 first), bearish below.
+- **Middle:** the top 20 of each side as tiles with a volume profile, OI build-up and rank. The top 3 of each side also get a card with support/resistance, zone, risk % and R:R.
+- **Click a tile, card or line:** 5-min candles with VWAP, order blocks and S1/R1/R2. The search box finds any stock.
+- **Score (bullish if ≥ 0):** 30% day move, 20% distance from VWAP, 25% futures OI build-up (price and OI vs the previous day: long build-up, short build-up, short covering, long unwinding), 15% last 30 min, 10% position in the day's range.
+  - **Conviction:** |score| scaled to 0–99.
+  - **`PICK-…#k`:** only for the top 3 of a side, with conviction ≥ 60, on the right side of VWAP, and with a build-up that agrees.
+- **Levels:**
+  - **Stop:** the nearest unbroken order block (an opposite candle followed by a ≥ 1 ATR move within 3 bars), else a swing low/high or VWAP. It is at least max(0.3 ATR, 0.15%) away.
+  - **Targets:** the next swing highs/lows, the day's high/low or an opposite order block. If none is found, an ATR projection is used.
+  - **R:R:** computed from the levels as shown, so it can be below 1.
+- **Data:** the Render server fetches from Upstox itself (`UPSTOX_ANALYTICS_TOKEN`), and only while the page is open. There is no background timer.
+  - **First open of the day:** 5-min candles for every stock, plus each future's previous-day OI. That is about 430 calls at most 5/s (`FLOW_GAP_MS`), so roughly 1.5–2 minutes; the page fills in as data arrives.
+  - **After that:** quotes about every 60 s, in about 5 batched calls.
+  - **Before 09:15 or on a holiday:** the last session is shown.
+  - **Caches (lab_kv):** `flow_universe` (the F&O list, read by streaming the instrument master and refreshed at expiry) and `flow_poi` (previous-day OI for the day).
+- **Local:** `FLOW_MOCK=1 npm start`, then open `/flow`. It runs on synthetic data with no network. Tests: `test-flow.js`.
