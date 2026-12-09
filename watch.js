@@ -19,7 +19,7 @@ async function crudeKey(){const r=await fetch('https://assets.upstox.com/market-
 async function probe(){const k=encodeURIComponent('NSE_INDEX|Nifty 50'),c=await get('https://api.upstox.com/v2/option/contract?instrument_key='+k),ex=[...new Set((c.data||[]).map(x=>x.expiry))].sort()[0];
  const ch=await get(`https://api.upstox.com/v2/option/chain?instrument_key=${k}&expiry_date=${ex}`),r=ch.data?.[0]||{};
  await sb.upsert('lab_kv',[{k:'probe',v:{at:new Date().toISOString(),expiry:ex,strikes:(ch.data||[]).length,keys:Object.keys(r),call:Object.keys(r.call_options||{}),market:Object.keys(r.call_options?.market_data||{}),greeks:r.call_options?.option_greeks||null}}],'k')}
-async function main(){const end=Date.now()+(+process.env.RUN_MIN||345)*6e4,keys={'NSE_INDEX|Nifty 50':'NIFTY','NSE_INDEX|Nifty Bank':'BANKNIFTY'},E=makeEngine();
+async function main(){const end=Date.now()+Math.min(+process.env.RUN_MIN||345,350)*6e4,keys={'NSE_INDEX|Nifty 50':'NIFTY','NSE_INDEX|Nifty Bank':'BANKNIFTY'},E=makeEngine();
  const ck=await crudeKey().catch(e=>(console.warn('crude',e.message),null));if(ck)keys[ck]='CRUDE';console.log('watching',JSON.stringify(keys));await probe().catch(e=>console.warn('probe',e.message));
  let fails=0,rec=0,lastS=0,lastH=0;
  while(Date.now()<end){const t=Date.now();
