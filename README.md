@@ -96,7 +96,7 @@ One screen for all NSE F&O stocks (about 212). Analysis only: it places no order
   - **R:R:** computed from the levels as shown, so it can be below 1.
 - **Data:** the Render server fetches from Upstox itself (`UPSTOX_ANALYTICS_TOKEN`), and only while the page is open. There is no background timer.
   - **First open of the day:** 5-min candles for every stock, plus each future's previous-day OI. That is about 430 calls at most 5/s (`FLOW_GAP_MS`), so roughly 1.5–2 minutes; the page fills in as data arrives.
-  - **After that:** quotes about every 60 s, in about 5 batched calls.
+  - **After that:** quotes about every 20 s (`FLOW_QUOTE_MS`), in about 5 batched calls. An open page polls every 15 s while the market is live.
   - **Before 09:15 or on a holiday:** the last session is shown.
   - **Caches (lab_kv):** `flow_universe` (the F&O list, read by streaming the instrument master and refreshed at expiry) and `flow_poi` (previous-day OI for the day).
 - **Local:** `FLOW_MOCK=1 npm start`, then open `/flow`. It runs on synthetic data with no network. Tests: `test-flow.js`.
@@ -113,3 +113,15 @@ Tests whether the page's `PICK` label means anything. Paper only: no orders are 
   - **candidate:** needs 100+ trades, an adjusted t, a bootstrap CI above 0, and both halves positive.
 - **Storage:** trades go to the `flow_trades` table and the report to `lab_kv` `flow_paper`. Open "📒 PICK PAPER" in the `/flow` header to see them.
 - **Schedule:** `ticker.yml` starts the run on weekdays. It runs the whole session and hands off to a new run near the 6-hour job limit. A trade left open by a crashed run is marked `void` the next day and kept out of the stats.
+
+## Live market feed (`upstox_feed.js`)
+The option engine (`optionbuy.js`) and the PICK paper run (`flow_paper.js`) each hold one Upstox Market Data Feed V3 WebSocket during the session, so prices arrive tick by tick instead of once a minute.
+- **Option engine:** streams index spots, futures, VIX and the legs of every open trade. Open trades are checked against stop, target and trail every second (`OB_FAST_MS`). The scan and new entries still run once a minute, and fresh feed prices replace the REST ones in that scan. `ob_state.health.feed` shows the feed's state.
+- **PICK paper:** streams all F&O stocks and their futures. Each tick updates price, bid/ask, VWAP, the running 5-min candle and OI. Exits are checked every second, and new PICKs every 15 s.
+- **Fail-soft:** if the feed cannot connect, drops, or goes quiet for 15 s, both fall back to the previous once-a-minute REST quotes. The feed reconnects with backoff (1 s up to 60 s), and nothing throws.
+- **Wire format:**
+  - `GET /v3/feed/market-data-feed/authorize` returns a one-time `wss` URL.
+  - The subscribe message is binary JSON, in `full` mode.
+  - Replies are protobuf `FeedResponse`, decoded in-house without a dependency.
+- **Connection limit:** Upstox limits WebSocket connections per user, so each process opens only one. Set `OB_FEED=0` or `FLOW_FEED=0` to turn a feed off.
+- **Unverified:** whether the Analytics token is allowed to use the WebSocket feed, and the exact schema, could not be confirmed from Upstox docs in development. If the token is refused, the runs log the refusal and keep working on REST.

@@ -1,13 +1,14 @@
 // flow_paper.js — /flow page ke PICK ka PAPER record (flowpaper.yml, GitHub Actions; poora session). Koi order nahi lagta.
 // Niyam pehle se tay hain; baad mein badle to purana record bekaar (ek naya "trial" ginna padega):
 //  - 09:30-14:45 IST: jo stock PICK-BULLISH#1-3 / PICK-BEARISH#1-3 bane, usi minute bullish = long (ask par), bearish = short (bid par), cash intraday.
-//  - stop = card ka stop, target = t2 (card ka R:R isi tak). Har minute ka quote (bid/ask): stop ya target ke paar mila to usi bhav par exit
-//    (1-min polling: stop ke neeche se bhi bhar sakta hai — asli jaisa). 15:15 par jo khula hai, band.
+//  - stop = card ka stop, target = t2 (card ka R:R isi tak). Live bid/ask (feed: har second; feed na ho to har minute): stop ya target ke paar mila to usi bhav par exit
+//    (gap ho to stop ke neeche se bhi bhar sakta hai — asli jaisa). 15:15 par jo khula hai, band.
 //  - size: risk Rs 2,500 (5 lakh ka 0.5%, engine jaisa) / (entry - stop), notional 5 lakh tak. Ek stock + side din mein ek hi baar.
 //  - kharcha: brokerage min(Rs 20, 0.03%) har order, STT 0.025% (sell), NSE txn 0.00297%, SEBI, stamp 0.003% (buy), GST 18%.
 //  - t1 chhua ya nahi aur MFE/MAE (R mein) bhi likhte hain, taaki doosre exit (t1 / trailing) isi data par parkhe ja sakein.
 // Faisla engine wale niyam (ob_lib verdict) se: 30 se kam = collecting; PASS (candidate) ke liye 100+ trades, adjusted t, CI > 0, dono aadhe plus.
 // Table flow_trades, report lab_kv flow_paper (/flow par "PICK paper").
+// Data: Upstox live feed (WebSocket, upstox_feed.js) — exit har tick-second par, naye PICK har 15 sec; feed na ho to REST har minute.
 import { ist, mean, sum, tstat, verdict, CFG } from './ob_lib.js';
 
 export const P = { risk: CFG.capital * CFG.riskPct, cap: CFG.capital, from: 570, to: 885, exitAt: 915, end: 920 }; // 09:30, 14:45, 15:15, 15:20 IST
@@ -92,22 +93,31 @@ async function main() {
     if (p.min < 556) { await sleep(Math.min(5 * 60e3, (556 - p.min) * 60e3)); continue; }
     if (await F.niftyToday().catch(() => false)) break; if (p.min > 585) { log('aaj NIFTY candles nahi — chhutti?'); return; } await sleep(60e3);
   }
+  // Live feed (WebSocket): har tick stock ka bhav, bid/ask, chalti candle aur futures OI. Exit har second, naye PICK har 15 sec.
+  // Feed na jude / ruk jaye to pehle jaisa: REST quotes har minute.
+  const { Feed } = await import('./upstox_feed.js'); let feed = null;
+  if (process.env.FLOW_FEED !== '0') { feed = new Feed({ onTick: (keys) => F.applyTicks(feed, keys, Date.now()) }); await feed.start(); }
+  let lastRefresh = 0, lastScan = 0, lastPub = Date.now(), lastSave = Date.now(), lastLog = 0;
   for (;;) {
     const now = Date.now(), p = ist(now); if (p.min >= P.end) break;
-    await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle();
-    const S = F.flowState, changed = new Set();
-    if (S.phase === 'ready' && S.live && S.date === ist(now).date && now - S.quotedAt < 150e3) {
+    if (now - lastRefresh >= 60e3) { lastRefresh = now; await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle(); if (feed && F.flowState.phase === 'ready') feed.add(F.feedKeys()); }
+    const S = F.flowState, fl = !!feed?.live(now), changed = new Set(); let closedOrNew = false;
+    const restOk = S.live && S.date === ist(now).date && now - S.quotedAt < 150e3;
+    if (S.phase === 'ready' && S.live && S.date === ist(now).date && (fl || restOk)) {
       const qOf = (sym) => { const x = S.st.get(sym); return x && x.ltp > 0 ? { ltp: x.ltp, bid: x.bid, ask: x.ask } : null; };
-      for (const tr of open) { const why = manageTrade(tr, qOf(tr.sym), now); if (why) { changed.add(tr); log('EXIT', tr.sym, tr.side, why, tr.net); } else if (p.min % 5 === 0) changed.add(tr); }
-      if (p.min >= P.from && p.min <= P.to) for (const row of newPicks(F.snapshot().st, taken)) { const tr = openPick(row, qOf(row.s), now); if (!tr) continue;
-        taken.add(keyOf(row.s, row.sd)); all.push(tr); open.push(tr); changed.add(tr); log('PICK paper', tr.sym, tr.side, tr.rule, tr.entry, 'stop', tr.stop, 't2', tr.t2, 'qty', tr.qty); }
+      for (const tr of open) { const why = manageTrade(tr, qOf(tr.sym), now); if (why) { changed.add(tr); closedOrNew = true; log('EXIT', tr.sym, tr.side, why, tr.net, fl ? '(live tick)' : '(minute)'); } }
+      if (now - lastSave >= 5 * 60e3) { lastSave = now; for (const tr of open) changed.add(tr); }
+      if (now - lastScan >= (fl ? 15e3 : 55e3) && p.min >= P.from && p.min <= P.to) { lastScan = now;
+        for (const row of newPicks(F.snapshot().st, taken)) { const tr = openPick(row, qOf(row.s), now); if (!tr) continue;
+          taken.add(keyOf(row.s, row.sd)); all.push(tr); open.push(tr); changed.add(tr); closedOrNew = true; log('PICK paper', tr.sym, tr.side, tr.rule, tr.entry, 'stop', tr.stop, 't2', tr.t2, 'qty', tr.qty, fl ? '(live tick)' : '(minute)'); } }
       open = open.filter((t) => t.status === 'open');
-    } else log('data abhi nahi', S.phase, S.err || '', S.live ? '' : '(live nahi)');
+    } else if (now - lastLog > 60e3) { lastLog = now; log('data abhi nahi', S.phase, S.err || '', S.live ? '' : '(live nahi)', feed ? JSON.stringify(feed.status()) : ''); }
     if (changed.size) await sb.upsert('flow_trades', [...changed].map(toRow), 'id').catch((e) => log('save fail', e.message));
-    if ([...changed].some((t) => t.status === 'closed' || t.mfe_r === 0) || p.min % 10 === 0) await publish();
-    if ((Date.now() - T0) / 60e3 >= MAX && p.min < P.exitAt - 5 && (await handoff())) { await publish(); return; }
-    await sleep(60e3 - (Date.now() % 60e3) + 5e3);
+    if (closedOrNew || now - lastPub >= 60e3) { lastPub = now; await publish(); }
+    if ((Date.now() - T0) / 60e3 >= MAX && p.min < P.exitAt - 5 && (await handoff())) { feed?.stop(); await publish(); return; }
+    await sleep(fl ? 1000 : Math.max(1000, 60e3 - (Date.now() % 60e3) + 5e3));
   }
+  feed?.stop();
   // 15:20: quote na milne se jo khula reh gaya, aakhri bhav par band
   const S = F.flowState; for (const tr of open) { const x = S.st.get(tr.sym), px = tr.side === 'long' ? x?.bid || x?.ltp : x?.ask || x?.ltp; if (px > 0) closeTrade(tr, px, 'eod', Date.now()); else Object.assign(tr, { status: 'void', reason: 'no_exit_data' }); }
   if (open.length) await sb.upsert('flow_trades', open.map(toRow), 'id'); await publish(); log('din khatam:', JSON.stringify(reportOf(all).all));

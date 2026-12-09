@@ -17,7 +17,7 @@ const UP = 'https://api.upstox.com', MASTER = 'https://assets.upstox.com/market-
 const IDX = { key: 'NSE_INDEX|Nifty 50', s: 'NIFTY 50' };
 export const OPEN = 555, CLOSE = 930, SLOTS = 75; // 09:15..15:30 IST, 5-min bars
 export const TOP = 20, PICKS = 3;
-const GAP = +process.env.FLOW_GAP_MS || 200, QUOTE_EVERY = 55e3, MOCK = process.env.FLOW_MOCK === '1';
+const GAP = +process.env.FLOW_GAP_MS || 200, QUOTE_EVERY = +process.env.FLOW_QUOTE_MS || 20e3, MOCK = process.env.FLOW_MOCK === '1';
 const SB = () => !!process.env.SUPABASE_URL;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const enc = encodeURIComponent;
@@ -227,6 +227,18 @@ export async function refresh(now = Date.now()) {
     S.busy = refreshQuotes(now).catch((e) => { S.err = e.message; }).finally(() => { S.busy = null; }); await S.busy; }
 }
 // flow_paper.js (GitHub Actions) ke liye: wahi state, wahi score
+// live feed (upstox_feed.js) ke tick: equity = bhav/bid/ask/VWAP + chalti 5-min candle, futures = OI. Lauta: kitne stock badle.
+let KIDX = null, KST = null;
+export function applyTicks(feed, keys, now = Date.now()) {
+  if (KST !== S.st) { KIDX = new Map(); for (const x of [...S.st.values(), S.idx].filter(Boolean)) { KIDX.set(x.eq, [x, 'eq']); if (x.fut) KIDX.set(x.fut, [x, 'fut']); } KST = S.st; }
+  const live = S.live && isOpen(now) && S.date === ist(now).date; let n = 0;
+  for (const k of keys) { const e = KIDX.get(k), r = feed.q.get(k); if (!e || !r) continue; const [x, kind] = e;
+    if (kind === 'fut') { if (r.oi > 0) x.oi = r.oi; continue; }
+    if (!(r.ltp > 0)) continue; x.ltp = r.ltp; if (r.cp > 0) x.prev = r.cp; if (r.atp > 0) x.vw = r.atp; if (r.bid >= 0) x.bid = r.bid; if (r.ask >= 0) x.ask = r.ask;
+    if (live && x.c) mergeTick(x, now, r.ltp, r.vol); n++; }
+  if (n) { S.snap = null; S.tickAt = now; } return n;
+}
+export const feedKeys = () => [...[...S.st.values()].flatMap((x) => [x.eq, x.fut]), S.idx?.eq].filter(Boolean);
 export const flowState = S;
 export const settle = async () => { while (S.busy) await S.busy; };
 export async function niftyToday(now = Date.now()) { if (MOCK) return true; return (await intraday(IDX.key)).some((k) => ist(k[0]).date === ist(now).date); }

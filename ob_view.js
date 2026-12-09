@@ -87,7 +87,7 @@ function render(j){const s=j.state,r=j.report;let h='';
  h+=btBox(j.backtest)+tuneBox(j.tune)+studyBox(j.study,j.weights);
  h+='<h2>Paper trades — entry / exit (IST)</h2>'+tradesBox(j.trades);
  h+='<h2>Near-misses (conviction was real, trade rejected)</h2><div class="card">'+((j.signals||[]).map(x=>'<div style="margin-bottom:6px"><b>'+E(x.sym)+'</b> <span class="mut">'+E(new Date(x.ts).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}))+' conv '+x.conv+'</span><br><span class="mut">'+E(x.reason)+'</span></div>').join('')||'<span class="mut">none</span>')+'</div>';
- const hl=s.health||{};h+='<h2>Data feeds</h2><div class="card">'+Object.entries(hl).map(([k,v])=>'<span class="chip '+(v?'g':'r')+'">'+E(k)+' '+(v===true?'ok':v===false?'MISSING':v)+'</span>').join('')+'<div class="mut" style="margin-top:6px">Missing feeds lower coverage; below 0.60 the engine refuses to trade.</div></div>';
+ const hl=s.health||{};h+='<h2>Data feeds</h2><div class="card">'+Object.entries(hl).map(([k,v])=>k==='feed'&&v&&typeof v==='object'?'<span class="chip '+(v.state==='open'?'g':'r')+'" title="'+E(v.err||'')+'">live feed '+(v.state==='open'?'LIVE · '+(v.used||0)+' keys':E(String(v.state||'off').toUpperCase())+' (REST har minute)')+'</span>':'<span class="chip '+(v?'g':'r')+'">'+E(k)+' '+(v===true?'ok':v===false?'MISSING':v)+'</span>').join('')+'<div class="mut" style="margin-top:6px">Missing feeds lower coverage; below 0.60 the engine refuses to trade.</div></div>';
  $('#root').innerHTML=h}
 load();setInterval(load,30000);
 </script></body></html>`;
