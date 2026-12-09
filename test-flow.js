@@ -120,4 +120,19 @@ const row = FP.toRow(L); ok(FP.COLS.every((k) => k in row) && row.updated_at, 'D
 const pp = await call('/api/flow/paper'), PJ = JSON.parse(pp.body); ok(pp.st === 200 && PJ.all.n > 0 && PJ.rules && PJ.verdict, '/api/flow/paper (mock)');
 ok(F.flowState && typeof F.settle === 'function' && (await F.niftyToday()) === true, 'runner ke liye state exports');
 
+
+// live P&L + 1-min bar se chhoote stop/target
+const mkp = (sd, lv) => FP.openPick(pk(sd, lv), { ltp: 100, bid: 99.95, ask: 100.05 }, t0);
+const A = mkp('b', { stop: 98, t1: 102, t2: 104 }); FP.manageTrade(A, { ltp: 101, bid: 100.95, ask: 101.05 }, t0 + 6e4);
+ok(A.status === 'open' && A.extra.cur === 100.95 && Math.abs(A.extra.upnl - ((100.95 - 100.05) * A.qty - FP.eqCost(100.05 * A.qty, 100.95 * A.qty))) < 0.02 && A.extra.cur_r > 0.4, 'khule trade ka live P&L (bid par, kharcha ghata)');
+const B1 = (m, o, h, l, c) => [t0 + m * 6e4, o, h, l, c];
+ok(FP.scanBars(A, [B1(0, 100, 105, 99, 100), B1(1, 100.5, 101, 100.2, 100.8)], t0 + 10 * 6e4) === null && A.status === 'open', 'entry wala minute bar nahi ginte; target nahi chhua = khula');
+ok(FP.scanBars(A, [B1(1, 100.5, 101, 100.2, 100.8), B1(2, 101, 104.2, 100.9, 102)], t0 + 10 * 6e4) === 'target' && A.exit === 104 && A.reason === 'target' && A.exit_at === new Date(t0 + 2 * 6e4 + 59e3).toISOString(), 'bar ka high t2 chhua -> target t2 par (beech mein laut gaya to bhi)');
+const Bt = mkp('b', { stop: 98, t1: 102, t2: 104 }); ok(FP.scanBars(Bt, [B1(1, 101, 104.5, 97.5, 100)], t0 + 10 * 6e4) === 'stop' && Bt.exit === 98, 'ek bar mein dono = stop (saavdhaan)');
+const Bg = mkp('b', { stop: 98, t1: 102, t2: 104 }); ok(FP.scanBars(Bg, [B1(1, 97, 97.5, 96.5, 97)], t0 + 10 * 6e4) === 'stop' && Bg.exit === 97, 'gap neeche khula = open par (stop se bura)');
+const Sh = mkp('r', { stop: 102, t1: 98, t2: 96 }); ok(FP.scanBars(Sh, [B1(1, 99, 99.5, 95.8, 96.5)], t0 + 10 * 6e4) === 'target' && Sh.exit === 96 && Sh.net > 0, 'short target bar ke low se');
+const Nb = mkp('b', { stop: 98, t1: 102, t2: 104 }); ok(FP.scanBars(Nb, [B1(1, 101, 104.5, 100.5, 104)], t0 + 1.5 * 6e4) === null, 'adhoora (chalta) bar nahi ginte');
+const LR = FP.reportOf([A, Bt, FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }, { s: 'Q' }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0)].map((t, i) => (i === 2 ? (FP.markLive(t, 101, t0), t) : t)), t0);
+ok(LR.live.nClosed === 2 && LR.live.nOpen === 1 && Math.abs(LR.live.realized - (A.net + Bt.net)) < 0.02 && LR.live.open > 0 && LR.today.find((t) => t.sym === 'Q').upnl > 0, 'report: aaj ka realized + khula live P&L');
+
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

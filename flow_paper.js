@@ -43,11 +43,31 @@ export function manageTrade(tr, q, now) {
   const r = (dir * (px - tr.entry)) / tr.risk; tr.mfe_r = r2(Math.max(tr.mfe_r || 0, r)); tr.mae_r = r2(Math.min(tr.mae_r || 0, r));
   if (!tr.t1_at && dir * (px - tr.t1) >= 0) tr.t1_at = iso(now);
   const reason = dir * (px - tr.stop) <= 0 ? 'stop' : dir * (px - tr.t2) >= 0 ? 'target' : ist(now).min >= P.exitAt ? 'eod' : null;
-  if (reason) closeTrade(tr, px, reason, now); return reason;
+  if (reason) closeTrade(tr, px, reason, now); else markLive(tr, px, now); return reason;
+}
+// khule trade ka live P&L: abhi band karein to kitna (bid/ask par, kharcha ghata kar)
+export function markLive(tr, px, now) {
+  const dir = dirOf(tr), gross = dir * (px - tr.entry) * tr.qty, cost = eqCost((dir > 0 ? tr.entry : px) * tr.qty, (dir > 0 ? px : tr.entry) * tr.qty);
+  tr.extra = { ...(tr.extra || {}), cur: px, upnl: r2(gross - cost), cur_r: r2((dir * (px - tr.entry)) / tr.risk), cur_at: iso(now) };
+}
+// 1-minute candles se chhoote stop/target pakdo (do bhav-checks ke beech bhav chhu kar laut gaya, ya run restart/handoff ka gap).
+// bars = [t, o, h, l, c] purane se naye; sirf entry ke baad shuru hue aur poore ho chuke bar. Ek bar mein dono chhuye = stop (saavdhaan wala maan).
+// Fill: target = t2 (limit), ya bar khulte hi paar ho to open; stop = stop, ya gap ho to open (stop se bura).
+export function scanBars(tr, bars, now) {
+  if (tr.status !== 'open') return null; const dir = dirOf(tr), e0 = Math.floor(Date.parse(tr.entry_at) / 60e3) * 60e3 + 60e3; // entry wala minute nahi (uska high/low entry se pehle ka ho sakta hai)
+  for (const b of bars) { const [t, o, h, l] = b; if (t < e0 || t + 60e3 > now) continue;
+    const best = dir > 0 ? h : l, worst = dir > 0 ? l : h, rb = (dir * (best - tr.entry)) / tr.risk, rw = (dir * (worst - tr.entry)) / tr.risk;
+    const stopHit = dir * (worst - tr.stop) <= 0, tgtHit = dir * (best - tr.t2) >= 0;
+    if (!stopHit) { tr.mfe_r = r2(Math.max(tr.mfe_r || 0, rb)); if (!tr.t1_at && dir * (best - tr.t1) >= 0) tr.t1_at = iso(t + 59e3); }
+    tr.mae_r = r2(Math.min(tr.mae_r || 0, rw));
+    if (stopHit) { closeTrade(tr, dir * (o - tr.stop) <= 0 ? o : tr.stop, 'stop', t + 59e3); tr.extra = { ...(tr.extra || {}), via: '1m' }; return 'stop'; }
+    if (tgtHit) { closeTrade(tr, dir * (o - tr.t2) >= 0 ? o : tr.t2, 'target', t + 59e3); tr.extra = { ...(tr.extra || {}), via: '1m' }; return 'target'; }
+  }
+  return null;
 }
 export const COLS = ['id', 'd', 'sym', 'side', 'rule', 'rk', 'cv', 'score', 'build', 'oi_pct', 'entry_at', 'entry', 'stop', 't1', 't2', 'qty', 'risk', 'status', 'exit_at', 'exit', 'reason', 'gross', 'cost', 'net', 'r', 'net_r', 'mfe_r', 'mae_r', 't1_at', 'extra'];
 export const toRow = (t) => ({ ...Object.fromEntries(COLS.map((k) => [k, t[k] ?? null])), updated_at: new Date().toISOString() });
-const slim = (t) => ({ sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
+const slim = (t) => ({ cur: t.extra?.cur ?? null, upnl: t.extra?.upnl ?? null, cur_r: t.extra?.cur_r ?? null, sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
 // report: band trades (exit ke kram mein) ka hisaab. 'void' (run toota, exit ka bhav nahi) ginti mein alag, hisaab se bahar.
 export function reportOf(trades, now = Date.now()) {
   const closed = trades.filter((t) => t.status === 'closed').sort((a, b) => (a.exit_at < b.exit_at ? -1 : 1)), nets = closed.map((t) => +t.net);
@@ -60,6 +80,8 @@ export function reportOf(trades, now = Date.now()) {
   return { at: iso(now), rules: RULES, days: new Set(closed.map((t) => t.d)).size, all: st(closed), long: st(closed.filter((t) => t.side === 'long')), short: st(closed.filter((t) => t.side === 'short')),
     byRank: by((t) => '#' + t.rk), reasons, void: trades.filter((t) => t.status === 'void').length,
     verdict: { stage: v.stage, n: v.n, t: r2(v.t), tAdj: r2(v.tAdj), ciLo: r2(v.ciLo), h1: r2(v.h1), h2: r2(v.h2) },
+    live: (() => { const td = trades.filter((t) => t.d === today), cl = td.filter((t) => t.status === 'closed'), op = td.filter((t) => t.status === 'open');
+      return { realized: r2(sum(cl.map((t) => +t.net))), open: r2(sum(op.map((t) => +(t.extra?.upnl || 0)))), nOpen: op.length, nClosed: cl.length, win: cl.filter((t) => +t.net > 0).length }; })(),
     open: trades.filter((t) => t.status === 'open').map(slim), today: trades.filter((t) => t.d === today).map(slim) };
 }
 // nakli trades (FLOW_MOCK page ke liye)
@@ -67,7 +89,7 @@ export function mockTrades(now = Date.now()) {
   const out = [], d0 = ist(now).date, syms = ['FORTIS', 'ICICIGI', 'UNOMINDA', 'FORCEMOT', 'TATAELXSI', 'CROMPTON', 'MAXHEALTH', 'IDEA'];
   for (let i = 0; i < 16; i++) { const d = new Date(Date.parse(d0) - Math.floor(i / 6) * 864e5).toISOString().slice(0, 10), sd = i % 2 ? 'r' : 'b', e = 500 + i * 37, dir = sd === 'b' ? 1 : -1;
     const tr = openPick({ s: syms[i % syms.length], sd, rule: `PICK-${sd === 'b' ? 'BULLISH' : 'BEARISH'}#${(i % 3) + 1}`, rk: (i % 3) + 1, cv: 70 + i, S: 0.5, lv: { stop: e - dir * e * 0.006, t1: e + dir * e * 0.008, t2: e + dir * e * 0.015, rr: 2.5 } }, { ltp: e, bid: e - 0.05, ask: e + 0.05 }, Date.parse(d + 'T04:30:00Z') + i * 6e5);
-    tr.d = d; tr.id = d + '-' + tr.sym + '-' + i; if (i < 2 && d === d0) { tr.mfe_r = 0.4; out.push(tr); continue; }
+    tr.d = d; tr.id = d + '-' + tr.sym + '-' + i; if (i < 2 && d === d0) { tr.mfe_r = 0.4; markLive(tr, tr.entry + (i ? -1 : 1) * dir * tr.risk * 0.4, now); out.push(tr); continue; }
     const px = [tr.stop - dir * 0.1, tr.t2 + dir * 0.1, tr.entry + dir * tr.risk * 0.3][i % 3]; if (i % 3 !== 0) tr.t1_at = tr.entry_at; closeTrade(tr, px, ['stop', 'target', 'eod'][i % 3], Date.parse(tr.entry_at) + 36e5); out.push(tr); }
   return out;
 }
@@ -97,7 +119,7 @@ async function main() {
   // Feed na jude / ruk jaye to pehle jaisa: REST quotes har minute.
   const { Feed } = await import('./upstox_feed.js'); let feed = null;
   if (process.env.FLOW_FEED !== '0') { feed = new Feed({ onTick: (keys) => F.applyTicks(feed, keys, Date.now()) }); await feed.start(); }
-  let lastRefresh = 0, lastScan = 0, lastPub = Date.now(), lastSave = Date.now(), lastLog = 0;
+  let lastSweep = 0, lastRefresh = 0, lastScan = 0, lastPub = Date.now(), lastSave = Date.now(), lastLog = 0;
   for (;;) {
     const now = Date.now(), p = ist(now); if (p.min >= P.end) break;
     if (now - lastRefresh >= 60e3) { lastRefresh = now; await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle(); if (feed && F.flowState.phase === 'ready') feed.add(F.feedKeys()); }
@@ -105,8 +127,12 @@ async function main() {
     const restOk = S.live && S.date === ist(now).date && now - S.quotedAt < 150e3;
     if (S.phase === 'ready' && S.live && S.date === ist(now).date && (fl || restOk)) {
       const qOf = (sym) => { const x = S.st.get(sym); return x && x.ltp > 0 ? { ltp: x.ltp, bid: x.bid, ask: x.ask } : null; };
+      if (now - lastSweep >= 60e3 && open.length) { lastSweep = now; // 1-min bars: beech mein chhua stop/target (aur restart ka gap)
+        for (const tr of open) { const x = S.st.get(tr.sym); if (!x) continue; const bars = await F.bars1m(x.eq).catch((e) => (log('1m', tr.sym, e.message), null)); if (!bars) continue;
+          const why = scanBars(tr, bars.map((b) => b.slice(0, 5)), Date.now()); if (why) { changed.add(tr); closedOrNew = true; log('EXIT', tr.sym, tr.side, why, tr.exit, tr.net, '(1-min bar)'); } }
+        open = open.filter((t) => t.status === 'open'); }
       for (const tr of open) { const why = manageTrade(tr, qOf(tr.sym), now); if (why) { changed.add(tr); closedOrNew = true; log('EXIT', tr.sym, tr.side, why, tr.net, fl ? '(live tick)' : '(minute)'); } }
-      if (now - lastSave >= 5 * 60e3) { lastSave = now; for (const tr of open) changed.add(tr); }
+      if (now - lastSave >= 60e3) { lastSave = now; for (const tr of open) changed.add(tr); } // live P&L har minute DB mein
       if (now - lastScan >= (fl ? 15e3 : 55e3) && p.min >= P.from && p.min <= P.to) { lastScan = now;
         for (const row of newPicks(F.snapshot().st, taken)) { const tr = openPick(row, qOf(row.s), now); if (!tr) continue;
           taken.add(keyOf(row.s, row.sd)); all.push(tr); open.push(tr); changed.add(tr); closedOrNew = true; log('PICK paper', tr.sym, tr.side, tr.rule, tr.entry, 'stop', tr.stop, 't2', tr.t2, 'qty', tr.qty, fl ? '(live tick)' : '(minute)'); } }

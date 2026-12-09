@@ -238,6 +238,8 @@ export function applyTicks(feed, keys, now = Date.now()) {
     if (live && x.c) mergeTick(x, now, r.ltp, r.vol); n++; }
   if (n) { S.snap = null; S.tickAt = now; } return n;
 }
+// 1-minute candles aaj ke (PICK paper: chhoote stop/target pakadne ke liye)
+export const bars1m = async (key) => candles((await upGet(`/v3/historical-candle/intraday/${enc(key)}/minutes/1`)).data?.candles);
 export const feedKeys = () => [...[...S.st.values()].flatMap((x) => [x.eq, x.fut]), S.idx?.eq].filter(Boolean);
 export const flowState = S;
 export const settle = async () => { while (S.busy) await S.busy; };
