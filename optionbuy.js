@@ -9,6 +9,7 @@ import {
 } from './ob_lib.js';
 import { features, computeFactors, composite, analyze, phaseOf, STRATEGIES, cleanParams, cleanWeights } from './ob_brain.js';
 import { db, upstox, loadMaster, globalCues, fiiParticipantOI, fiiDiiCash, news, fundamentals, buildEvents, eventFlags, INDEX, VIX_KEY, DEFAULT_STOCKS, pickExpiry, sleep, log } from './ob_feeds.js';
+import { Feed, overlay } from './upstox_feed.js';
 
 const MODE = process.argv[2] || 'live';
 const IDX = (process.env.OB_INDICES || 'NIFTY,BANKNIFTY,SENSEX').split(',').map((s) => s.trim()).filter((s) => INDEX[s]);
@@ -142,7 +143,10 @@ function closeOrPartial(tr, sellLots, unitExit, reason, final) {
   if (!final) { tr.partial = { lots: sellLots, unit: unitExit, net, at: nowMs(), reason }; tr.lots -= sellLots; tr.qty -= qty; tr.buyCost -= buyShare; tr.partialNet = net; tr.partialGross = gross; tr.partialCost = sellCost + buyShare; return; }
   tr.status = 'closed'; tr.closedAt = nowMs(); tr.exit = unitExit; tr.reason = reason; tr.gross = gross + (tr.partialGross || 0); tr.cost = sellCost + buyShare + (tr.partialCost || 0); tr.net = tr.gross - tr.cost;
 }
-async function manage(snap) {
+// manage ek samay par ek hi (minute tick aur live-tick loop dono bulate hain) — warna ek trade do baar band ho sakta hai
+let MLOCK = Promise.resolve();
+const manage = (snap) => (MLOCK = MLOCK.then(() => manageNow(snap), () => manageNow(snap)));
+async function manageNow(snap) {
   const t = nowMs(); const nowM = ist(t).min; const exits = [];
   for (const tr of S.open.values()) {
     const m = S.meta.get(tr.sym); const spot = snap.spot(tr.sym); const qs = tr.legs.map((l) => snap.q.get(l.key)); if (!ok(spot) || qs.some((x) => !x || !(x.ltp > 0))) continue;
@@ -230,7 +234,8 @@ async function report() {
 async function tickOnce() {
   S.tick++; const t = nowMs(); await refreshMacro(S.tick === 1);
   const keys = new Set([VIX_KEY, ...S.bKey.values()]); for (const m of S.meta.values()) { keys.add(m.key); if (m.futKey) keys.add(m.futKey); } for (const tr of S.open.values()) for (const l of tr.legs) keys.add(l.key);
-  const q = await upstox.quotes([...keys]); if (!q.size) { log('no quotes this tick'); return; }
+  const q = await upstox.quotes([...keys]); const fromFeed = overlay(q, FEED, keys); if (!q.size) { log('no quotes this tick'); return; }
+  S.health = { ...(S.health || {}), feed: { ...(FEED?.status() || { state: 'off' }), used: fromFeed } };
   breadthTick(q, t);
   const spotOf = (sym) => { const m = S.meta.get(sym); const v = q.get(m?.key)?.ltp; if (v > 0) { S.lastSpot[sym] = v; return v; } return S.lastSpot[sym]; };
   await manage({ q, spot: spotOf, flip: null });
@@ -248,10 +253,29 @@ async function handoff() {
   const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/optionbuy.yml/dispatches`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'trading-lab-ob' }, body: JSON.stringify({ ref: process.env.GITHUB_REF_NAME || 'main', inputs: { mode: 'live' } }) }).catch((e) => ({ ok: false, status: e.message }));
   log(r.ok ? 'handoff: naya optionbuy run dispatch kiya, ye run band (open positions DB se resume honge)' : `handoff fail (${r.status}) — chalte rehte hain`); return r.ok;
 }
+// ───────────────────────── live ticks (WebSocket) ─────────────────────────
+// Spot/futures/VIX + khule trades ke legs ka lagataar feed. Khula trade ho to har FAST_MS par stop/target/trail usi waqt ke bhav par.
+// Scan aur entry har minute (REST) hi rehte hain. Feed na ho / ruk jaye to sab pehle jaisa: minute wala check.
+let FEED = null; const FAST_MS = +process.env.OB_FAST_MS || 1000;
+function feedKeys() { const k = new Set([VIX_KEY]); for (const m of S.meta.values()) { k.add(m.key); if (m.futKey) k.add(m.futKey); } for (const tr of S.open.values()) for (const l of tr.legs) k.add(l.key); return k; }
+async function fastLoop() {
+  for (;;) {
+    await sleep(FAST_MS); if (!FEED || FEED.closed) return;
+    try {
+      FEED.add(feedKeys()); if (!S.open.size || !FEED.live()) continue;
+      const p = ist(nowMs()); if (p.min < 555 || p.min >= END_MIN) continue;
+      const q = new Map(), keys = new Set(); for (const tr of S.open.values()) { keys.add(S.meta.get(tr.sym)?.key); for (const l of tr.legs) keys.add(l.key); }
+      overlay(q, FEED, [...keys].filter(Boolean));
+      const spot = (sym) => { const v = q.get(S.meta.get(sym)?.key)?.ltp; if (v > 0) { S.lastSpot[sym] = v; return v; } return null; }; // spot taaza na ho to us trade ko chhodo (minute tick dekhega)
+      await manage({ q, spot, flip: null });
+    } catch (e) { log('fast loop', e.message); }
+  }
+}
 async function main() {
   if (MODE === 'report') { await report(); return; }
   await prep(); await loadOpen(); await dayStats();
   if (MODE === 'once') { await tickOnce(); return; }
+  if (MODE === 'live' && process.env.OB_FEED !== '0') { FEED = new Feed(); FEED.add(feedKeys()); await FEED.start(); fastLoop(); }
   for (;;) {
     const t = nowMs(), p = ist(t); if (p.dow === 0 || p.dow === 6) { log('weekend'); break; } if (p.min >= END_MIN) { log('session over'); break; }
     if (p.min < 555) { const w = (555 - p.min) * 60000 + 20000; log('waiting for open', Math.round(w / 60000), 'min'); await sleep(Math.min(w, 5 * 60000)); continue; }
