@@ -104,7 +104,7 @@ ok(Sx && Sx.side === 'short' && Sx.entry === 99.95 && Sx.risk === 2.05, 'short b
 ok(FP.openPick(pk('b', { stop: 101, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200) === null, 'stop galat taraf = trade nahi');
 ok(FP.openPick(pk('b', { stop: 90, t1: 95, t2: 99 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200) === null, 'bhav t2 ke paar = trade nahi');
 ok(FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 0) === null && FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0) === null, 'lot size nahi = trade nahi');
-const fc = FP.futCost(100000, 101000); ok(fc > 50 && fc < 90 && fc < FP.eqCost(100000, 101000), 'futures kharcha (STT 0.02%) cash se kam: ' + fc.toFixed(1));
+const fc = FP.futCost(100000, 101000); ok(fc > 80 && fc < 110 && Math.abs(fc - (40 + 50.5 + 0.0000173 * 201000 + 0.201 + 2 + 0.18 * (40 + 0.0000173 * 201000 + 0.201))) < 0.01, 'futures kharcha (STT 0.05%): ' + fc.toFixed(1));
 ok(FP.manageTrade(L, { ltp: 101, bid: 100.9, ask: 101.1 }, t0 + 6e4) === null && L.mfe_r > 0.4 && !L.t1_at, 'beech mein: khula, MFE');
 ok(FP.manageTrade(L, { ltp: 102.2, bid: 102.1, ask: 102.3 }, t0 + 12e4) === null && L.t1_at, 't1 chhua (bid par)');
 ok(FP.manageTrade(L, { ltp: 97.5, bid: 97.4, ask: 97.6 }, t0 + 18e4) === 'stop' && L.exit === 97.4 && L.net < L.gross && L.gross < 0, 'stop: bid par (gap = stop se neeche), kharcha ghata');
@@ -134,9 +134,37 @@ const Bg = mkp('b', { stop: 98, t1: 102, t2: 104 }); ok(FP.scanBars(Bg, [B1(1, 9
 const Sh = mkp('r', { stop: 102, t1: 98, t2: 96 }); ok(FP.scanBars(Sh, [B1(1, 99, 99.5, 95.8, 96.5)], t0 + 10 * 6e4) === 'target' && Sh.exit === 96 && Sh.net > 0, 'short target bar ke low se');
 const Nb = mkp('b', { stop: 98, t1: 102, t2: 104 }); ok(FP.scanBars(Nb, [B1(1, 101, 104.5, 100.5, 104)], t0 + 1.5 * 6e4) === null, 'adhoora (chalta) bar nahi ginte');
 const Old = { ...FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200) }; Old.qty = 1219; Old.extra = { cur: 101 }; FP.closeTrade(Old, 103, 'eod', t0 + 6e5); delete Old.extra.sizing;
-ok(FP.resize(Old, 500) && Old.qty === 500 && Old.exit === 103 && Math.abs(Old.gross - (103 - 100.05) * 500) < 0.02 && Old.extra.qty_cash === 1219 && !FP.resize(Old, 700), 'purana trade 1 lot par dobara gina (ek hi baar), wahi bhav');
+ok(FP.resize(Old, 500) && Old.qty === 500 && Old.exit === 103 && Math.abs(Old.gross - (103 - 100.05) * 500) < 0.02 && Old.extra.qty_cash === 1219 && !FP.resize(Old, 700) && Old.extra.costv === 2, 'purana trade 1 lot par dobara gina (ek hi baar), wahi bhav');
+const Cv = FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200); FP.closeTrade(Cv, 103, 'eod', t0 + 6e5); const net2 = Cv.net; Cv.extra.costv = 1; Cv.cost = 1; Cv.net = 0;
+ok(FP.resize(Cv, 999) && Cv.qty === 1200 && Math.abs(Cv.net - net2) < 0.01, 'purani kharcha-dar wala trade nayi dar se dobara (qty wahi)');
 const LR = FP.reportOf([A, Bt, FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }, { s: 'Q' }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200)].map((t, i) => (i === 2 ? (FP.markLive(t, 101, t0), t) : t)), t0);
 ok(LR.live.nClosed === 2 && LR.live.nOpen === 1 && Math.abs(LR.live.realized - (A.net + Bt.net)) < 0.02 && LR.live.open > 0 && LR.today.find((t) => t.sym === 'Q').upnl > 0, 'report: aaj ka realized + khula live P&L');
 
 ok(Array.isArray(LR.closed) && LR.closed.length === 2 && LR.closed[0].exit_at >= LR.closed[1].exit_at && LR.closed.every((c) => c.d && c.qty && c.exit != null && c.net != null), 'report: band trades ki list (naya pehle)');
+
+// ── options book (flow_opt.js) ──
+const FO = await import('./flow_opt.js'); const { legCost } = await import('./ob_lib.js');
+const nowD = Date.parse('2026-12-09T10:00:00+05:30');
+ok(FO.chooseExpiry([{ expiry: '2026-12-10' }, { expiry: '2026-12-29' }, { expiry: '2027-01-27' }, { expiry: '2026-12-01' }], nowD) === '2026-12-29', 'expiry: 3 din se kam wali chhod kar agli');
+const chain = [3300, 3350, 3400].map((k) => ({ expiry: '2026-12-29', strike_price: k, underlying_spot_price: 3361.2, call_options: { instrument_key: 'C' + k, market_data: { ltp: 90 - (k - 3300) / 2, bid_price: 89.5 - (k - 3300) / 2, ask_price: 90.5 - (k - 3300) / 2, oi: 1 } }, put_options: { instrument_key: 'P' + k, market_data: { ltp: 60 + (k - 3300) / 2, bid_price: 59.5 + (k - 3300) / 2, ask_price: 60.5 + (k - 3300) / 2 } } }));
+const ce = FO.atmOf(chain, 'CE'), pe = FO.atmOf(chain, 'PE');
+ok(ce.strike === 3350 && ce.key === 'C3350' && ce.ask === 65.5 && pe.key === 'P3350' && pe.bid === 84.5 && ce.spot === 3361.2, 'ATM = spot ke sabse paas ka strike (CE/PE)');
+const orow = (sd) => ({ s: 'M&M', sd, rule: sd === 'b' ? 'PICK-BULLISH#2' : 'PICK-BEARISH#1', rk: 2, cv: 80, S: 0.5, lv: sd === 'b' ? { stop: 3340, t1: 3380, t2: 3400 } : { stop: 3380, t1: 3345, t2: 3330 } });
+const OB = FO.openOpt(orow('b'), ce, nowD, 200);
+ok(OB && OB.opt_type === 'CE' && OB.entry === 65.5 && OB.qty === 200 && OB.risk === 65.5 && OB.extra.opt === '3350 CE · 29 Dec' && OB.id === '2026-12-09-M&M-CE', 'bullish = ATM CE, ask par, 1 lot');
+ok(FO.openOpt(orow('b'), pe, nowD, 200) === null && FO.openOpt(orow('b'), ce, nowD, 0) === null, 'galat type / lot nahi = trade nahi');
+ok(FO.openOpt(orow('b'), { ...ce, bid: 50, ask: 65.5 }, nowD, 200) === null, 'spread > 15% = trade nahi');
+ok(FO.manageOpt(OB, 3370, { ltp: 70, bid: 69.8, ask: 70.2 }, nowD + 6e4) === null && OB.extra.cur === 69.8 && Math.abs(OB.extra.upnl - ((69.8 - 65.5) * 200 - legCost('BUY', 65.5, 200) - legCost('SELL', 69.8, 200))) < 0.02 && OB.extra.spot_cur === 3370, 'live P&L: bid par, options kharcha ghata');
+ok(FO.manageOpt(OB, 3382, { ltp: 75 }, nowD + 12e4) === null && OB.t1_at, 'spot t1 chhua');
+ok(FO.manageOpt(OB, 3401, null, nowD + 18e4) === null && OB.status === 'open', 'option bhav nahi = exit agli baar');
+ok(FO.manageOpt(OB, 3401, { ltp: 80, bid: 79.6, ask: 80.4 }, nowD + 24e4) === 'target' && OB.exit === 79.6 && OB.spot_exit === 3401 && OB.net > 0 && Math.abs(OB.net_r - OB.net / (65.5 * 200)) < 0.01, 'spot t2 = target, option bid par becha');
+const OS = FO.openOpt(orow('r'), pe, nowD, 200);
+ok(OS.opt_type === 'PE' && OS.side === 'short' && FO.manageOpt(OS, 3381, { ltp: 70, bid: 69.5, ask: 70.5 }, nowD + 6e4) === 'stop' && OS.exit === 69.5 && OS.net < 0, 'bearish = PE; spot stop upar = stop');
+const OE = FO.openOpt(orow('b'), ce, nowD, 200);
+ok(FO.barHit(OE, [[nowD, 1, 3500, 3300, 1], [nowD + 6e4, 3360, 3365, 3339, 3350]], nowD + 5 * 6e4) === 'stop' && FO.manageOpt(OE, 3350, { ltp: 60, bid: 59.5 }, nowD + 5 * 6e4, 'stop') === 'stop' && OE.extra.via === '1m', '1-min bar: entry minute chhod kar, spot stop chhua = exit');
+ok(FO.manageOpt(FO.openOpt(orow('b'), ce, nowD, 200), 3365, { ltp: 66, bid: 65.8 }, Date.parse('2026-12-09T15:15:00+05:30')) === 'eod', '15:15 = eod');
+const orow2 = FO.optRow(OB); ok(FO.OPT_COLS.every((k) => k in orow2), 'opt DB row ke saare columns');
+const OR = FP.reportOf([OB, OS], nowD + 9e5, { rules: FO.OPT_RULES }); ok(OR.rules === FO.OPT_RULES && OR.all.n === 2 && OR.closed[0].opt && OR.closed.length === 2, 'opt report: apne niyam + contract naam');
+const opp = await call('/api/flow/optpaper'), OPJ = JSON.parse(opp.body); ok(opp.st === 200 && OPJ.all.n > 0 && /ATM CE/.test(OPJ.rules), '/api/flow/optpaper (mock)');
+ok((await call('/flow-opt')).st === 200, '/flow-opt page');
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

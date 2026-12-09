@@ -14,3 +14,7 @@ delete from lab_greek_fp where n<3 and last_seen<now()-interval '30 days' $$;
 create table if not exists flow_trades(id text primary key,d date not null,sym text not null,side text not null,rule text,rk int,cv numeric,score numeric,build text,oi_pct numeric,entry_at timestamptz,entry numeric,stop numeric,t1 numeric,t2 numeric,qty int,risk numeric,status text not null default 'open',exit_at timestamptz,exit numeric,reason text,gross numeric,cost numeric,net numeric,r numeric,net_r numeric,mfe_r numeric,mae_r numeric,t1_at timestamptz,extra jsonb,updated_at timestamptz default now());
 create index if not exists flow_trades_d on flow_trades(d);
 alter table flow_trades enable row level security;
+-- /flow-opt: wahi PICK, option buying ka paper record (flow_opt.js)
+create table if not exists flow_opt_trades(id text primary key,d date not null,sym text not null,side text not null,rule text,rk int,cv numeric,score numeric,build text,opt_key text,expiry date,strike numeric,opt_type text,spot_entry numeric,spot_exit numeric,entry_at timestamptz,entry numeric,stop numeric,t1 numeric,t2 numeric,qty int,risk numeric,status text not null default 'open',exit_at timestamptz,exit numeric,reason text,gross numeric,cost numeric,net numeric,r numeric,net_r numeric,mfe_r numeric,mae_r numeric,t1_at timestamptz,extra jsonb,updated_at timestamptz default now());
+create index if not exists flow_opt_trades_d on flow_opt_trades(d);
+alter table flow_opt_trades enable row level security;

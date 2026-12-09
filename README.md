@@ -106,7 +106,7 @@ Tests whether the page's `PICK` label means anything. Paper only: no orders are 
 - **Entry:** 09:30–14:45 IST. In the minute a stock becomes `PICK-BULLISH#1-3`, a cash intraday long is bought at the ask. For `PICK-BEARISH#1-3`, a short is sold at the bid. Each stock and side is entered at most once a day.
 - **Exit:** at the card's stop, or at its t2 target, whichever is crossed first. Prices are checked once a minute, so a stop can fill beyond the stop level. Anything still open is closed at 15:15.
 - **Size:** one lot of the stock's futures, using the NSE lot size. Prices and levels come from the cash chart, since the futures basis moves almost in step intraday. Until the first day (9 Dec 2026), size was ₹2,500 risk in cash shares; that day's trades were recomputed at one futures lot at the same prices.
-- **Costs (futures):** brokerage min(₹20, 0.03%) per order, STT 0.02% on the sell, NSE transaction charge 0.00173%, SEBI fee, stamp duty 0.002% on the buy, and 18% GST. Open trades also show a live P&L: the cost of closing now at the bid (long) or ask (short).
+- **Costs (futures):** brokerage min(₹20, 0.03%) per order, STT 0.05% on the sell (raised from 0.02% by Budget 2026, from 1 April 2026), NSE transaction charge 0.00173%, SEBI fee, stamp duty 0.002% on the buy, and 18% GST. Open trades also show a live P&L: the cost of closing now at the bid (long) or ask (short).
 - **Also recorded:** whether t1 was touched, and MFE/MAE in R. Other exits (at t1, trailing) can be tested later on the same data.
 - **Verdict:** the engine's rule (`ob_lib` `verdict`, 3 trials):
   - **collecting:** under 30 closed trades.
@@ -125,3 +125,17 @@ The option engine (`optionbuy.js`) and the PICK paper run (`flow_paper.js`) each
   - Replies are protobuf `FeedResponse`, decoded in-house without a dependency.
 - **Connection limit:** Upstox limits WebSocket connections per user, so each process opens only one. Set `OB_FEED=0` or `FLOW_FEED=0` to turn a feed off.
 - **Unverified:** whether the Analytics token is allowed to use the WebSocket feed, and the exact schema, could not be confirmed from Upstox docs in development. If the token is refused, the runs log the refusal and keep working on REST.
+
+### PICK options record (`/flow-opt`, `flow_opt.js`)
+The same Market Flow page and the same `PICK` signals, but each signal buys an option instead of futures. It is paper only, and the futures record on `/flow` is unchanged. It runs inside the same `flowpaper.yml` job and shares its live feed.
+- **Entry:** in the minute of a `PICK-BULLISH#1-3`, buy the ATM call; for `PICK-BEARISH#1-3`, buy the ATM put.
+  - ATM is the strike nearest the stock's spot.
+  - Expiry is the nearest one with at least 3 days left.
+  - Size is one lot (the stock's F&O lot), bought at the ask.
+  - No trade if the bid/ask spread is over 15%.
+- **Exit:** sell at the option's bid when the stock hits the card's spot stop or t2, or at 15:15.
+  - Every minute, a 1-minute-bar sweep catches stop/t2 touches between checks. The option then sells at its current bid, the closest price available.
+- **Costs:** `legCost`: ₹20 brokerage per order, STT 0.15% on the sell premium, NSE txn, SEBI fee, stamp duty and GST.
+- **Returns:** shown as % of the premium paid (−100% = premium lost). Verdict is the same `verdict` rule as the futures record.
+- **Storage:** table `flow_opt_trades` and `lab_kv` `flow_opt_paper`. The page uses `/api/flow/optpaper`, and a "FUTURES ⇄ / OPTIONS ⇄" link switches between the two pages.
+
