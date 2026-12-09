@@ -37,7 +37,7 @@ jobs:
             # Window 03:10 UTC (08:40 IST) se: tick har 20 min hai, isliye engine 09:00 IST se pehle start ho jaata hai (khud 09:15 tak rukta hai).
             now=$(date -u +%H%M); if [ "$(date -u +%u)" -le 5 ] && [ "$now" -ge 0310 ] && [ "$now" -lt 0930 ]; then
               [ "$now" -ge 0330 ] && act=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/watch.yml/runs?per_page=10" --jq '[.workflow_runs[]|select(.status!="completed")]|length' || echo 1)
-              if [ "$now" -ge 0330 ] && [ "$act" = "0" ]; then mins=$(( ( $(date -u -d 10:00 +%s) - $(date +%s) ) / 60 )); gh workflow run watch.yml --repo "$GITHUB_REPOSITORY" --ref main -f minutes=$mins && echo "watch start ($mins min)"; fi
+              if [ "$now" -ge 0330 ] && [ "$act" = "0" ]; then mins=$(( ( $(date -u -d 10:00 +%s) - $(date +%s) ) / 60 )); [ $mins -gt 345 ] && mins=345; gh workflow run watch.yml --repo "$GITHUB_REPOSITORY" --ref main -f minutes=$mins && echo "watch start ($mins min)"; fi
               # Option-buying paper engine (optionbuy.yml): poore session ka ek run. Aaj success ho chuka (session poora / holiday) to dobara nahi.
               ob=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/optionbuy.yml/runs?per_page=10" --jq "[.workflow_runs[]|select(.status!=\"completed\" or (.conclusion==\"success\" and (.created_at|startswith(\"$(date -u +%F)\"))))]|length" || echo 1)
               if [ "$ob" = "0" ]; then gh workflow run optionbuy.yml --repo "$GITHUB_REPOSITORY" --ref main -f mode=live && echo "optionbuy start"; fi
