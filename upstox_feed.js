@@ -99,9 +99,9 @@ export class Feed {
   // feed abhi zinda hai? (market band hone par tick nahi aate — tab bhi caller REST par chale)
   live(now = Date.now()) { return this.state === 'open' && now - this.lastMsg < this.staleMs; }
   // sirf taaze quote (staleMs ke andar ka); purana ho to nahi — caller REST wala le
-  fresh(key, now = Date.now()) { const r = this.q.get(key); return r && this.live(now) && now - r.at < 5 * 60000 ? r : null; }
+  fresh(key, now = Date.now(), maxAge = 5 * 60000) { const r = this.q.get(key); return r && this.live(now) && now - r.at < maxAge ? r : null; }
   status() { return { state: this.state, keys: this.keys.size, ticks: this.ticks, lastMsg: this.lastMsg ? new Date(this.lastMsg).toISOString() : null, err: this.err }; }
   stop() { this.closed = true; clearTimeout(this.rt); try { this.ws?.close(); } catch {} this.state = 'off'; }
 }
 // REST quotes ke Map mein taaze feed rows bhar do (dono ek hi shape ke). Lauta: kitne feed se aaye.
-export function overlay(q, feed, keys, now = Date.now()) { let n = 0; if (!feed) return 0; for (const k of keys) { const r = feed.fresh(k, now); if (r) { q.set(k, { ...(q.get(k) || {}), ...r }); n++; } } return n; }
+export function overlay(q, feed, keys, now = Date.now(), maxAge) { let n = 0; if (!feed) return 0; for (const k of keys) { const r = feed.fresh(k, now, maxAge); if (r) { q.set(k, { ...(q.get(k) || {}), ...r, src: 'tick' }); n++; } } return n; }

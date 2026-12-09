@@ -22,7 +22,7 @@ const f2 = (x, d = 2) => (ok(x) ? +x.toFixed(d) : null);
 // ───────────────────────── persistence ─────────────────────────
 const tradeRow = (t) => ({ id: t.id, strategy: t.strategy, sym: t.sym, shape: t.shape, dir: t.dir, status: t.status, opened_at: new Date(t.openedAt).toISOString(), closed_at: t.closedAt ? new Date(t.closedAt).toISOString() : null,
   lots: t.lots, lot: t.lot, qty: t.qty, entry: t.entry, exit: t.exit ?? null, stop: t.stop, p1: t.p1, p2: t.p2, spot_entry: t.spotEntry, spot_stop: t.spotStop, spot_t1: t.spotT1, spot_t2: t.spotT2,
-  gross: t.gross ?? null, cost: t.cost ?? null, net: t.net ?? null, reason: t.reason ?? null, thesis: t.thesis, legs: t.legs, partial: t.partial ?? null, factors: t.factors, regime: t.regime, extra: { a15: t.a15, horizonMin: t.horizonMin, exitAt: t.exitAt, peak: t.peak, mfe: t.mfe, mae: t.mae, ver: t.ver, noPartial: t.noPartial || undefined, wv: t.wv || undefined } });
+  gross: t.gross ?? null, cost: t.cost ?? null, net: t.net ?? null, reason: t.reason ?? null, thesis: t.thesis, legs: t.legs, partial: t.partial ?? null, factors: t.factors, regime: t.regime, extra: { a15: t.a15, horizonMin: t.horizonMin, exitAt: t.exitAt, peak: t.peak, mfe: t.mfe, mae: t.mae, ver: t.ver, noPartial: t.noPartial || undefined, wv: t.wv || undefined, exitSpot: t.exitSpot ?? undefined, exitSrc: t.exitSrc ?? undefined, exitQ: t.exitQ ?? undefined } });
 const saveTrade = (t) => db.upsert('ob_trades', [tradeRow(t)], 'id').catch((e) => log('db trade fail', e.message));
 async function loadOpen() {
   const rows = await db.select('ob_trades', 'select=*&status=eq.open').catch(() => []);
@@ -173,7 +173,7 @@ async function manageNow(snap) {
     } else { if (unit >= tr.p2) reason = 'target'; else if (!tr.partial && !tr.noPartial && unit >= tr.p1) partial = true; else if (heldMin > tr.horizonMin) reason = 'time'; }
     if (!tr.spotStop0) tr.spotStop0 = tr.spotStop;
     if (partial) { const sellLots = tr.lots >= 2 ? Math.floor(tr.lots / 2) : 0; if (sellLots) closeOrPartial(tr, sellLots, unit, 't1', false); else tr.partial = { lots: 0, unit, at: t, reason: 't1_be' }; if (dir !== 0) tr.spotStop = tr.spotEntry; else tr.stop = Math.max(tr.stop, tr.entry); log(`PARTIAL ${tr.id} @${f2(unit)} -> stop to breakeven`); await saveTrade(tr); continue; }
-    if (reason) exits.push([tr, unit, reason]);
+    if (reason) { tr.exitSpot = spot; tr.exitSrc = qs.every((x) => x.src === 'tick') ? 'live tick' : 'minute quote'; tr.exitQ = qs.map((x) => ({ ltp: x.ltp, bid: x.bid, ask: x.ask, t: x.t })); exits.push([tr, unit, reason]); }
   }
   for (const [tr, unit, reason] of exits) {
     closeOrPartial(tr, tr.lots, unit, reason, true); S.open.delete(tr.id); S.day.pnl += tr.net; S.day.n++; S.day.consec = tr.net < 0 ? S.day.consec + 1 : 0; if (tr.net < 0 && reason !== 'eod') S.stopCool.set(tr.sym + tr.dir, nowMs());
@@ -242,7 +242,7 @@ async function report() {
 async function tickOnce() {
   S.tick++; const t = nowMs(); await refreshMacro(S.tick === 1);
   const keys = new Set([VIX_KEY, ...S.bKey.values()]); for (const m of S.meta.values()) { keys.add(m.key); if (m.futKey) keys.add(m.futKey); } for (const tr of S.open.values()) for (const l of tr.legs) keys.add(l.key);
-  const q = await upstox.quotes([...keys]); const fromFeed = overlay(q, FEED, keys); if (!q.size) { log('no quotes this tick'); return; }
+  const q = await upstox.quotes([...keys]); for (const r of q.values()) r.src = 'minute'; const fromFeed = overlay(q, FEED, keys, Date.now(), 20e3); if (!q.size) { log('no quotes this tick'); return; }
   S.health = { ...(S.health || {}), feed: { ...(FEED?.status() || { state: 'off' }), used: fromFeed } };
   breadthTick(q, t);
   const spotOf = (sym) => { const m = S.meta.get(sym); const v = q.get(m?.key)?.ltp; if (v > 0) { S.lastSpot[sym] = v; return v; } return S.lastSpot[sym]; };
@@ -275,7 +275,8 @@ async function fastLoop() {
       if (!S.open.size || !FEED.live()) continue;
       const p = ist(nowMs()); if (p.min < 555 || p.min >= END_MIN) continue;
       const q = new Map(), keys = new Set(); for (const tr of S.open.values()) { keys.add(S.meta.get(tr.sym)?.key); for (const l of tr.legs) keys.add(l.key); }
-      overlay(q, FEED, [...keys].filter(Boolean));
+      overlay(q, FEED, [...keys].filter(Boolean), Date.now(), 20e3); // 20 sec se purana bhav nahi (illiquid leg) — woh trade minute tick par
+      for (const r of q.values()) r.src = 'tick';
       const spot = (sym) => { const v = q.get(S.meta.get(sym)?.key)?.ltp; if (v > 0) { S.lastSpot[sym] = v; return v; } return null; }; // spot taaza na ho to us trade ko chhodo (minute tick dekhega)
       await manage({ q, spot, flip: null });
     } catch (e) { log('fast loop', e.message); }

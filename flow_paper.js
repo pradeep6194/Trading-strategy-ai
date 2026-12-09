@@ -80,7 +80,7 @@ export function scanBars(tr, bars, now) {
 }
 export const COLS = ['id', 'd', 'sym', 'side', 'rule', 'rk', 'cv', 'score', 'build', 'oi_pct', 'entry_at', 'entry', 'stop', 't1', 't2', 'qty', 'risk', 'status', 'exit_at', 'exit', 'reason', 'gross', 'cost', 'net', 'r', 'net_r', 'mfe_r', 'mae_r', 't1_at', 'extra'];
 export const toRow = (t) => ({ ...Object.fromEntries(COLS.map((k) => [k, t[k] ?? null])), updated_at: new Date().toISOString() });
-const slim = (t) => ({ qty: t.qty, cur: t.extra?.cur ?? null, upnl: t.extra?.upnl ?? null, cur_r: t.extra?.cur_r ?? null, sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
+const slim = (t) => ({ d: t.d, qty: t.qty, via: t.extra?.via || null, cur: t.extra?.cur ?? null, upnl: t.extra?.upnl ?? null, cur_r: t.extra?.cur_r ?? null, sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
 // report: band trades (exit ke kram mein) ka hisaab. 'void' (run toota, exit ka bhav nahi) ginti mein alag, hisaab se bahar.
 export function reportOf(trades, now = Date.now()) {
   const closed = trades.filter((t) => t.status === 'closed').sort((a, b) => (a.exit_at < b.exit_at ? -1 : 1)), nets = closed.map((t) => +t.net);
@@ -95,6 +95,7 @@ export function reportOf(trades, now = Date.now()) {
     verdict: { stage: v.stage, n: v.n, t: r2(v.t), tAdj: r2(v.tAdj), ciLo: r2(v.ciLo), h1: r2(v.h1), h2: r2(v.h2) },
     live: (() => { const td = trades.filter((t) => t.d === today), cl = td.filter((t) => t.status === 'closed'), op = td.filter((t) => t.status === 'open');
       return { realized: r2(sum(cl.map((t) => +t.net))), open: r2(sum(op.map((t) => +(t.extra?.upnl || 0)))), nOpen: op.length, nClosed: cl.length, win: cl.filter((t) => +t.net > 0).length }; })(),
+    closed: closed.slice(-150).reverse().map(slim),
     open: trades.filter((t) => t.status === 'open').map(slim), today: trades.filter((t) => t.d === today).map(slim) };
 }
 // nakli trades (FLOW_MOCK page ke liye)
