@@ -138,4 +138,5 @@ ok(FP.resize(Old, 500) && Old.qty === 500 && Old.exit === 103 && Math.abs(Old.gr
 const LR = FP.reportOf([A, Bt, FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }, { s: 'Q' }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200)].map((t, i) => (i === 2 ? (FP.markLive(t, 101, t0), t) : t)), t0);
 ok(LR.live.nClosed === 2 && LR.live.nOpen === 1 && Math.abs(LR.live.realized - (A.net + Bt.net)) < 0.02 && LR.live.open > 0 && LR.today.find((t) => t.sym === 'Q').upnl > 0, 'report: aaj ka realized + khula live P&L');
 
+ok(Array.isArray(LR.closed) && LR.closed.length === 2 && LR.closed[0].exit_at >= LR.closed[1].exit_at && LR.closed.every((c) => c.d && c.qty && c.exit != null && c.net != null), 'report: band trades ki list (naya pehle)');
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
