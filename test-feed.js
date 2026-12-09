@@ -55,4 +55,11 @@ const fake = { q: new Map([[x.eq, { ltp: 123.4, bid: 123.35, ask: 123.45, atp: 1
 const isMkt = (() => { const p = new Date(Date.now() + 5.5 * 36e5); const mn = p.getUTCHours() * 60 + p.getUTCMinutes(), d = p.getUTCDay(); return d >= 1 && d <= 5 && mn >= 555 && mn < 930; })();
 ok(FL.applyTicks(fake, [x.eq, x.fut, 'NSE_EQ|NOPE']) === 1 && x.ltp === 123.4 && x.bid === 123.35 && x.ask === 123.45 && x.vw === 122 && x.prev === 120 && x.oi === 4242, 'applyTicks: bhav/bid/ask/VWAP/OI');
 ok(isMkt ? x.c.length >= n0 && x.c.length > 0 && x.c[x.c.length - 1][4] === 123.4 : x.c.length === n0, 'market khula ho to chalti candle update');
+
+// option engine: khule trade ka live P&L
+const { liveNet } = await import('./optionbuy.js'); const { legCost } = await import('./ob_lib.js');
+const otr = { sym: 'NIFTY', entry: 100, qty: 150, buyCost: 40, legs: [{ entry: 100 }] };
+const ln = liveNet(otr, 110), exp = 10 * 150 - legCost('SELL', 110, 150, 'NSE') - 40;
+ok(Math.abs(ln - exp) < 0.01 && ln < 1500, 'option live P&L = gross - sell cost - buy cost');
+ok(Math.abs(liveNet({ ...otr, partialNet: 500 }, 110) - (exp + 500)) < 0.01, 'partial booked jud jaata hai');
 console.log(`test-feed: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

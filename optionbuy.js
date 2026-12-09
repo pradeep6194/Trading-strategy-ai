@@ -143,6 +143,13 @@ function closeOrPartial(tr, sellLots, unitExit, reason, final) {
   if (!final) { tr.partial = { lots: sellLots, unit: unitExit, net, at: nowMs(), reason }; tr.lots -= sellLots; tr.qty -= qty; tr.buyCost -= buyShare; tr.partialNet = net; tr.partialGross = gross; tr.partialCost = sellCost + buyShare; return; }
   tr.status = 'closed'; tr.closedAt = nowMs(); tr.exit = unitExit; tr.reason = reason; tr.gross = gross + (tr.partialGross || 0); tr.cost = sellCost + buyShare + (tr.partialCost || 0); tr.net = tr.gross - tr.cost;
 }
+// khule trade ka live P&L: abhi saare bache lots bid par bechein to (sell cost ghata kar) + pehle book hua partial
+export function liveNet(tr, unit) {
+  const gross = pnlOf(tr, unit, tr.qty).gross, sellCost = sum(tr.legs.map((l) => legCost('SELL', l.entry * (unit / tr.entry), tr.qty, INDEX[tr.sym]?.exch || 'NSE')));
+  return gross - sellCost - (tr.buyCost || 0) + (tr.partialNet || 0);
+}
+function liveMark(tr, unit, spot, t) { tr.cur = unit; tr.upnl = liveNet(tr, unit); tr.spotNow = spot; tr.curAt = t; }
+const liveOpen = () => [...S.open.values()].map((x) => ({ id: x.id, cur: f2(x.cur), upnl: f2(x.upnl, 0), spot: f2(x.spotNow, 1), at: x.curAt ? new Date(x.curAt).toISOString() : null }));
 // manage ek samay par ek hi (minute tick aur live-tick loop dono bulate hain) — warna ek trade do baar band ho sakta hai
 let MLOCK = Promise.resolve();
 const manage = (snap) => (MLOCK = MLOCK.then(() => manageNow(snap), () => manageNow(snap)));
@@ -151,6 +158,7 @@ async function manageNow(snap) {
   for (const tr of S.open.values()) {
     const m = S.meta.get(tr.sym); const spot = snap.spot(tr.sym); const qs = tr.legs.map((l) => snap.q.get(l.key)); if (!ok(spot) || qs.some((x) => !x || !(x.ltp > 0))) continue;
     const unit = sum(qs.map((x) => fillSell({ bid: x.bid, ask: x.ask, ltp: x.ltp }))); const dir = tr.dir; tr.peak = dir > 0 ? Math.max(tr.peak, spot) : dir < 0 ? Math.min(tr.peak, spot) : tr.peak; tr.mfe = Math.max(tr.mfe || 0, unit / tr.entry - 1); tr.mae = Math.min(tr.mae || 0, unit / tr.entry - 1);
+    liveMark(tr, unit, spot, t);
     const heldMin = (t - tr.openedAt) / 60000; let reason = null, partial = false;
     if (nowM >= CFG.exitAtMin) reason = 'eod'; else if (tr.exitAt && t >= tr.exitAt) reason = 'event_done';
     else if (unit <= tr.stop) reason = 'prem_stop';
@@ -204,7 +212,7 @@ async function publishState(results) {
   const t = nowMs(); const symbols = {};
   for (const r of results) { if (r.a?.ok) { const a = r.a; symbols[r.m.sym] = { spot: f2(r.ctx.spot, 1), D: f2(a.comp.D), conv: f2(a.comp.conv), mod: f2(a.comp.mod), bk: a.comp.buckets || null, cov: f2(a.comp.coverage), groups: Object.fromEntries(Object.entries(a.comp.groups).map(([k, v]) => [k, f2(v.s)])), regime: { trend: a.R.trend, ivCheap: a.R.ivCheap, dte: a.R.dte, phase: a.R.phase }, cands: a.cands.map((c) => c.id), rej: a.rejected.slice(0, 4).map((x) => `${x.id}: ${x.why.slice(0, 2).join(', ')}`), top: snapFactors(a).top.slice(0, 6) }; }
     else if (r.pre) symbols[r.m.sym] = { D: f2(r.pre.D), conv: f2(r.pre.conv), pre: true }; }
-  const open = [...S.open.values()].map((x) => ({ id: x.id, strategy: x.strategy, sym: x.sym, shape: x.shape, dir: x.dir, entry: f2(x.entry), stop: f2(x.stop), lots: x.lots, openedAt: x.openedAt, partial: !!x.partial, spotStop: f2(x.spotStop, 1), spotT2: f2(x.spotT2, 1) }));
+  const open = [...S.open.values()].map((x) => ({ id: x.id, strategy: x.strategy, sym: x.sym, shape: x.shape, dir: x.dir, entry: f2(x.entry), stop: f2(x.stop), lots: x.lots, openedAt: x.openedAt, partial: !!x.partial, spotStop: f2(x.spotStop, 1), spotT2: f2(x.spotT2, 1), cur: f2(x.cur), upnl: f2(x.upnl, 0), spotNow: f2(x.spotNow, 1), curAt: x.curAt ? new Date(x.curAt).toISOString() : null }));
   await db.kvSet('ob_state', { at: new Date(t).toISOString(), tick: S.tick, symbols, open, day: S.day, health: S.health, vix: S.vix, events: eventFlags(t, S.events).names, disabled: [...S.disabled], mode: 'PAPER' });
   // near-miss log (why nothing traded): at most one row per symbol per 15 min, only when conviction was real
   for (const r of results) { const a = r.a; if (!a?.ok || a.comp.conv < 0.3 || !a.rejected.length) continue; const k = r.m.sym; if (t - (S.lastSig.get(k) || 0) < 15 * 60000) continue; S.lastSig.set(k, t);
@@ -256,13 +264,15 @@ async function handoff() {
 // ───────────────────────── live ticks (WebSocket) ─────────────────────────
 // Spot/futures/VIX + khule trades ke legs ka lagataar feed. Khula trade ho to har FAST_MS par stop/target/trail usi waqt ke bhav par.
 // Scan aur entry har minute (REST) hi rehte hain. Feed na ho / ruk jaye to sab pehle jaisa: minute wala check.
-let FEED = null; const FAST_MS = +process.env.OB_FAST_MS || 1000;
+let FEED = null, LIVE_PUB = 0; const FAST_MS = +process.env.OB_FAST_MS || 1000;
 function feedKeys() { const k = new Set([VIX_KEY]); for (const m of S.meta.values()) { k.add(m.key); if (m.futKey) k.add(m.futKey); } for (const tr of S.open.values()) for (const l of tr.legs) k.add(l.key); return k; }
 async function fastLoop() {
   for (;;) {
     await sleep(FAST_MS); if (!FEED || FEED.closed) return;
     try {
-      FEED.add(feedKeys()); if (!S.open.size || !FEED.live()) continue;
+      FEED.add(feedKeys());
+      const pm = ist(nowMs()).min; if (pm >= 555 && pm < END_MIN && Date.now() - LIVE_PUB >= 10e3) { LIVE_PUB = Date.now(); db.kvSet('ob_live', { at: new Date().toISOString(), realized: f2(S.day.pnl, 0), n: S.day.n, open: liveOpen() }).catch(() => {}); }
+      if (!S.open.size || !FEED.live()) continue;
       const p = ist(nowMs()); if (p.min < 555 || p.min >= END_MIN) continue;
       const q = new Map(), keys = new Set(); for (const tr of S.open.values()) { keys.add(S.meta.get(tr.sym)?.key); for (const l of tr.legs) keys.add(l.key); }
       overlay(q, FEED, [...keys].filter(Boolean));
