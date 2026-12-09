@@ -5,7 +5,7 @@
 //    (gap ho to stop ke neeche se bhi bhar sakta hai — asli jaisa). 15:15 par jo khula hai, band.
 //  - size: us stock ke FUTURES ka 1 lot (NSE lot size). Bhav aur levels cash chart ke (futures ka basis din mein lagbhag saath chalta hai). Ek stock + side din mein ek hi baar.
 //    (9 Dec 2026 ke pehle din ke baad user ke kehne par: pehle risk Rs 2,500 / cash qty tha; us din ke trades usi bhav par 1 lot se dobara gine gaye.)
-//  - kharcha (futures): brokerage min(Rs 20, 0.03%) har order, STT 0.02% (sell), NSE txn 0.00173%, SEBI, stamp 0.002% (buy), GST 18%.
+//  - kharcha (futures): brokerage min(Rs 20, 0.03%) har order, STT 0.05% (sell; Budget 2026, 1 Apr 2026 se), NSE txn 0.00173%, SEBI, stamp 0.002% (buy), GST 18%.
 //  - t1 chhua ya nahi aur MFE/MAE (R mein) bhi likhte hain, taaki doosre exit (t1 / trailing) isi data par parkhe ja sakein.
 // Faisla engine wale niyam (ob_lib verdict) se: 30 se kam = collecting; PASS (candidate) ke liye 100+ trades, adjusted t, CI > 0, dono aadhe plus.
 // Table flow_trades, report lab_kv flow_paper (/flow par "PICK paper").
@@ -14,13 +14,13 @@ import { ist, mean, sum, tstat, verdict, CFG } from './ob_lib.js';
 
 export const P = { risk: CFG.capital * CFG.riskPct, cap: CFG.capital, from: 570, to: 885, exitAt: 915, end: 920 }; // 09:30, 14:45, 15:15, 15:20 IST
 export const RULES = 'PICK-BULLISH/BEARISH #1-3 (09:30-14:45) -> usi minute long (ask) / short (bid) · size = futures 1 lot (bhav cash chart se) · stop = card ka stop · target = t2 · 15:15 par band · futures kharcha shamil';
-export const SIZING = 'fut1';
+export const SIZING = 'fut1', COSTV = 2; // COSTV 2 = futures STT 0.05%
 const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null), iso = (t) => new Date(t).toISOString();
 const dirOf = (t) => (t.side === 'long' ? 1 : -1), keyOf = (sym, sd) => sym + (sd === 'b' || sd === 'long' ? 'L' : 'S');
 
 export function futCost(buy, sell) {
   const brk = Math.min(20, 0.0003 * buy) + Math.min(20, 0.0003 * sell), txn = 0.0000173 * (buy + sell), sebi = 1e-6 * (buy + sell);
-  return brk + 0.0002 * sell + txn + sebi + 0.00002 * buy + 0.18 * (brk + txn + sebi);
+  return brk + 0.0005 * sell + txn + sebi + 0.00002 * buy + 0.18 * (brk + txn + sebi);
 }
 export function eqCost(buy, sell) {
   const brk = Math.min(20, 0.0003 * buy) + Math.min(20, 0.0003 * sell), txn = 0.0000297 * (buy + sell), sebi = 1e-6 * (buy + sell);
@@ -36,12 +36,13 @@ export function openPick(row, q, now, lot) {
   const d = ist(now).date;
   return { id: `${d}-${row.s}-${dir > 0 ? 'L' : 'S'}`, d, sym: row.s, side: dir > 0 ? 'long' : 'short', rule: row.rule, rk: row.rk, cv: row.cv, score: row.S, build: row.b || null, oi_pct: row.oiP ?? null,
     entry_at: iso(now), entry, stop: lv.stop, t1: lv.t1, t2: lv.t2, qty, risk: r2(risk), status: 'open', mfe_r: 0, mae_r: 0, t1_at: null,
-    extra: { sizing: SIZING, lot: qty, ltp: q.ltp, bid: q.bid, ask: q.ask, rr: lv.rr, zone: lv.zone, ob: lv.ob, pct: row.pct, vw: row.vw } };
+    extra: { sizing: SIZING, costv: COSTV, lot: qty, ltp: q.ltp, bid: q.bid, ask: q.ask, rr: lv.rr, zone: lv.zone, ob: lv.ob, pct: row.pct, vw: row.vw } };
 }
 // purana (cash, risk-based qty) trade ko futures 1 lot par dobara gino — wahi entry/exit bhav, sirf qty aur kharcha naye
 export function resize(tr, lot) {
-  if (tr.extra?.sizing === SIZING || !(lot >= 1) || (tr.status !== 'open' && tr.status !== 'closed')) return false;
-  tr.extra = { ...(tr.extra || {}), sizing: SIZING, lot, qty_cash: tr.qty }; tr.qty = Math.round(lot);
+  if ((tr.extra?.sizing === SIZING && tr.extra?.costv === COSTV) || (tr.status !== 'open' && tr.status !== 'closed')) return false;
+  if (tr.extra?.sizing !== SIZING) { if (!(lot >= 1)) return false; tr.extra = { ...(tr.extra || {}), sizing: SIZING, lot, qty_cash: tr.qty }; tr.qty = Math.round(lot); }
+  tr.extra = { ...tr.extra, costv: COSTV }; // kharcha nayi dar se dobara
   if (tr.status === 'closed') closeTrade(tr, +tr.exit, tr.reason, Date.parse(tr.exit_at)); else if (tr.extra.cur > 0) markLive(tr, tr.extra.cur, Date.parse(tr.extra.cur_at || Date.now()));
   return true;
 }

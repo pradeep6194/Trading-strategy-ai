@@ -104,7 +104,7 @@ ok(Sx && Sx.side === 'short' && Sx.entry === 99.95 && Sx.risk === 2.05, 'short b
 ok(FP.openPick(pk('b', { stop: 101, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200) === null, 'stop galat taraf = trade nahi');
 ok(FP.openPick(pk('b', { stop: 90, t1: 95, t2: 99 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200) === null, 'bhav t2 ke paar = trade nahi');
 ok(FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 0) === null && FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0) === null, 'lot size nahi = trade nahi');
-const fc = FP.futCost(100000, 101000); ok(fc > 50 && fc < 90 && fc < FP.eqCost(100000, 101000), 'futures kharcha (STT 0.02%) cash se kam: ' + fc.toFixed(1));
+const fc = FP.futCost(100000, 101000); ok(fc > 80 && fc < 110 && Math.abs(fc - (40 + 50.5 + 0.0000173 * 201000 + 0.201 + 2 + 0.18 * (40 + 0.0000173 * 201000 + 0.201))) < 0.01, 'futures kharcha (STT 0.05%): ' + fc.toFixed(1));
 ok(FP.manageTrade(L, { ltp: 101, bid: 100.9, ask: 101.1 }, t0 + 6e4) === null && L.mfe_r > 0.4 && !L.t1_at, 'beech mein: khula, MFE');
 ok(FP.manageTrade(L, { ltp: 102.2, bid: 102.1, ask: 102.3 }, t0 + 12e4) === null && L.t1_at, 't1 chhua (bid par)');
 ok(FP.manageTrade(L, { ltp: 97.5, bid: 97.4, ask: 97.6 }, t0 + 18e4) === 'stop' && L.exit === 97.4 && L.net < L.gross && L.gross < 0, 'stop: bid par (gap = stop se neeche), kharcha ghata');
@@ -134,7 +134,9 @@ const Bg = mkp('b', { stop: 98, t1: 102, t2: 104 }); ok(FP.scanBars(Bg, [B1(1, 9
 const Sh = mkp('r', { stop: 102, t1: 98, t2: 96 }); ok(FP.scanBars(Sh, [B1(1, 99, 99.5, 95.8, 96.5)], t0 + 10 * 6e4) === 'target' && Sh.exit === 96 && Sh.net > 0, 'short target bar ke low se');
 const Nb = mkp('b', { stop: 98, t1: 102, t2: 104 }); ok(FP.scanBars(Nb, [B1(1, 101, 104.5, 100.5, 104)], t0 + 1.5 * 6e4) === null, 'adhoora (chalta) bar nahi ginte');
 const Old = { ...FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200) }; Old.qty = 1219; Old.extra = { cur: 101 }; FP.closeTrade(Old, 103, 'eod', t0 + 6e5); delete Old.extra.sizing;
-ok(FP.resize(Old, 500) && Old.qty === 500 && Old.exit === 103 && Math.abs(Old.gross - (103 - 100.05) * 500) < 0.02 && Old.extra.qty_cash === 1219 && !FP.resize(Old, 700), 'purana trade 1 lot par dobara gina (ek hi baar), wahi bhav');
+ok(FP.resize(Old, 500) && Old.qty === 500 && Old.exit === 103 && Math.abs(Old.gross - (103 - 100.05) * 500) < 0.02 && Old.extra.qty_cash === 1219 && !FP.resize(Old, 700) && Old.extra.costv === 2, 'purana trade 1 lot par dobara gina (ek hi baar), wahi bhav');
+const Cv = FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200); FP.closeTrade(Cv, 103, 'eod', t0 + 6e5); const net2 = Cv.net; Cv.extra.costv = 1; Cv.cost = 1; Cv.net = 0;
+ok(FP.resize(Cv, 999) && Cv.qty === 1200 && Math.abs(Cv.net - net2) < 0.01, 'purani kharcha-dar wala trade nayi dar se dobara (qty wahi)');
 const LR = FP.reportOf([A, Bt, FP.openPick(pk('b', { stop: 98, t1: 102, t2: 104 }, { s: 'Q' }), { ltp: 100, bid: 99.95, ask: 100.05 }, t0, 1200)].map((t, i) => (i === 2 ? (FP.markLive(t, 101, t0), t) : t)), t0);
 ok(LR.live.nClosed === 2 && LR.live.nOpen === 1 && Math.abs(LR.live.realized - (A.net + Bt.net)) < 0.02 && LR.live.open > 0 && LR.today.find((t) => t.sym === 'Q').upnl > 0, 'report: aaj ka realized + khula live P&L');
 
