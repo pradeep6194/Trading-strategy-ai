@@ -302,13 +302,16 @@ function send(req, res, obj, status = 200) {
 }
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
-  if (p === '/flow' || p === '/flow-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
+  if (p === '/flow' || p === '/flow-opt' || p === '/flow-churn') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
   if (p === '/api/flow') { await refresh(); if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, S.snap); return true; }
   if (p === '/api/flow/prev') { // pichhle session ke 5-min close (lines ke liye); load ho raha ho to pending
     if (MOCK) { if (!S.date) mockInit(Date.now()); send(req, res, mockPrev()); return true; }
     if (S.date && PV.for !== S.date && !PV.busy && S.phase === 'ready') PV.busy = loadPrev().catch(() => {}).finally(() => { PV.busy = null; });
     send(req, res, PV.for === S.date && PV.m ? { pd: PV.pd, for: PV.for, m: PV.m } : { pending: true }); return true; }
   if (p === '/api/flow/optpaper') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), FO = await import('./flow_opt.js'); v = FP.reportOf(FO.mockOptTrades(), Date.now(), { rules: FO.OPT_RULES }); } else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+    send(req, res, v || { empty: true }); return true; }
+  if (p === '/api/flow/churn') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), CH = await import('./flow_churn.js'); v = { ...FP.reportOf(FP.mockTrades(), Date.now(), { rules: CH.CH_RULES }), churn: CH.mockChurn() }; }
+      else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_churn_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
     send(req, res, v || { empty: true }); return true; }

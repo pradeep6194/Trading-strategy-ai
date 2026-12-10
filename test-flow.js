@@ -180,4 +180,20 @@ const ot = new Set([FO.optKeyOf('M&M', 'long')]); ok(FP.newPicks([orow('b'), oro
   const V = FP.reportOf(tr).variants;
   ok(V.all.n === 3 && V.trend.n === 2 && V.trend.tot === 1300 && V.calm.n === 2 && V.trend_calm.n === 2 && V.top2.n === 1, 'variants: sirf context wale trades, filter sahi');
   ok(FP.reportOf(tr).all.n === 4, 'main record variants se nahi badalta'); }
+// CHURN: #3 badlav ka log + mode
+{ const CH = await import('./flow_churn.js'), t0 = Date.parse('2026-12-10T09:30:00+05:30'), R = (b, r) => [{ s: b, sd: 'b', rk: 3 }, { s: r, sd: 'r', rk: 3 }];
+  const L = CH.churnLog(null, t0); L.push(R('A', 'X'), t0 - 5 * 60e3); ok(!L.S.ev.length, 'churn: 09:30 se pehle ginti nahi');
+  for (let i = 0; i < 10; i++) L.push(R('B' + i, 'X'), t0 + i * 60e3);
+  ok(L.S.mode === 'both' && L.count('b', t0 + 10 * 60e3) === 10 && L.allow('b') && L.allow('r'), 'churn: 10 alag stock = abhi dono side (10 se zyada chahiye)');
+  { const eb = L.S.ev.filter((e) => e.sd === 'b'); ok(eb.length === 10 && eb[0].from === null && eb[1].from === 'B0' && eb[1].to === 'B1', 'churn log: pehle -> ab stock naam ke saath'); }
+  L.push(R('B10', 'X'), t0 + 11 * 60e3); ok(L.S.mode === 'short_only' && !L.allow('b') && L.allow('r'), 'churn: long #3 par 11 = din bhar sirf SHORT');
+  L.push(R('B0', 'X'), t0 + 200 * 60e3); ok(L.S.mode === 'short_only', 'churn: mode din bhar tikta hai');
+  for (let i = 0; i < 11; i++) L.push(R('B0', 'Y' + i), t0 + (210 + i) * 60e3); ok(L.S.mode === 'none' && !L.allow('b') && !L.allow('r'), 'churn: phir short #3 bhi 10 se zyada = koi naya trade nahi');
+  const M = CH.churnLog(null, t0); for (let i = 0; i < 11; i++) M.push(R('A', 'Z' + i), t0 + i * 6 * 60e3);
+  ok(M.S.mode === 'both' && M.count('r', t0 + 60 * 60e3) === 9, 'churn: 45 min se purane stock nahi gine jaate (60 min mein 11, khidki mein 9)');
+  const N = CH.churnLog(null, t0); for (let i = 0; i < 11; i++) N.push(R('A', 'Z' + i), t0 + i * 60e3); ok(N.S.mode === 'long_only' && N.allow('b') && !N.allow('r'), 'churn: short #3 par 11 = sirf LONG');
+  const J = JSON.parse(JSON.stringify(L.toJSON())), L2 = CH.churnLog(J, t0 + 230 * 60e3); ok(L2.S.mode === 'none' && L2.S.ev.length === L.S.ev.length && L2.S.hist['2026-12-10'], 'churn: restart par aaj ka log/mode wapas');
+  const L3 = CH.churnLog(J, t0 + 864e5); ok(L3.S.mode === 'both' && !L3.S.ev.length && L3.S.hist['2026-12-10'].mode === 'none', 'churn: naya din = naya log, pichhle din ka itihaas rehta hai');
+  ok(CH.CH.tradeFrom === 615, 'churn: pehla trade 10:15 ke baad');
+  ok((await call('/flow-churn')).st === 200 && (await call('/api/flow/churn')).st === 200, '/flow-churn page + api'); }
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

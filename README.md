@@ -131,6 +131,9 @@ The option engine (`optionbuy.js`) and the PICK paper run (`flow_paper.js`) each
 ### SEEKH: din ki haalat (`flow_paper.js` `ctxTracker`, `ctxOf`, `VARIANTS`)
 Har PICK trade (futures + options) ke `extra.ctx` mein entry ke waqt: bullish/bearish ginti, NIFTY %, rank churn (pichhle 30 min mein us side+rank par kitne alag stock aaye), minute, stop %. Popup mein "SEEKH" table: pehle se tay filters — market ki disha mein, rank tika hua (churn ≤ 2), dono, sirf rank #1-2 — ka hisaab usi record ke trades par, din ke pehle aur doosre half (H1/H2) alag. Main record nahi badalta. Koi filter tabhi apnaaya jaayega jab 100+ trades par dono half mein "Sab" se behtar ho; naya filter jodna = naya trial.
 
+### CHURN record (`/flow-churn`, `flow_churn.js`)
+Wahi Market Flow data. 09:30 se har scan par long/short rank #3 badla to log (samay, pehle → ab stock), `lab_kv` `flow_churn_log` (din ka itihaas 60 din). Formula (12-10 ke baad user ka; sirf 2 din ke data se bana, isliye forward paper hi test): kisi 45 min mein long #3 par 10 se zyada alag stock = din bhar sirf SHORT; short #3 par 10 se zyada = sirf LONG; ek ke baad doosra bhi = koi naya trade nahi; warna PICK jaisa. Pehla trade 10:15 ke baad, baaki PICK paper jaisa (futures 1 lot). Trades `flow_churn_trades`, report `lab_kv` `flow_churn_paper`. Popup mein aaj ka mode, 45 min ginti, din-wise mode aur poora #3 log.
+
 ### PICK options record (`/flow-opt`, `flow_opt.js`)
 The same Market Flow page and the same `PICK` signals, but each signal buys an option instead of futures. It is paper only, and the futures record on `/flow` is unchanged. It runs inside the same `flowpaper.yml` job and shares its live feed.
 - **Entry:** in the minute of a `PICK-BULLISH#1-3`, buy the ATM call; for `PICK-BEARISH#1-3`, buy the ATM put.
