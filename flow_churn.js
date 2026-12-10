@@ -4,12 +4,12 @@
 //   - short #3 par 10 se zyada                                                  -> us din aage sirf LONG
 //   - dono ho jaayein (ek ke baad doosra)                                       -> us din aage koi naya trade nahi
 //   - kuch nahi                                                                  -> PICK jaisa (dono side)
-//   - pehla trade 10:15 ke baad; baaki sab PICK paper jaisa (futures 1 lot, card stop / t2, 15:15 band).
+//   - naya trade sirf 10:15 se 14:00 tak (14:00 ke baad koi naya trade nahi); baaki sab PICK paper jaisa (futures 1 lot, card stop / t2, 15:15 band).
 // Mode din bhar ke liye tik jaata hai (ek baar short-only hua to din khatam tak).
 import { ist } from './ob_lib.js';
 
-export const CH = { from: 570, tradeFrom: 615, to: 885, win: 45 * 60e3, max: 10 }; // 09:30 ginti, 10:15 se trade, 14:45 tak
-export const CH_RULES = 'CHURN: 09:30 se kisi 45 min mein long #3 par 10 se zyada alag stock = din bhar sirf SHORT; short #3 par 10 se zyada = sirf LONG; dono = koi naya trade nahi; warna PICK jaisa. Pehla trade 10:15 ke baad. Baaki PICK paper jaisa: futures 1 lot, card stop / t2, 15:15 band, kharcha shamil. Paper only.';
+export const CH = { from: 570, tradeFrom: 615, to: 840, win: 45 * 60e3, max: 10 }; // 09:30 ginti, 10:15 se trade, 14:00 ke baad naya trade nahi
+export const CH_RULES = 'CHURN: 09:30 se kisi 45 min mein long #3 par 10 se zyada alag stock = din bhar sirf SHORT; short #3 par 10 se zyada = sirf LONG; dono = koi naya trade nahi; warna PICK jaisa. Naya trade sirf 10:15 se 14:00 tak. Baaki PICK paper jaisa: futures 1 lot, card stop / t2, 15:15 band, kharcha shamil. Paper only.';
 export const MODE_TXT = { both: 'Dono side (PICK jaisa)', short_only: 'Sirf SHORT', long_only: 'Sirf LONG', none: 'Aaj koi naya trade nahi' };
 
 const top3 = (rows, sd) => rows.find((r) => r.sd === sd && r.rk === 3)?.s || null;
