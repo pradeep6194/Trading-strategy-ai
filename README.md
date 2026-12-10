@@ -101,6 +101,8 @@ One screen for all NSE F&O stocks (about 212). Analysis only: it places no order
   - **Caches (lab_kv):** `flow_universe` (the F&O list, read by streaming the instrument master and refreshed at expiry) and `flow_poi` (previous-day OI for the day).
 - **Local:** `FLOW_MOCK=1 npm start`, then open `/flow`. It runs on synthetic data with no network. Tests: `test-flow.js`.
 
+- **Lines mein pichhla session**: page ki lines pichhle session (75 × 5-min) + aaj dikhati hain, beech mein dotted line. Data `/api/flow/prev` se, din mein ek baar load (page ready hone ke baad, background mein), `lab_kv` `flow_prev` mein cache. PICK paper runner ise nahi chalata.
+
 ### PICK paper record (`flow_paper.js`, `flowpaper.yml`)
 Tests whether the page's `PICK` label means anything. Paper only: no orders are placed. The rules were fixed before any data, so the record cannot be tuned after the fact. Changing them later counts as a new trial.
 - **Entry:** 09:30–14:45 IST. In the minute a stock becomes `PICK-BULLISH#1-3`, a cash intraday long is bought at the ask. For `PICK-BEARISH#1-3`, a short is sold at the bid. Each stock and side is entered at most once a day.

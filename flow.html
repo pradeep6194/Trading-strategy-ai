@@ -111,7 +111,7 @@ function fit(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1
 const rgba=(c,a)=>'rgba('+c+','+(+a).toFixed(3)+')',colOf=x=>Math.abs(x.S)<.04?BC:x.sd==='b'?GC:RC;
 function bz(p,u){const v=1-u;return[v*v*v*p[0]+3*v*v*u*p[2]+3*v*u*u*p[4]+u*u*u*p[6],v*v*v*p[1]+3*v*v*u*p[3]+3*v*u*u*p[5]+u*u*u*p[7]]}
 
-async function load(){clearTimeout(timer);try{const r=await fetch('/api/flow',{cache:'no-store'});D=await r.json();BY=new Map((D.st||[]).map((x,i)=>(x._i=i,[x.s,x])));render()}catch(e){$('#stat').innerHTML='<span class="er">error: '+E(e.message)+'</span>'}
+async function load(){clearTimeout(timer);try{const r=await fetch('/api/flow',{cache:'no-store'});D=await r.json();BY=new Map((D.st||[]).map((x,i)=>(x._i=i,[x.s,x])));buildFS();render();loadPrev()}catch(e){$('#stat').innerHTML='<span class="er">error: '+E(e.message)+'</span>'}
  timer=setTimeout(load,!D||D.phase==='loading'?4000:D.live?15000:300000)}
 
 function render(){
@@ -153,13 +153,21 @@ function layout(){
  for(const el of stage.querySelectorAll('.pick')){const x=BY.get(el.dataset.s),t=stage.querySelector('.tile[data-s="'+CSS.escape(el.dataset.s)+'"]');if(!x||!t)continue;const a=R(t),b=R(el),y0=a.y+a.h*.42,y1=b.y+b.h/2,x0=a.x+a.w,m=(x0+b.x)/2;links.push({s:x.s,sd:x.sd,p:[x0,y0,m,y0,m,y1,b.x,y1],ph:(x._i*.29)%1})}
  [actx]=fit(ca);
 }
-function fanY(x,j,y0,lv,K){return y0-(x.ser[j]-lv)*K}
+// Lines: pichhla session (75 slot) + aaj, taaki subah lines seedhi se shuru na hon. % aaj ke P0 (pichhla close) se.
+let PVD=null,pvBusy=false;
+function buildFS(){if(!D||!D.st)return;const ok=PVD&&PVD.for===D.date&&PVD.m;for(const x of D.st){const pv=ok?PVD.m[x.s]:null,P0=x.ltp/(1+x.pct/100);
+ x.fs=ok?[...(pv&&P0>0?pv.map(c=>c==null?null:(c/P0-1)*100):Array(75).fill(null)),...x.ser]:x.ser}}
+async function loadPrev(){if(pvBusy||!D||!D.date||(PVD&&PVD.for===D.date))return;pvBusy=true;
+ try{const v=await (await fetch('/api/flow/prev',{cache:'no-store'})).json();if(v&&v.m&&v.for===D.date){PVD=v;buildFS();render()}}catch{}pvBusy=false}
+function fanY(x,j,y0,lv,K){return y0-(x.fs[j]-lv)*K}
 function lastV(s){for(let j=s.length-1;j>=0;j--)if(s[j]!=null)return s[j];return null}
 function drawFan(c,L,hl){
- const st=D.st,last=Math.max(1,...st.map(x=>x.ser.length-1)),K=(L.bot-L.top)*(L.mob?.07:.055),X=j=>L.fx0+j/last*(L.fx1-L.fx0);
+ const st=D.st,last=Math.max(1,...st.map(x=>x.fs.length-1)),K=(L.bot-L.top)*(L.mob?.07:.055),X=j=>L.fx0+j/last*(L.fx1-L.fx0);
+ if(PVD&&PVD.for===D.date&&last>75){const bx=X(75)+.5;c.strokeStyle='rgba(255,255,255,.22)';c.setLineDash([3,4]);c.beginPath();c.moveTo(bx,L.top);c.lineTo(bx,L.bot);c.stroke();c.setLineDash([]);
+  c.fillStyle='rgba(255,255,255,.45)';c.font='9px ui-monospace,Menlo,monospace';c.fillText(PVD.pd.slice(5)+' ◂ ▸ '+D.date.slice(5),Math.max(L.fx0+2,bx-40),L.top+10)}
  c.save();c.beginPath();c.rect(L.fx0,L.top,L.cx0-L.fx0,L.bot-L.top);c.clip();
- const one=(x,a,w,col)=>{const lv=lastV(x.ser);if(lv==null)return;const y0=L.top+(x._i+.5)*L.sh;c.strokeStyle=rgba(col,a);c.lineWidth=w;c.beginPath();let pen=false;
-  for(let j=0;j<x.ser.length;j++){const v=x.ser[j];if(v==null){pen=false;continue}const px=X(j),py=fanY(x,j,y0,lv,K);pen?c.lineTo(px,py):c.moveTo(px,py);pen=true}c.lineTo(L.cx0,y0);c.stroke()};
+ const one=(x,a,w,col)=>{const lv=lastV(x.fs);if(lv==null)return;const y0=L.top+(x._i+.5)*L.sh;c.strokeStyle=rgba(col,a);c.lineWidth=w;c.beginPath();let pen=false;
+  const cut=x.fs.length-x.ser.length;for(let j=0;j<x.fs.length;j++){const v=x.fs[j];if(v==null||(cut&&j===cut))pen=false;if(v==null)continue;const px=X(j),py=fanY(x,j,y0,lv,K);pen?c.lineTo(px,py):c.moveTo(px,py);pen=true}c.lineTo(L.cx0,y0);c.stroke()};
  if(hl){c.shadowColor=rgba(colOf(hl),1);c.shadowBlur=10;one(hl,1,2.2,WC);c.restore();return}
  c.globalCompositeOperation='lighter';
  for(const x of st){const top=x.rk<=20,neu=Math.abs(x.S)<.04;one(x,neu?.5:top?.55:.13+.28*(x.cv||0)/100,top?1.15:.9,colOf(x))}
@@ -251,8 +259,8 @@ stage.addEventListener('mouseover',e=>{const t=e.target.closest('.tile,.pick');i
 stage.addEventListener('mouseout',e=>{const t=e.target.closest('.tile,.pick');if(t&&!t.contains(e.relatedTarget))HOV=null});
 function hit(e){const L=LY;if(!L||!D)return null;const s=stage.getBoundingClientRect(),mx=e.clientX-s.left,my=e.clientY-s.top;if(my<L.top||my>L.bot)return null;
  if(mx>=L.cx0-2&&mx<=L.cx1+2){return D.st[Math.floor((my-L.top)/L.sh)]||null}
- if(mx<L.fx0||mx>L.cx0)return null;const last=Math.max(1,...D.st.map(x=>x.ser.length-1)),j=Math.round((mx-L.fx0)/(L.fx1-L.fx0)*last),K=(L.bot-L.top)*(L.mob?.07:.055);let best=null,bd=7;
- for(const x of D.st){const lv=lastV(x.ser);if(lv==null)continue;const y0=L.top+(x._i+.5)*L.sh;let y;if(mx>L.fx1)y=y0;else{if(x.ser[j]==null)continue;y=fanY(x,j,y0,lv,K)}const d=Math.abs(y-my);if(d<bd){bd=d;best=x}}return best}
+ if(mx<L.fx0||mx>L.cx0)return null;const last=Math.max(1,...D.st.map(x=>x.fs.length-1)),j=Math.round((mx-L.fx0)/(L.fx1-L.fx0)*last),K=(L.bot-L.top)*(L.mob?.07:.055);let best=null,bd=7;
+ for(const x of D.st){const lv=lastV(x.fs);if(lv==null)continue;const y0=L.top+(x._i+.5)*L.sh;let y;if(mx>L.fx1)y=y0;else{if(x.fs[j]==null)continue;y=fanY(x,j,y0,lv,K)}const d=Math.abs(y-my);if(d<bd){bd=d;best=x}}return best}
 cs.addEventListener('mousemove',e=>{const h=hit(e),tp=$('#tip');HOV=h?h.s:null;cs.style.cursor=h?'pointer':'default';if(!h){tp.style.display='none';return}const s=stage.getBoundingClientRect();
  tp.innerHTML='<b>'+E(h.s)+'</b> <span class="'+(h.pct>=0?'g':'rr')+'">'+sp(h.pct)+'</span> · '+(h.sd==='b'?'BULL':'BEAR')+' #'+h.rk+(h.b?' · '+BUL[h.b]:'');tp.style.display='block';tp.style.left=(e.clientX-s.left+12)+'px';tp.style.top=(e.clientY-s.top+12)+'px'});
 cs.addEventListener('mouseleave',()=>{HOV=null;$('#tip').style.display='none'});

@@ -247,6 +247,23 @@ export const feedKeys = () => [...[...S.st.values()].flatMap((x) => [x.eq, x.fut
 export const flowState = S;
 export const settle = async () => { while (S.busy) await S.busy; };
 export async function niftyToday(now = Date.now()) { if (MOCK) return true; return (await intraday(IDX.key)).some((k) => ist(k[0]).date === ist(now).date); }
+// Pichhla session (page ki lines ke liye): har stock ke 75 slot ke 5-min close. Din mein ek baar, lab_kv 'flow_prev' mein cache
+// (Render restart par dobara 218 calls nahi). Sirf server (page) ke liye — flow_paper runner ise nahi chalata.
+const PV = { for: null, pd: null, m: null, busy: null };
+const closes = (C) => { const o = Array(SLOTS).fill(null); for (const k of C) { const j = slotOf(k[0]); if (j >= 0 && j < SLOTS) o[j] = k[4]; } return o; };
+async function loadPrev() {
+  const D = S.date; if (!D) return;
+  const h = await hist5(IDX.key, addD(D, -10), addD(D, 1)), pd = [...new Set(h.map((k) => ist(k[0]).date))].filter((d) => d < D).sort().pop();
+  if (!pd) { PV.for = D; return; }
+  let m = null; if (SB()) try { const v = (await sb.select('lab_kv', 'select=v&k=eq.flow_prev'))?.[0]?.v; if (v?.pd === pd && v.m) m = v.m; } catch {}
+  if (!m) { m = { [IDX.s]: closes(h.filter((k) => ist(k[0]).date === pd)) };
+    for (const x of [...S.st.values()]) { try { const c = closes((await hist5(x.eq, pd, addD(pd, 1))).filter((k) => ist(k[0]).date === pd)); if (c.some((v) => v != null)) m[x.s] = c; } catch (e) { if (/401/.test(e.message)) break; } }
+    if (SB() && Object.keys(m).length > 50) sb.upsert('lab_kv', [{ k: 'flow_prev', v: { pd, m }, updated_at: new Date().toISOString() }], 'k').catch(() => {}); }
+  Object.assign(PV, { for: D, pd, m });
+}
+function mockPrev() { const m = {}; let r = 7; const R = () => ((r = (r * 16807) % 2147483647) / 2147483647 - 0.5);
+  for (const x of [...S.st.values(), S.idx].filter(Boolean)) { const a = x.c?.[0]?.[1] || x.ltp || 100; let v = a * (1 + R() * 0.02); m[x.s] = Array.from({ length: SLOTS }, () => +(v *= 1 + R() * 0.006).toFixed(2)); }
+  return { pd: addD(S.date, -1), for: S.date, m }; }
 // page ka JSON: column ke kram mein — bullish rank 1..n, phir bearish rank 1..n
 export function snapshot(st = S.st, idx = S.idx, meta = S) {
   const rows = [...st.values()].map((x) => ({ x, a: analyze(x) })), { bull, bear } = rankAll(rows);
@@ -287,6 +304,10 @@ export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
   if (p === '/flow' || p === '/flow-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
   if (p === '/api/flow') { await refresh(); if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, S.snap); return true; }
+  if (p === '/api/flow/prev') { // pichhle session ke 5-min close (lines ke liye); load ho raha ho to pending
+    if (MOCK) { if (!S.date) mockInit(Date.now()); send(req, res, mockPrev()); return true; }
+    if (S.date && PV.for !== S.date && !PV.busy && S.phase === 'ready') PV.busy = loadPrev().catch(() => {}).finally(() => { PV.busy = null; });
+    send(req, res, PV.for === S.date && PV.m ? { pd: PV.pd, for: PV.for, m: PV.m } : { pending: true }); return true; }
   if (p === '/api/flow/optpaper') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), FO = await import('./flow_opt.js'); v = FP.reportOf(FO.mockOptTrades(), Date.now(), { rules: FO.OPT_RULES }); } else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
