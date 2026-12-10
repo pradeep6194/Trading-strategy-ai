@@ -204,7 +204,10 @@ async function backfill(now) {
   const D = ist(ic[ic.length - 1][0]).date; S.date = D; S.live = live; S.st = new Map(); S.idx = { s: IDX.s, eq: IDX.key, c: ic };
   for (const u of uni) S.st.set(u.s, { ...u, c: [] });
   try { applyQuotes(await quotes([...uni.flatMap((u) => [u.eq, u.fut]), IDX.key]), now); } catch (e) { if (e.fatal && /401/.test(e.message)) throw e; }
-  for (const x of S.st.values()) { try { x.c = (live ? await intraday(x.eq) : await hist5(x.eq, D, D)).filter((k) => ist(k[0]).date === D); } catch (e) { if (/401/.test(e.message)) throw e; } S.done++; S.snap = null; }
+  for (const x of S.st.values()) { try { x.c = (live ? await intraday(x.eq) : await hist5(x.eq, D, addD(D, 1))).filter((k) => ist(k[0]).date === D); } catch (e) { if (/401/.test(e.message)) throw e; } S.done++; S.snap = null; }
+  // ek bhi stock ki candle nahi = kuch galat (rate limit / API): error dikhao, 2 min baad refresh() dobara load karega
+  const got = [...S.st.values()].filter((x) => x.c.length).length;
+  if (!got) throw new Error(`${D} ki stock candles nahi mili (0/${uni.length}) — 2 min mein dobara`);
   // pichhle din ka OI (futures daily candle) — din bhar lab_kv mein cache, taaki server restart par dobara 200+ calls na hon
   let m = {}; if (SB()) try { const v = (await sb.select('lab_kv', 'select=v&k=eq.flow_poi'))?.[0]?.v; if (v?.date === D) m = v.m || {}; } catch {}
   let fresh = 0;
