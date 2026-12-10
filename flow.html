@@ -85,7 +85,7 @@ h3{display:none}body.mob h3{display:block}
  <input id="q" placeholder="Search stocks" list="syms" autocomplete="off" spellcheck="false"><datalist id="syms"></datalist>
  <div class="cnt"><div class="u">▲ BULLISH<b id="nb">-</b></div><div class="d">▼ BEARISH<b id="nr">-</b></div></div>
  <div id="stat">…</div>
- <div id="pp" title="Is page ke PICK ka paper record"><span id="ppl">📒 PICK PAPER</span><b>-</b></div><a id="sw" href="/flow-opt" title="Futures / Options record" style="font-size:9.5px;white-space:nowrap">OPTIONS ⇄</a><a id="sw2" href="/flow-churn" title="#3 churn record + formula" style="font-size:9.5px;white-space:nowrap">CHURN ⇄</a>
+ <div id="pp" title="Is page ke PICK ka paper record"><span id="ppl">📒 PICK PAPER</span><b>-</b></div><a id="sw" href="/flow-opt" title="Futures / Options record" style="font-size:9.5px;white-space:nowrap">OPTIONS ⇄</a><a id="sw2" href="/churn" title="#3 churn record + formula" style="font-size:9.5px;white-space:nowrap">CHURN ⇄</a>
  <a href="/ob" title="Option buying engine">⚡</a>
 </header>
 <div id="stage">
@@ -272,7 +272,7 @@ requestAnimationFrame(anim);load();
 
 // PICK paper record (flow_paper.js -> /api/flow/paper)
 const OPTK=location.pathname==='/flow-opt',CHK=location.pathname==='/flow-churn',PPURL=OPTK?'/api/flow/optpaper':CHK?'/api/flow/churn':'/api/flow/paper',PPT=OPTK?'📒 PICK OPTIONS':CHK?'📒 PICK CHURN':'📒 PICK PAPER';
-if(OPTK){$('#bsub').textContent='NSE F&O · PICK → OPTION BUYING · PAPER';$('#ppl').textContent=PPT;$('#sw').href='/flow';$('#sw').textContent='FUTURES ⇄';document.title='Market Flow · Options';$('#sw2').href='/flow-churn'}
+if(OPTK){$('#bsub').textContent='NSE F&O · PICK → OPTION BUYING · PAPER';$('#ppl').textContent=PPT;$('#sw').href='/flow';$('#sw').textContent='FUTURES ⇄';document.title='Market Flow · Options';$('#sw2').href='/churn'}
 if(CHK){$('#bsub').textContent='NSE F&O · #3 CHURN → FORMULA · PAPER';$('#ppl').textContent=PPT;$('#sw').href='/flow';$('#sw').textContent='FUTURES ⇄';$('#sw2').href='/flow-opt';$('#sw2').textContent='OPTIONS ⇄';document.title='Market Flow · Churn'}
 const RF=v=>OPTK?(v>0?'+':'')+Math.round(v*100)+'%':(v>0?'+':'')+v+'R';
 let PP=null;const rs=x=>fin(x)?(x<0?'-':'+')+'₹'+Math.round(Math.abs(x)).toLocaleString('en-IN'):'-',cl=x=>x>0?'g':x<0?'rr':'mut';
