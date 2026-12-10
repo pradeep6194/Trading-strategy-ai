@@ -294,7 +294,7 @@ export function mockDay(now = Date.now(), seed = 7, upto = +process.env.FLOW_MOC
 function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, idx: m.idx, date: m.date, live: false, phase: 'ready', quotedAt: now, done: 0, total: 0 }); }
 
 // ───────────────────────── http ─────────────────────────
-const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url));
+const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url));
 function send(req, res, obj, status = 200) {
   const body = Buffer.from(JSON.stringify(obj)), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
@@ -302,6 +302,7 @@ function send(req, res, obj, status = 200) {
 }
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
+  if (p === '/churn') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(CHURN_PAGE); return true; }
   if (p === '/flow' || p === '/flow-opt' || p === '/flow-churn') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
   if (p === '/api/flow') { await refresh(); if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, S.snap); return true; }
   if (p === '/api/flow/prev') { // pichhle session ke 5-min close (lines ke liye); load ho raha ho to pending
