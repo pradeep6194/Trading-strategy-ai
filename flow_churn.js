@@ -2,14 +2,14 @@
 // Formula (user ka, 12-10 ke baad; 2 din ke data se bana — isliye forward paper hi asli test hai):
 //   - 09:30 se kisi bhi 45 min mein long #3 par 10 se zyada alag stock (>= 11)  -> us din aage sirf SHORT
 //   - short #3 par 10 se zyada                                                  -> us din aage sirf LONG
-//   - dono ho jaayein (ek ke baad doosra)                                       -> us din aage koi naya trade nahi
+//   - side ek baar tay = din bhar usi side; uske khilaaf koi trade nahi (baad mein doosri side bhi tez badle to bhi wahi side)
 //   - kuch nahi                                                                  -> PICK jaisa (dono side)
-//   - naya trade sirf 10:15 se 14:00 tak (14:00 ke baad koi naya trade nahi); baaki sab PICK paper jaisa (futures 1 lot, card stop / t2, 15:15 band).
+//   - naya trade sirf 10:15 se 14:00 tak; 14:00 par saare khule trade band. Baaki PICK paper jaisa (futures 1 lot, card stop / t2).
 // Mode din bhar ke liye tik jaata hai (ek baar short-only hua to din khatam tak).
 import { ist } from './ob_lib.js';
 
 export const CH = { from: 570, tradeFrom: 615, to: 840, win: 45 * 60e3, max: 10 }; // 09:30 ginti, 10:15 se trade, 14:00 ke baad naya trade nahi
-export const CH_RULES = 'CHURN: 09:30 se kisi 45 min mein long #3 par 10 se zyada alag stock = din bhar sirf SHORT; short #3 par 10 se zyada = sirf LONG; dono = koi naya trade nahi; warna PICK jaisa. Naya trade sirf 10:15 se 14:00 tak. Baaki PICK paper jaisa: futures 1 lot, card stop / t2, 15:15 band, kharcha shamil. Paper only.';
+export const CH_RULES = 'CHURN: 09:30 se kisi 45 min mein long #3 par 10 se zyada alag stock = din bhar sirf SHORT; short #3 par 10 se zyada = sirf LONG; side ek baar tay to din bhar usi side, uske khilaaf koi trade nahi; warna PICK jaisa. Naya trade sirf 10:15 se 14:00 tak, 14:00 par saare khule trade band. Baaki PICK paper jaisa: futures 1 lot, card stop / t2, 15:15 band, kharcha shamil. Paper only.';
 export const MODE_TXT = { both: 'Dono side (PICK jaisa)', short_only: 'Sirf SHORT', long_only: 'Sirf LONG', none: 'Aaj koi naya trade nahi' };
 
 const top3 = (rows, sd) => rows.find((r) => r.sd === sd && r.rk === 3)?.s || null;
@@ -35,8 +35,6 @@ export function churnLog(saved, now = Date.now()) {
       const cb = count('b', t), cr = count('r', t); S.maxB = Math.max(S.maxB, cb); S.maxR = Math.max(S.maxR, cr);
       const set = (m, why) => { if (S.mode !== m) { S.mode = m; S.modeAt = new Date(t).toISOString(); S.modeWhy = why; modeChanged = true; } };
       if (S.mode === 'both') { if (cb > CH.max) set('short_only', `long #3: 45 min mein ${cb} stock`); else if (cr > CH.max) set('long_only', `short #3: 45 min mein ${cr} stock`); }
-      else if (S.mode === 'short_only' && cr > CH.max) set('none', `pehle long, phir short #3 bhi: ${cr} stock`);
-      else if (S.mode === 'long_only' && cb > CH.max) set('none', `pehle short, phir long #3 bhi: ${cb} stock`);
       if (changed || modeChanged) S.hist[S.d] = api.summary(t);
       return { changed, modeChanged };
     },

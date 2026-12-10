@@ -206,6 +206,9 @@ async function main() {
       for (const tr of oopen) { const why = OPT.manageOpt(tr, S.st.get(tr.sym)?.ltp, optQ(tr), now); if (why) { ochanged.add(tr); oclosedOrNew = true; log('OPT EXIT', tr.sym, tr.extra?.opt, why, tr.exit, tr.net); } }
       oopen = oopen.filter((t) => t.status === 'open');
       for (const tr of open) { const why = manageTrade(tr, qOf(tr.sym), now); if (why) { changed.add(tr); closedOrNew = true; log('EXIT', tr.sym, tr.side, why, tr.net, fl ? '(live tick)' : '(minute)'); } }
+      if (p.min >= CHM.CH.to) for (const tr of copen) { const q = qOf(tr.sym), px = q && (tr.side === 'long' ? q.bid || q.ltp : q.ask || q.ltp); // churn: 14:00 par saare khule band
+        if (px > 0) { closeTrade(tr, px, 'close14', now); cchanged.add(tr); cpub = true; log('CHURN EXIT', tr.sym, tr.side, '14:00', tr.exit, tr.net); } }
+      copen = copen.filter((t) => t.status === 'open');
       for (const tr of copen) { const why = manageTrade(tr, qOf(tr.sym), now); if (why) { cchanged.add(tr); cpub = true; log('CHURN EXIT', tr.sym, tr.side, why, tr.net); } }
       copen = copen.filter((t) => t.status === 'open');
       if (now - lastSave >= 60e3) { lastSave = now; for (const tr of open) changed.add(tr); for (const tr of oopen) ochanged.add(tr); for (const tr of copen) cchanged.add(tr); } // live P&L har minute DB mein
