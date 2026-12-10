@@ -454,8 +454,7 @@ export function spreadStats(S) {
 }
 // Market ke dauran har 5 min: nazdeek expiry ke ATM aur ±50 CE/PE ka best bid/ask (Upstox full quote). lab_kv 'opt_spreads' (aakhri 5000).
 async function spreads() {
-  const end = Date.now() + Math.min(+process.env.RUN_MIN || 350, 350) * 6e4, // job timeout 360 min: usse pehle khud band (warna cancel = health purana)
-    C = await contracts(), istMin = () => { const d = new Date(Date.now() + 19800000); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+  const end = Date.now() + (+process.env.RUN_MIN || 360) * 6e4, C = await contracts(), istMin = () => { const d = new Date(Date.now() + 19800000); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
   while (Date.now() < end) {
     const m = istMin(); if (m > 930) break;
     if (m >= 560) {
@@ -473,7 +472,7 @@ async function spreads() {
         }
       } catch (e) { console.log('spread error', e.message); if (/401/.test(e.message)) throw e; }
     }
-    await new Promise(r => setTimeout(r, Math.max(0, Math.min(300e3, end - Date.now()))));
+    await new Promise(r => setTimeout(r, 300e3));
   }
 }
 
