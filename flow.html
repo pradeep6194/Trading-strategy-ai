@@ -85,7 +85,7 @@ h3{display:none}body.mob h3{display:block}
  <input id="q" placeholder="Search stocks" list="syms" autocomplete="off" spellcheck="false"><datalist id="syms"></datalist>
  <div class="cnt"><div class="u">▲ BULLISH<b id="nb">-</b></div><div class="d">▼ BEARISH<b id="nr">-</b></div></div>
  <div id="stat">…</div>
- <div id="pp" title="Is page ke PICK ka paper record"><span id="ppl">📒 PICK PAPER</span><b>-</b></div><a id="sw" href="/flow-opt" title="Futures / Options record" style="font-size:9.5px;white-space:nowrap">OPTIONS ⇄</a>
+ <div id="pp" title="Is page ke PICK ka paper record"><span id="ppl">📒 PICK PAPER</span><b>-</b></div><a id="sw" href="/flow-opt" title="Futures / Options record" style="font-size:9.5px;white-space:nowrap">OPTIONS ⇄</a><a id="sw2" href="/flow-churn" title="#3 churn record + formula" style="font-size:9.5px;white-space:nowrap">CHURN ⇄</a>
  <a href="/ob" title="Option buying engine">⚡</a>
 </header>
 <div id="stage">
@@ -271,8 +271,9 @@ let rz=null;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(render
 requestAnimationFrame(anim);load();
 
 // PICK paper record (flow_paper.js -> /api/flow/paper)
-const OPTK=location.pathname==='/flow-opt',PPURL=OPTK?'/api/flow/optpaper':'/api/flow/paper',PPT=OPTK?'📒 PICK OPTIONS':'📒 PICK PAPER';
-if(OPTK){$('#bsub').textContent='NSE F&O · PICK → OPTION BUYING · PAPER';$('#ppl').textContent=PPT;$('#sw').href='/flow';$('#sw').textContent='FUTURES ⇄';document.title='Market Flow · Options'}
+const OPTK=location.pathname==='/flow-opt',CHK=location.pathname==='/flow-churn',PPURL=OPTK?'/api/flow/optpaper':CHK?'/api/flow/churn':'/api/flow/paper',PPT=OPTK?'📒 PICK OPTIONS':CHK?'📒 PICK CHURN':'📒 PICK PAPER';
+if(OPTK){$('#bsub').textContent='NSE F&O · PICK → OPTION BUYING · PAPER';$('#ppl').textContent=PPT;$('#sw').href='/flow';$('#sw').textContent='FUTURES ⇄';document.title='Market Flow · Options';$('#sw2').href='/flow-churn'}
+if(CHK){$('#bsub').textContent='NSE F&O · #3 CHURN → FORMULA · PAPER';$('#ppl').textContent=PPT;$('#sw').href='/flow';$('#sw').textContent='FUTURES ⇄';$('#sw2').href='/flow-opt';$('#sw2').textContent='OPTIONS ⇄';document.title='Market Flow · Churn'}
 const RF=v=>OPTK?(v>0?'+':'')+Math.round(v*100)+'%':(v>0?'+':'')+v+'R';
 let PP=null;const rs=x=>fin(x)?(x<0?'-':'+')+'₹'+Math.round(Math.abs(x)).toLocaleString('en-IN'):'-',cl=x=>x>0?'g':x<0?'rr':'mut';
 const STG={collecting:['COLLECTING','mut','30 band trades se pehle koi faisla nahi'],weak:['WEAK','or','edge ka saboot nahi'],losing:['LOSING','rr','kharche ke baad nuksaan (t ≤ -1.5)'],promising:['PROMISING','g','60+ trades, t ≥ 2 — abhi bhi candidate nahi'],candidate:['CANDIDATE','g','100+ trades, adjusted t, CI > 0, dono aadhe plus']};
@@ -280,11 +281,22 @@ async function loadPP(){try{PP=await (await fetch(PPURL,{cache:'no-store'})).jso
  const a=PP&&PP.all,b=$('#pp b');if(!a){b.textContent='-';return}const L=PP.live;if(L&&(L.nOpen||L.nClosed)){const tot=(L.realized||0)+(L.open||0);b.className=cl(tot);b.textContent='AAJ '+rs(tot)+(L.nOpen?' · '+L.nOpen+' live':'')}else{b.className=cl(a.tot);b.textContent=a.n?rs(a.tot)+' · '+a.n:'0 trades'}if($('#ppop').style.display==='block')ppop()}
 const RSN={stop:'stop hit',target:'target (t2) hit',eod:'15:15 band'},stk=t=>`${E(t.sym)} <span class="mut">#${t.rk}</span><br><span class="${t.side==='long'?'g':'rr'}">${t.side==='long'?'LONG':'SHORT'}</span> <span class="mut">· 1 lot ×${E(t.qty)}</span>${t.opt?`<br><b style="color:var(--or)">${E(t.opt)}</b>`:''}`;
 function srow(k,x){return x&&x.n?`<tr><td>${E(k)}</td><td>${x.n}</td><td class="${cl(x.tot)}">${rs(x.tot)}</td><td>${rs(x.avg)}</td><td>${fin(x.win)?Math.round(x.win*100)+'%':'-'}</td><td>${fin(x.pf)?x.pf:'-'}</td><td>${fin(x.avgR)?(OPTK?RF(x.avgR):x.avgR):'-'}</td><td>${fin(x.t)?x.t:'-'}</td></tr>`:''}
+function churnHtml(c){if(!c)return'<div class="mut">churn log abhi nahi (09:30 se banta hai)</div>';const tm=t=>new Date(t+19800000).toISOString().slice(11,19),mcl={both:'',short_only:'rr',long_only:'g',none:'or'}[c.mode]||'';
+ const bar=(n)=>`<b class="${n>c.max?'rr':''}">${n}</b><span class="mut">/${c.max}</span>`;
+ return `<div class="vd"><b>AAJ KA MODE: </b><b class="${mcl}" style="${mcl==='or'?'color:var(--or)':''}">${E(c.modeTxt||c.mode)}</b>${c.modeAt?' <span class="mut">· '+tm(Date.parse(c.modeAt))+' · '+E(c.modeWhy||'')+'</span>':''}<br>
+  <span class="mut">#3 par pichhle 45 min mein alag stock — long: </span>${bar(c.nowB)}<span class="mut"> · short: </span>${bar(c.nowR)}<span class="mut"> · aaj sabse zyada: long ${c.maxB}, short ${c.maxR} · badlav: long ${c.nB}, short ${c.nR}</span><br>
+  <span class="mut" style="font-size:9px">${E(c.rules||'')}</span></div>
+ ${(c.hist||[]).length?`<div style="margin-top:6px"><b>DIN</b></div><table><tr><th>DIN</th><th>MODE</th><th>LONG max</th><th>SHORT max</th><th>KAB</th></tr>${c.hist.slice(0,20).map(h=>`<tr><td>${E(h.d.slice(5))}</td><td>${E(h.modeTxt||h.mode)}</td><td class="${h.maxB>c.max?'rr':''}">${h.maxB}</td><td class="${h.maxR>c.max?'rr':''}">${h.maxR}</td><td class="mut">${h.modeAt?tm(Date.parse(h.modeAt)).slice(0,5):'-'}</td></tr>`).join('')}</table>`:''}
+ <div style="margin-top:6px"><b>#3 BADLAV LOG</b> <span class="mut">(aaj, naye upar)</span></div>
+ <div style="max-height:220px;overflow-y:auto"><table><tr><th>SAMAY</th><th>SIDE</th><th>PEHLE</th><th></th><th>AB</th></tr>${(c.ev||[]).map(e=>`<tr><td class="mut">${tm(e.t)}</td><td class="${e.sd==='b'?'g':'rr'}">${e.sd==='b'?'LONG':'SHORT'}</td><td>${E(e.from||'—')}</td><td class="mut">→</td><td><b>${E(e.to)}</b></td></tr>`).join('')||'<tr><td colspan="5" class="mut">abhi koi badlav nahi</td></tr>'}</table></div>`}
 function ppop(){const P=PP,el=$('#ppop');if(!P||P.empty||P.error){el.innerHTML='<div class="hd"><b>'+PPT+'</b><span class="x" style="margin-left:auto" onclick="$(\'#ppop\').style.display=\'none\'">✕</span></div><p class="mut">'+(P&&P.error?E(P.error):'Abhi koi record nahi. Market ke din 09:30 ke baad PICK aate hi yahan trades dikhenge.')+'</p>';return}
  const v=P.verdict||{},st=STG[v.stage]||[String(v.stage||'-').toUpperCase(),'mut',''],td=(P.today||[]).slice().reverse();
- el.innerHTML=`<div class="hd" style="display:flex"><b>${PPT} RECORD</b><span class="x" style="margin-left:auto" onclick="$('#ppop').style.display='none'">✕</span></div>
+ el.innerHTML=`<div class="hd" style="display:flex"><b>${PPT} RECORD</b><span class="x" style="margin-left:auto" onclick="$('#ppop').style.display='none'">✕</span></div>${CHK?churnHtml(P.churn):''}
  <div class="vd"><b class="${st[1]==='or'?'':st[1]}" style="${st[1]==='or'?'color:var(--or)':''}">${st[0]}</b> <span class="mut">· ${E(st[2])}</span><br><span class="mut">n ${v.n??0} · t ${fin(v.t)?v.t:'-'}${fin(v.tAdj)?' (chahiye '+v.tAdj+')':''}${fin(v.ciLo)?' · CI low '+rs(v.ciLo):''} · ${P.days||0} din${P.void?' · void '+P.void:''}</span></div>
  <table><tr><th></th><th>N</th><th>NET</th><th>AVG</th><th>WIN</th><th>PF</th><th>${OPTK?'AVG %':'AVG R'}</th><th>t</th></tr>${srow('Sab',P.all)}${srow('Long',P.long)}${srow('Short',P.short)}${Object.entries(P.byRank||{}).map(([k,x])=>srow(k,x)).join('')}</table>
+ ${(()=>{const V=P.variants;if(!V||!V.all||!V.all.n)return'<div class="mut" style="margin-top:6px">SEEKH: din ki haalat (breadth, rank churn) naye trades ke saath record ho rahi hai</div>';
+  return `<div style="margin-top:8px"><b>SEEKH</b> <span class="mut">— kis haalat mein PICK chalta hai (pehle se tay filter, sirf jaankari; faisla 100+ trades aur dono half (H1/H2 avg) behtar hone par)</span></div>
+  <table><tr><th></th><th>N</th><th>NET</th><th>AVG</th><th>H1</th><th>H2</th></tr>${Object.values(V).map(x=>`<tr><td>${E(x.label)}</td><td>${x.n}</td><td class="${cl(x.tot)}">${rs(x.tot)}</td><td class="${cl(x.avg)}">${x.n?rs(x.avg):'-'}</td><td class="${cl(x.h1)}">${fin(x.h1)?rs(x.h1):'-'}</td><td class="${cl(x.h2)}">${fin(x.h2)?rs(x.h2):'-'}</td></tr>`).join('')}</table>`})()}
  <div class="mut" style="margin-top:4px">Exit: ${Object.entries(P.reasons||{}).map(([k,n])=>E(k)+' '+n).join(' · ')||'-'}</div>
 ${(()=>{const L=P.live||{},tot=(L.realized||0)+(L.open||0);return `<div class="vd" style="margin-top:8px"><b>AAJ</b> <b class="${cl(tot)}" style="font-size:14px">${rs(tot)}</b><br><span class="mut">Band ${L.nClosed||0} (${L.win||0} jeete): </span><b class="${cl(L.realized)}">${rs(L.realized||0)}</b><span class="mut"> · Khule ${L.nOpen||0} (live): </span><b class="${cl(L.open)}">${rs(L.open||0)}</b></div>`})()}
  <div style="margin-top:8px"><b>KHULE</b> <span class="mut">(${(P.open||[]).length}, live)</span></div>
