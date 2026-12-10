@@ -168,4 +168,16 @@ const OR = FP.reportOf([OB, OS], nowD + 9e5, { rules: FO.OPT_RULES }); ok(OR.rul
 const opp = await call('/api/flow/optpaper'), OPJ = JSON.parse(opp.body); ok(opp.st === 200 && OPJ.all.n > 0 && /ATM CE/.test(OPJ.rules), '/api/flow/optpaper (mock)');
 ok((await call('/flow-opt')).st === 200, '/flow-opt page');
 const ot = new Set([FO.optKeyOf('M&M', 'long')]); ok(FP.newPicks([orow('b'), orow('r')].map((r) => ({ ...r })), ot).map((r) => r.sd).join() === 'r' && FO.optKeyOf('X', 'b') === FO.optKeyOf('X', 'long'), 'options: aaj liya signal dobara nahi (newPicks wahi key)');
+// SEEKH: din ki haalat (context) + pehle se tay variants
+{ const T = FP.ctxTracker(30 * 60e3), R = (b3, r3) => [{ s: 'A', sd: 'b', rk: 1 }, { s: 'B', sd: 'b', rk: 2 }, { s: b3, sd: 'b', rk: 3 }, { s: 'Z', sd: 'r', rk: 1 }, { s: 'Y', sd: 'r', rk: 2 }, { s: r3, sd: 'r', rk: 3 }];
+  const t0 = Date.parse('2026-12-10T05:00:00Z'); T.push(R('C', 'X'), t0); T.push(R('D', 'X'), t0 + 60e3); T.push(R('E', 'X'), t0 + 120e3);
+  ok(T.churn('b', 3) === 3 && T.churn('b', 1) === 1 && T.churn('r', 3) === 1, 'churn: rank #3 par 3 alag stock = 3, tika hua = 1');
+  T.push(R('E', 'X'), t0 + 40 * 60e3); ok(T.churn('b', 3) === 1, 'churn: 30 min se purana itihaas hat jaata hai');
+  const c = FP.ctxOf({ nb: 60, nr: 150, idx: { pct: -0.3 } }, { sd: 'b', rk: 3, ltp: 100, lv: { stop: 99 } }, T, t0);
+  ok(c.nb === 60 && c.nr === 150 && c.ipct === -0.3 && c.churn === 1 && c.stopPct === 1, 'ctxOf: breadth, NIFTY, churn, stop %');
+  const mk2 = (side, net, ctx, d = '2026-12-10', rk = 3) => ({ status: 'closed', side, net, net_r: net / 1000, rk, d, exit_at: d + 'T08:00:00Z', extra: { ctx } });
+  const tr = [mk2('long', -1000, { nb: 60, nr: 150, churn: 4 }), mk2('short', 800, { nb: 60, nr: 150, churn: 1 }), mk2('long', 500, { nb: 150, nr: 60, churn: 2 }, '2026-12-09', 1), { ...mk2('long', 99, {}), extra: {} }];
+  const V = FP.reportOf(tr).variants;
+  ok(V.all.n === 3 && V.trend.n === 2 && V.trend.tot === 1300 && V.calm.n === 2 && V.trend_calm.n === 2 && V.top2.n === 1, 'variants: sirf context wale trades, filter sahi');
+  ok(FP.reportOf(tr).all.n === 4, 'main record variants se nahi badalta'); }
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

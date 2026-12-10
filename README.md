@@ -128,6 +128,9 @@ The option engine (`optionbuy.js`) and the PICK paper run (`flow_paper.js`) each
 - **Connection limit:** Upstox limits WebSocket connections per user, so each process opens only one. Set `OB_FEED=0` or `FLOW_FEED=0` to turn a feed off.
 - **Unverified:** whether the Analytics token is allowed to use the WebSocket feed, and the exact schema, could not be confirmed from Upstox docs in development. If the token is refused, the runs log the refusal and keep working on REST.
 
+### SEEKH: din ki haalat (`flow_paper.js` `ctxTracker`, `ctxOf`, `VARIANTS`)
+Har PICK trade (futures + options) ke `extra.ctx` mein entry ke waqt: bullish/bearish ginti, NIFTY %, rank churn (pichhle 30 min mein us side+rank par kitne alag stock aaye), minute, stop %. Popup mein "SEEKH" table: pehle se tay filters — market ki disha mein, rank tika hua (churn ≤ 2), dono, sirf rank #1-2 — ka hisaab usi record ke trades par, din ke pehle aur doosre half (H1/H2) alag. Main record nahi badalta. Koi filter tabhi apnaaya jaayega jab 100+ trades par dono half mein "Sab" se behtar ho; naya filter jodna = naya trial.
+
 ### PICK options record (`/flow-opt`, `flow_opt.js`)
 The same Market Flow page and the same `PICK` signals, but each signal buys an option instead of futures. It is paper only, and the futures record on `/flow` is unchanged. It runs inside the same `flowpaper.yml` job and shares its live feed.
 - **Entry:** in the minute of a `PICK-BULLISH#1-3`, buy the ATM call; for `PICK-BEARISH#1-3`, buy the ATM put.
