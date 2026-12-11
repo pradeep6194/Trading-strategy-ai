@@ -25,3 +25,7 @@ alter table flow_churn_trades enable row level security;
 create table if not exists flow_churn_opt_trades(id text primary key,d date not null,sym text not null,side text not null,rule text,rk int,cv numeric,score numeric,build text,opt_key text,expiry date,strike numeric,opt_type text,spot_entry numeric,spot_exit numeric,entry_at timestamptz,entry numeric,stop numeric,t1 numeric,t2 numeric,qty int,risk numeric,status text not null default 'open',exit_at timestamptz,exit numeric,reason text,gross numeric,cost numeric,net numeric,r numeric,net_r numeric,mfe_r numeric,mae_r numeric,t1_at timestamptz,extra jsonb,updated_at timestamptz default now());
 create index if not exists flow_churn_opt_trades_d on flow_churn_opt_trades(d);
 alter table flow_churn_opt_trades enable row level security;
+-- /ranks: tez riser (5 min ya kam mein 3+ rank upar, top 20 mein) ka record (flow_ranks.js, flow_paper.js)
+create table if not exists flow_rank_risers(id text primary key,d date not null,t timestamptz not null,sd text not null,sym text not null,from_rk int,to_rk int,secs int,ltp numeric,pct numeric,score numeric,created_at timestamptz default now());
+create index if not exists flow_rank_risers_d on flow_rank_risers(d);
+alter table flow_rank_risers enable row level security;

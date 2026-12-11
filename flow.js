@@ -294,7 +294,7 @@ export function mockDay(now = Date.now(), seed = 7, upto = +process.env.FLOW_MOC
 function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, idx: m.idx, date: m.date, live: false, phase: 'ready', quotedAt: now, done: 0, total: 0 }); }
 
 // ───────────────────────── http ─────────────────────────
-const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url));
+const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url)), RANKS_PAGE = fs.readFileSync(new URL('./ranks.html', import.meta.url));
 function send(req, res, obj, status = 200) {
   const body = Buffer.from(JSON.stringify(obj)), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
@@ -302,6 +302,7 @@ function send(req, res, obj, status = 200) {
 }
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
+  if (p === '/ranks') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(RANKS_PAGE); return true; }
   if (p === '/churn' || p === '/churn-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(CHURN_PAGE); return true; }
   if (p === '/flow' || p === '/flow-opt' || p === '/flow-churn') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
   if (p === '/api/flow') { await refresh(); if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, S.snap); return true; }
@@ -316,6 +317,9 @@ export async function handleFlow(req, res) {
     send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/churnopt') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), FO = await import('./flow_opt.js'), CH = await import('./flow_churn.js'); v = { ...FP.reportOf(FO.mockOptTrades(), Date.now(), { rules: CH.CH_OPT_RULES }), churn: { ...CH.mockChurn(), rules: CH.CH_OPT_RULES } }; }
       else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_churn_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+    send(req, res, v || { empty: true }); return true; }
+  if (p === '/api/flow/ranks') { let v = null; try { if (MOCK) v = (await import('./flow_ranks.js')).mockRanks();
+      else if (SB()) { const RKM = await import('./flow_ranks.js'), j = (await sb.select('lab_kv', 'select=v&k=eq.flow_rank_log'))?.[0]?.v; if (j) v = RKM.rankView(RKM.rankLog(j, Date.parse(j.d + 'T12:00:00+05:30'))); } } catch (e) { send(req, res, { error: e.message }, 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
     send(req, res, v || { empty: true }); return true; }
