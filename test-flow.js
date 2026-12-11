@@ -199,4 +199,26 @@ const ot = new Set([FO.optKeyOf('M&M', 'long')]); ok(FP.newPicks([orow('b'), oro
   ok((await call('/churn')).st === 200, '/churn alag page');
   { const r = await call('/churn-opt'), a = await call('/api/flow/churnopt'), j = JSON.parse(a.body || '{}');
     ok(r.st === 200 && a.st === 200 && j.churn && /CE/.test(j.churn.rules) && Array.isArray(j.open), '/churn-opt page + api (options version)'); } }
+{ const RK = await import('./flow_ranks.js'), d = '2026-12-11', t0 = Date.parse(d + 'T09:30:00+05:30');
+  const rows = (b, r = []) => [...b.map((s, k) => ({ s, sd: 'b', rk: k + 1 })), ...r.map((s, k) => ({ s, sd: 'r', rk: k + 1 }))];
+  const base = Array.from({ length: 25 }, (_, i) => 'S' + i), L = RK.rankLog(null, t0);
+  ok(!L.push(rows(base), t0 - 60e3).changed, 'ranks: 09:30 se pehle kuch record nahi');
+  L.push(rows(base), t0); ok(L.S.cur.b.length === 20 && L.summary().nB === 0, 'ranks: pehla scan = shuruat, badlav nahi gina');
+  const sw = base.slice(); [sw[2], sw[3]] = [sw[3], sw[2]]; L.push(rows(sw), t0 + 15e3);
+  ok(L.S.n.b[2] === 1 && L.S.n.b[3] === 1 && L.summary().nB === 2 && L.S.ev.at(-1).rk === 4, 'ranks: #3 aur #4 adla-badli = 2 badlav, rank ke saath log');
+  ok(!L.S.risers.length, 'ranks: 1 rank upar = riser nahi');
+  const up = sw.slice(); const x = up.splice(12, 1)[0]; up.splice(9, 0, x); const rr = L.push(rows(up), t0 + 4 * 60e3);
+  ok(rr.risers.length === 1 && rr.risers[0].s === 'S12' && rr.risers[0].from === 13 && rr.risers[0].to === 10 && rr.risers[0].sec === 225, 'ranks: #13 -> #10 = tez riser (3 rank), samay = aakhri baar #13 par hone se');
+  ok(!L.push(rows(up), t0 + 4 * 60e3 + 15e3).risers.length, 'ranks: wahi stock 5 min mein dobara flag nahi');
+  const L2 = RK.rankLog(null, t0); L2.push(rows(base), t0); const up2 = base.slice(); const y = up2.splice(12, 1)[0]; up2.splice(9, 0, y);
+  ok(!L2.push(rows(up2), t0 + 6 * 60e3).risers.length, 'ranks: 6 min purana rank 5 min ki khidki ke bahar = riser nahi');
+  const up3 = base.slice(); const w = up3.splice(11, 1)[0]; up3.splice(9, 0, w); const L3 = RK.rankLog(null, t0); L3.push(rows(base), t0);
+  ok(!L3.push(rows(up3), t0 + 60e3).risers.length, 'ranks: sirf 2 rank upar = riser nahi');
+  const L4 = RK.rankLog(null, t0); L4.push(rows([], base), t0); const dn = base.slice(); const q = dn.splice(19, 1)[0]; dn.splice(0, 0, q);
+  const r4 = L4.push(rows([], dn), t0 + 30e3); ok(r4.risers.length === 1 && r4.risers[0].sd === 'r' && r4.risers[0].to === 1, 'ranks: short side mein bhi riser (#20 -> #1)');
+  const J = JSON.parse(JSON.stringify(L.toJSON())), L5 = RK.rankLog(J, t0 + 3 * 36e5); ok(L5.summary().nB === L.summary().nB && L5.S.risers.length === 1 && L5.S.cur.b.length === 20, 'ranks: restart par aaj ka log wapas');
+  const L6 = RK.rankLog(J, t0 + 864e5); ok(!L6.S.ev.length && L6.S.hist[d] && L6.S.hist[d].risers === 1, 'ranks: naya din = naya log, pichhla din-wise rehta hai');
+  ok(RK.riserRow(d, rr.risers[0]).id.startsWith(d + '-') && RK.riserRow(d, rr.risers[0]).from_rk === 13, 'ranks: riser DB row');
+  const pg = await call('/ranks'), api = await call('/api/flow/ranks'), j = JSON.parse(api.body || '{}');
+  ok(pg.st === 200 && api.st === 200 && j.cur && j.cur.b.length === 20 && Array.isArray(j.risers), '/ranks page + api'); }
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
