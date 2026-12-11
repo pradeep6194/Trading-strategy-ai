@@ -46,6 +46,7 @@ export function churnLog(saved, now = Date.now()) {
   return api;
 }
 // page ke liye: log ka chhota roop (aaj ke events, naye pehle)
+export const CH_OPT_RULES = 'CHURN OPTIONS: wahi churn niyam (09:30 se kisi 45 min mein long #3 par 10 se zyada alag stock = din bhar sirf SHORT, short #3 par = sirf LONG, side ek baar tay to din bhar wahi; warna dono side). Naya trade 10:15 se 14:00 tak: LONG = ATM CE, SHORT = ATM PE, nazdeek ki expiry (3 din se kam ho to agli), 1 lot, ask par; spread 15% se zyada = trade nahi. Exit: stock ka spot stop / t2 chhuye, ya 14:00 par saare band; option bid par becha. Options ka poora kharcha shamil. Paper only.';
 export const churnView = (L, t = Date.now()) => ({ d: L.S.d, ...L.summary(t), max: CH.max, rules: CH_RULES, modeTxt: MODE_TXT[L.S.mode],
   ev: L.S.ev.slice(-400).reverse().map((e) => ({ t: e.t, sd: e.sd, from: e.from, to: e.to })), hist: Object.entries(L.S.hist).sort().reverse().map(([d, x]) => ({ d, ...x, modeTxt: MODE_TXT[x.mode] })) });
 

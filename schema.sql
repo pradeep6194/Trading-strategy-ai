@@ -21,3 +21,7 @@ alter table flow_opt_trades enable row level security;
 -- /flow-churn: rank #3 churn formula ka paper record (flow_churn.js), flow_trades jaisa
 create table if not exists flow_churn_trades (like flow_trades including defaults including constraints including indexes);
 alter table flow_churn_trades enable row level security;
+-- /churn-opt: wahi churn niyam, ATM option kharid (flow_paper.js churn options book)
+create table if not exists flow_churn_opt_trades(id text primary key,d date not null,sym text not null,side text not null,rule text,rk int,cv numeric,score numeric,build text,opt_key text,expiry date,strike numeric,opt_type text,spot_entry numeric,spot_exit numeric,entry_at timestamptz,entry numeric,stop numeric,t1 numeric,t2 numeric,qty int,risk numeric,status text not null default 'open',exit_at timestamptz,exit numeric,reason text,gross numeric,cost numeric,net numeric,r numeric,net_r numeric,mfe_r numeric,mae_r numeric,t1_at timestamptz,extra jsonb,updated_at timestamptz default now());
+create index if not exists flow_churn_opt_trades_d on flow_churn_opt_trades(d);
+alter table flow_churn_opt_trades enable row level security;

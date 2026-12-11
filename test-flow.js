@@ -196,5 +196,7 @@ const ot = new Set([FO.optKeyOf('M&M', 'long')]); ok(FP.newPicks([orow('b'), oro
   const L3 = CH.churnLog(J, t0 + 864e5); ok(L3.S.mode === 'both' && !L3.S.ev.length && L3.S.hist['2026-12-10'].mode === 'short_only', 'churn: naya din = naya log, pichhle din ka itihaas rehta hai');
   ok(CH.CH.tradeFrom === 615 && CH.CH.to === 840, 'churn: naya trade 10:15 se 14:00 tak');
   ok((await call('/flow-churn')).st === 200 && (await call('/api/flow/churn')).st === 200, '/flow-churn page + api');
-  ok((await call('/churn')).st === 200, '/churn alag page'); }
+  ok((await call('/churn')).st === 200, '/churn alag page');
+  { const r = await call('/churn-opt'), a = await call('/api/flow/churnopt'), j = JSON.parse(a.body || '{}');
+    ok(r.st === 200 && a.st === 200 && j.churn && /CE/.test(j.churn.rules) && Array.isArray(j.open), '/churn-opt page + api (options version)'); } }
 console.log(`test-flow: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
