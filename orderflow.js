@@ -1,0 +1,286 @@
+// orderflow.js — /orderflow page: NIFTY / BANKNIFTY futures (aur kuch bade stock futures) ka order flow. Sirf dekhne/seekhne ke liye — koi trade/order nahi.
+//  - footprint: har candle ke har bhav-row par kitna KHARIDA gaya (buyer ne ask maara) aur kitna BECHA gaya (seller ne bid maara)
+//  - volume profile + key levels: POC (sabse zyada volume ka bhav), VAH/VAL (70% volume ki seema), HVN (aur bade volume wale bhav),
+//    kal ka high/low/close (PDH/PDL/PDC), pehle ghante ka high/low (IBH/IBL)
+//  - absorption: ek minute mein bahut zyada aggressive volume, par bhav us disha mein aage nahi gaya (saamne wale ne sab sokh liya)
+//  - bade sauda (bubble) aur 5-level depth (ladder + chhota heatmap)
+// Data: flow_paper.js ka live feed (upstox_feed.js, 'full' mode = 5 level depth + din ka kul volume vtt + tbq/tsq). Alag WebSocket nahi —
+//   Upstox ek user ko ~2 connection deta hai, aur engine + PICK paper pehle se do chala rahe hain.
+//   Runner (GitHub Actions) OFBook ko ticks se bharta hai aur lab_kv mein likhta hai: of_live_<SYM> (har 5 sec), of_day_<SYM> (har minute). Render page wahi padhta hai.
+// Seemayein (page par bhi likhi hain):
+//  - Upstox har sauda alag nahi bhejta, na batata hai ki maara kisne. Do tick ke beech ka naya volume (vtt ka badlav) us tick ke bhav par gina jaata hai:
+//    bhav pichhle ask par ya upar = BUY, pichhle bid par ya neeche = SELL, beech mein = tick rule (bhav upar = buy, neeche = sell, barabar = pichhla). Footprint ANDAAZA hai.
+//  - Depth sirf 5 level. Bookmap jaisa poora order book nahi — heatmap bhav ke aas-paas ki patli patti hai.
+//  - Runner chalne se pehle ke minute (aur restart ka gap) REST 1-min candle se bharte hain: unka volume hai, kharid/bikri ka bantwara nahi (footprint khaali).
+const fin = (x) => typeof x === 'number' && Number.isFinite(x);
+const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
+const median = (a) => { const s = a.filter(fin).sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
+const istDate = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
+const openOf = (t) => Date.parse(istDate(t) + 'T09:15:00+05:30');
+const mFloor = (t) => t - (t % 60e3); // IST offset (5:30) minute ka gunaj hai, to UTC minute = IST minute
+
+export const OF_SYMS = ['NIFTY', 'BANKNIFTY', 'HDFCBANK', 'RELIANCE', 'ICICIBANK'];
+export const OF = { depEvery: 5e3, depKeep: 10 * 60e3, bigKeep: 30 * 60e3, absMult: 2, absDelta: 0.25, absLook: 30, absMin: 10, fwdMin: 15 };
+export const OF_NOTES = [
+  'Kharid/bikri ANDAAZA hai: Upstox har sauda alag nahi bhejta. Do tick ke beech ka naya volume us tick ke bhav par gina: pichhle ask par ya upar = kharid, pichhle bid par ya neeche = bikri, beech mein = bhav ki disha.',
+  'Depth sirf 5 level ki hai (Upstox full mode). Heatmap poora order book nahi, bhav ke aas-paas ki patli patti hai.',
+  'Jahan footprint khaali (dhundhla) hai, woh minute runner chalne se pehle ke hain: wahan sirf REST candle ka volume hai, kharid/bikri ka bantwara nahi.',
+  'Absorption: minute ka volume pichhle 30 minute ke median ka 2 guna ya zyada, ek taraf ka delta 25% se zyada, range normal, aur bhav delta ki disha mein aage nahi gaya. "Aage 15 min" = us minute ke close se 15 minute baad tak signal ki disha mein kitne point chala.',
+  'Yeh sirf dekhne ke liye hai. Absorption par trade ka niyam abhi parkha nahi gaya.',
+];
+
+// footprint row: bhav ka ~0.01% (NIFTY 26,000 -> 2.5, BANKNIFTY -> 5, Rs 1,000 ka stock -> 0.1)
+const STEPS = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100];
+export function rowStep(px) { const w = px * 1e-4; let best = STEPS[0]; for (const s of STEPS) if (Math.abs(Math.log(s / w)) < Math.abs(Math.log(best / w))) best = s; return best; }
+
+// ───────────────────────── collector (runner mein, feed ke har tick par) ─────────────────────────
+export class OFBook {
+  constructor({ s, key, lot = 1, step = null, date, prev = null }) {
+    Object.assign(this, { s, key, lot, step, date, prev });
+    this.bars = []; this.dep = []; this.big = []; this.dvs = []; this.thr = 0;
+    this.v0 = null; this.px = 0; this.bid = 0; this.ask = 0; this.side = 0; this.lastDep = 0; this.q = null; this.ticks = 0; this.trades = 0;
+  }
+  bar(t) {
+    const last = this.bars[this.bars.length - 1], m = Math.max(mFloor(t), last?.t || 0);
+    if (last && last.t === m) return last;
+    const b = { t: m, o: null, h: -Infinity, l: Infinity, c: null, v: 0, b: 0, s: 0, fp: {} }; this.bars.push(b); return b;
+  }
+  // r = feed row (upstox_feed rowOf): ltp, t (ltt), vol (vtt), bid, ask, lvl [[bidP,bidQ,askP,askQ] x5], bq (tbq), aq (tsq)
+  tick(r, now = Date.now()) {
+    if (!(r?.ltp > 0)) return;
+    this.q = r; this.ticks++;
+    if (!this.step) this.step = rowStep(r.ltp);
+    const t = fin(r.t) && Math.abs(r.t - now) < 120e3 ? r.t : now;
+    if (r.lvl?.length && now - this.lastDep >= OF.depEvery) {
+      this.lastDep = now; this.dep.push([now, r.lvl.map((l) => l.map((x) => r2(x))), r.bq || 0, r.aq || 0]);
+      while (this.dep.length && this.dep[0][0] < now - OF.depKeep) this.dep.shift();
+    }
+    const v = r.vol;
+    if (fin(v) && v > 0) {
+      if (this.v0 == null || v < this.v0) this.v0 = v; // pehla tick (ya naya din): sirf jagah pakdo, purana volume nahi ginte
+      else if (v > this.v0) { const dv = v - this.v0; this.v0 = v; this.trade(t, r.ltp, dv); }
+    }
+    const b = this.bars[this.bars.length - 1]; if (b && b.t === mFloor(Math.max(t, b.t)) && (r.bq > 0 || r.aq > 0)) { b.bq = r.bq || 0; b.aq = r.aq || 0; }
+    if (r.bid > 0) this.bid = r.bid; if (r.ask > 0) this.ask = r.ask; this.px = r.ltp;
+  }
+  // naya volume: pichhle quote (is tick se pehle ka bid/ask) se kisne maara
+  trade(t, px, dv) {
+    const s = this.ask > 0 && px >= this.ask ? 1 : this.bid > 0 && px <= this.bid ? -1 : this.px > 0 && px > this.px ? 1 : this.px > 0 && px < this.px ? -1 : this.side;
+    if (s) this.side = s;
+    const b = this.bar(t); if (b.o == null) b.o = px; b.h = Math.max(b.h, px); b.l = Math.min(b.l, px); b.c = px; b.v += dv;
+    const k = Math.round(px / this.step), f = (b.fp[k] ||= [0, 0]);
+    if (s > 0) { b.b += dv; f[0] += dv; } else if (s < 0) { b.s += dv; f[1] += dv; } else { b.b += dv / 2; b.s += dv / 2; f[0] += dv / 2; f[1] += dv / 2; }
+    this.trades++; this.dvs.push(dv); if (this.dvs.length > 600) this.dvs.shift();
+    if (this.trades % 50 === 1) this.thr = Math.max(this.lot * 5, 8 * median(this.dvs));
+    if (this.dvs.length >= 50 && dv >= this.thr) { this.big.push([t, r2(px), dv, s]); while (this.big.length && this.big[0][0] < t - OF.bigKeep) this.big.shift(); }
+  }
+  // REST 1-min candles [t,o,h,l,c,v,oi]: jo minute live nahi gine (runner se pehle / restart ka gap). Chalta minute nahi.
+  seed(c1m, now = Date.now()) {
+    const have = new Set(this.bars.map((b) => b.t)), cut = mFloor(now), day = this.date;
+    for (const c of c1m || []) { if (!(c[5] > 0) || c[0] >= cut || have.has(c[0]) || istDate(c[0]) !== day) continue;
+      if (!this.step) this.step = rowStep(c[4]);
+      this.bars.push({ t: c[0], o: c[1], h: c[2], l: c[3], c: c[4], v: c[5], b: 0, s: 0, fp: null }); }
+    this.bars.sort((a, b) => a.t - b.t);
+  }
+  restore(d) {
+    if (!d || d.date !== this.date || d.key !== this.key || !Array.isArray(d.bars)) return false;
+    this.bars = d.bars.map(unpackBar).filter(Boolean); if (d.step) this.step = d.step; if (d.prev) this.prev = d.prev; return true;
+  }
+  dayJSON(now = Date.now()) { return { v: 1, s: this.s, key: this.key, lot: this.lot, step: this.step, date: this.date, prev: this.prev, at: new Date(now).toISOString(), bars: this.bars.filter((b) => b.v > 0).map(packBar) }; }
+  liveJSON(now = Date.now()) {
+    const q = this.q || {};
+    return { v: 1, s: this.s, key: this.key, lot: this.lot, step: this.step, date: this.date, at: new Date(now).toISOString(), qt: q.t || null,
+      px: r2(this.px) || null, bid: r2(this.bid) || null, ask: r2(this.ask) || null, lvl: q.lvl || null, bq: q.bq || 0, aq: q.aq || 0, cp: q.cp || null,
+      cur: this.bars.slice(-3).filter((b) => b.v > 0).map(packBar), dep: this.dep, big: this.big.filter((x) => x[0] >= now - OF.bigKeep), ticks: this.ticks, trades: this.trades };
+  }
+}
+// bar <-> chhota array (JSON halka): [t,o,h,l,c,v,b,s, fp: [[row, buy, sell]...] | null, bq, aq]
+export function packBar(b) {
+  const fp = b.fp ? Object.entries(b.fp).map(([k, x]) => [+k, Math.round(x[0]), Math.round(x[1])]).sort((a, c) => a[0] - c[0]) : null;
+  return [b.t, r2(b.o), r2(b.h), r2(b.l), r2(b.c), Math.round(b.v), Math.round(b.b), Math.round(b.s), fp, b.bq || 0, b.aq || 0];
+}
+export function unpackBar(a) {
+  if (!Array.isArray(a) || !fin(a[0])) return null;
+  const fp = Array.isArray(a[8]) ? Object.fromEntries(a[8].map((x) => [x[0], [x[1], x[2]]])) : null;
+  return { t: a[0], o: a[1], h: a[2], l: a[3], c: a[4], v: a[5] || 0, b: a[6] || 0, s: a[7] || 0, fp, bq: a[9] || 0, aq: a[10] || 0 };
+}
+
+// ───────────────────────── analysis (pure; Render API aur tests) ─────────────────────────
+export function mergeBars(day, live) {
+  const m = new Map();
+  for (const a of day?.bars || []) { const b = unpackBar(a); if (b) m.set(b.t, b); }
+  if (live?.date === (day?.date ?? live?.date)) for (const a of live?.cur || []) { const b = unpackBar(a); if (b) m.set(b.t, b); }
+  return [...m.values()].sort((a, b) => a.t - b.t);
+}
+export function aggBars(bars, tf = 1) {
+  if (!(tf > 1)) return bars.map((b) => ({ ...b, part: !b.fp }));
+  const out = []; let cur = null;
+  for (const b of bars) {
+    const o = openOf(b.t), k = o + Math.floor((b.t - o) / (tf * 60e3)) * tf * 60e3;
+    if (!cur || cur.t !== k) { cur = { t: k, o: b.o, h: b.h, l: b.l, c: b.c, v: 0, b: 0, s: 0, fp: {}, part: false, bq: 0, aq: 0 }; out.push(cur); }
+    cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v; cur.b += b.b; cur.s += b.s; if (b.bq || b.aq) { cur.bq = b.bq; cur.aq = b.aq; }
+    if (b.fp) for (const [k2, x] of Object.entries(b.fp)) { const f = (cur.fp[k2] ||= [0, 0]); f[0] += x[0]; f[1] += x[1]; } else cur.part = true;
+  }
+  return out;
+}
+// row ko rm guna bada karo (footprint/profile): naya row = floor(row/rm)
+export function regroup(fp, rm = 1) {
+  if (!fp || !(rm > 1)) return fp;
+  const o = {}; for (const [k, x] of Object.entries(fp)) { const f = (o[Math.floor(+k / rm)] ||= [0, 0, 0]); f[0] += x[0]; f[1] += x[1]; f[2] += x[2] || 0; } return o;
+}
+// volume profile: row -> [kharid, bikri, bina-bantwara]. Bina footprint wali candle ka volume uski range par barabar baanta.
+export function profile(bars, step) {
+  const P = {};
+  const add = (k, b, s, u) => { const f = (P[k] ||= [0, 0, 0]); f[0] += b; f[1] += s; f[2] += u; };
+  for (const b of bars) {
+    if (b.fp) { for (const [k, x] of Object.entries(b.fp)) add(+k, x[0], x[1], 0); }
+    else if (b.v > 0 && step > 0) { const k0 = Math.round(b.l / step), k1 = Math.max(k0, Math.round(b.h / step)), n = k1 - k0 + 1; for (let k = k0; k <= k1; k++) add(k, 0, 0, b.v / n); }
+  }
+  return P;
+}
+// key levels (sirf diye gaye bars se — absorption ke waqt "us waqt tak" ke bars dete hain, aage ka data nahi)
+export function levels(P, step, prev, bars = []) {
+  const out = [], ks = Object.keys(P).map(Number).sort((a, b) => a - b), tot = (k) => (P[k] ? P[k][0] + P[k][1] + P[k][2] : 0);
+  if (ks.length) {
+    const lo = ks[0], hi = ks[ks.length - 1], T = ks.reduce((s, k) => s + tot(k), 0);
+    let poc = lo; for (const k of ks) if (tot(k) > tot(poc)) poc = k;
+    const pv = tot(poc); out.push({ k: 'POC', p: r2(poc * step), v: Math.round(pv), pct: 100 });
+    let a = poc, b = poc, acc = pv, tg = 0; // value area 70%: dono taraf ki agli 2 row mein jo bhari, udhar badho (barabar ho to baari-baari)
+    while (acc < 0.7 * T && (a > lo || b < hi)) {
+      const up = b < hi ? tot(b + 1) + (b + 1 < hi ? tot(b + 2) : 0) : -1, dn = a > lo ? tot(a - 1) + (a - 1 > lo ? tot(a - 2) : 0) : -1;
+      const goUp = up > dn || (up === dn && (tg++ % 2 === 0));
+      if (goUp) { const n = Math.min(2, hi - b); for (let i = 0; i < n; i++) acc += tot(++b); } else { const n = Math.min(2, a - lo); for (let i = 0; i < n; i++) acc += tot(--a); } }
+    if (b !== poc) out.push({ k: 'VAH', p: r2(b * step), v: Math.round(tot(b)), pct: Math.round((100 * tot(b)) / pv) });
+    if (a !== poc) out.push({ k: 'VAL', p: r2(a * step), v: Math.round(tot(a)), pct: Math.round((100 * tot(a)) / pv) });
+    const sm = (k) => (tot(k - 1) + tot(k) + tot(k + 1)) / 3, nz = ks.filter((k) => tot(k) > 0), mean = nz.length ? T / nz.length : 0, H = [];
+    for (let k = lo + 1; k < hi; k++) { const s0 = sm(k); if (!(s0 >= 1.3 * mean && s0 >= sm(k - 1) && s0 >= sm(k + 1))) continue; let kk = k; for (const z of [k - 1, k + 1]) if (tot(z) > tot(kk)) kk = z; if (Math.abs(kk - poc) >= 8 && !H.some((h) => h[0] === kk)) H.push([kk, s0]); } // chhoti chhoti chotiyan chhod; asli row = sabse bhari
+    H.sort((x, y) => y[1] - x[1]); const pick = [];
+    for (const [k] of H) { if (pick.length >= 3) break; if (pick.every((j) => Math.abs(j - k) >= 8)) pick.push(k); }
+    for (const k of pick) out.push({ k: 'HVN', p: r2(k * step), v: Math.round(tot(k)), pct: Math.round((100 * tot(k)) / pv) });
+  }
+  if (prev && fin(prev.h)) out.push({ k: 'PDH', p: prev.h }, { k: 'PDL', p: prev.l }, { k: 'PDC', p: prev.c });
+  if (bars.length) { const o = openOf(bars[0].t), ib = bars.filter((b) => b.t < o + 60 * 60e3);
+    if (bars[bars.length - 1].t >= o + 60 * 60e3 && ib.length) out.push({ k: 'IBH', p: Math.max(...ib.map((b) => b.h)) }, { k: 'IBL', p: Math.min(...ib.map((b) => b.l)) }); }
+  return out;
+}
+// absorption: 1-min bars par. Har bar ke liye level usi waqt tak ke profile se (look-ahead nahi). fwd = 15 min baad signal ki disha mein kitna chala.
+export function absorptions(bars, step, prev, o = {}) {
+  const mult = o.mult ?? OF.absMult, dmin = o.delta ?? OF.absDelta, look = o.look ?? OF.absLook, fwd = o.fwd ?? OF.fwdMin, out = [], P = {};
+  const addP = (b) => { const q = profile([b], step); for (const [k, x] of Object.entries(q)) { const f = (P[k] ||= [0, 0, 0]); f[0] += x[0]; f[1] += x[1]; f[2] += x[2]; } };
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    try {
+      if (!b.fp || !(b.v > 0)) continue;
+      const pr = bars.slice(Math.max(0, i - look), i).filter((x) => x.v > 0);
+      if (pr.length < OF.absMin) continue;
+      const mv = median(pr.map((x) => x.v)), mr = median(pr.map((x) => x.h - x.l)), d = b.b - b.s, rg = b.h - b.l;
+      if (b.v < mult * mv || Math.abs(d) < dmin * b.v || rg > 1.5 * Math.max(mr, step)) continue;
+      let side = null, p = null;
+      if (d < 0 && b.c - b.l >= 0.5 * rg) { side = 'buy'; p = b.l; } // bechne wale maar rahe the, bhav neeche nahi gaya -> neeche kharidar baithe (bullish)
+      else if (d > 0 && b.h - b.c >= 0.5 * rg) { side = 'sell'; p = b.h; } // kharidne wale maar rahe the, bhav upar nahi gaya -> upar bechne wale (bearish)
+      if (!side) continue;
+      const tol = Math.max(2 * step, 0.5 * mr), lv = levels(P, step, prev, bars.slice(0, i));
+      let near = null; for (const L of lv) { const dd = Math.abs(L.p - p); if (dd <= tol && (!near || dd < Math.abs(near.p - p))) near = L; }
+      const j = bars.findIndex((x) => x.t >= b.t + fwd * 60e3), dir = side === 'buy' ? 1 : -1;
+      let mx = null; if (j >= 0) { mx = -Infinity; for (let z = i + 1; z <= j; z++) mx = Math.max(mx, dir > 0 ? bars[z].h - b.c : b.c - bars[z].l); }
+      out.push({ t: b.t, side, p: r2(p), v: Math.round(side === 'buy' ? b.s : b.b), d: Math.round(d), vol: Math.round(b.v), xv: r2(b.v / mv), lvl: near ? near.k : null, lp: near ? near.p : null,
+        fwd: j >= 0 ? r2((bars[j].c - b.c) * dir) : null, mfe: j >= 0 ? r2(mx) : null });
+    } finally { addP(b); }
+  }
+  return out;
+}
+// page ke liye poora hisaab: tf = candle minute (1/3/5), rm = row guna (1/2/4), n = kitni candles ka footprint
+export function view(day, live, o = {}) {
+  if (!day && !live) return { empty: true };
+  const tf = [1, 3, 5, 15].includes(+o.tf) ? +o.tf : 1, rm = [1, 2, 4, 8].includes(+o.rm) ? +o.rm : 1, n = Math.min(60, Math.max(4, +o.n || 30));
+  const step0 = day?.step || live?.step || 1, step = step0 * rm, bars1 = mergeBars(day, live), prev = day?.prev || null;
+  if (!bars1.length) return { empty: true, date: day?.date || live?.date || null };
+  const B = aggBars(bars1, tf), P0 = profile(bars1, step0), P = regroup(P0, rm);
+  const px = live?.px || bars1[bars1.length - 1]?.c || null;
+  return {
+    s: day?.s || live?.s, key: day?.key || live?.key, lot: day?.lot || live?.lot || 1, date: day?.date || live?.date, tf, rm, step, step0, at: live?.at || day?.at || null, qt: live?.qt || null,
+    px, bid: live?.bid || null, ask: live?.ask || null, cp: live?.cp || null, lvl: live?.lvl || null, bq: live?.bq || 0, aq: live?.aq || 0, prev,
+    bars: B.map((b) => [b.t, r2(b.o), r2(b.h), r2(b.l), r2(b.c), Math.round(b.v), Math.round(b.b), Math.round(b.s), b.part ? 1 : 0, b.bq || 0, b.aq || 0]),
+    fp: B.slice(-n).map((b) => [b.t, b.part && !Object.keys(b.fp || {}).length ? null : Object.entries(regroup(b.fp, rm) || {}).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1])]).sort((a, c) => c[0] - a[0])]),
+    prof: Object.entries(P).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1]), Math.round(x[2])]).sort((a, c) => a[0] - c[0]),
+    lv: levels(P0, step0, prev, bars1), abs: absorptions(bars1, step0, prev), big: live?.big || [], dep: live?.dep || [],
+    stat: { bars: bars1.length, fpBars: bars1.filter((b) => b.fp).length, ticks: live?.ticks || 0, trades: live?.trades || 0 }, notes: OF_NOTES, syms: OF_SYMS,
+  };
+}
+
+// ───────────────────────── mock (FLOW_MOCK=1, page aur tests) ─────────────────────────
+export function mockBooks(now = Date.now(), syms = OF_SYMS) {
+  const date = istDate(now), o = Date.parse(date + 'T09:15:00+05:30'), end = Math.min(now, o + 375 * 60e3), out = [];
+  const base = { NIFTY: 26050, BANKNIFTY: 59200, HDFCBANK: 1005, RELIANCE: 1548, ICICIBANK: 1402 }, lots = { NIFTY: 65, BANKNIFTY: 30, HDFCBANK: 550, RELIANCE: 500, ICICIBANK: 700 };
+  syms.forEach((s) => {
+    const si = Math.max(0, OF_SYMS.indexOf(s)); let seed = 7 + si * 101; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const p0 = base[s] || 1000, tick = p0 > 5000 ? 0.1 : 0.05, B = new OFBook({ s, key: 'NSE_FO|MOCK' + s, lot: lots[s] || 100, date, prev: { h: r2(p0 * 1.004), l: r2(p0 * 0.993), c: r2(p0 * 0.999) } });
+    const c1m = []; let px = p0, vol = 1e5;
+    for (let t = o; t < o + 20 * 60e3 && t < end; t += 60e3) { const a = px; px = Math.round((px * (1 + (rnd() - 0.5) * 0.0016)) / tick) * tick; c1m.push([t, a, Math.max(a, px) * 1.0003, Math.min(a, px) * 0.9997, px, 4000 + Math.round(rnd() * 3000), 0]); vol += 5000; }
+    B.seed(c1m, o + 20 * 60e3);
+    let side = 1;
+    for (let t = o + 20 * 60e3; t < end; t += 1500) {
+      const m = Math.floor((t - o) / 60e3), absorb = m % 47 === 30 || m % 61 === 44; // beech-beech mein: bhari bikri, bhav nahi gira (ya ulta)
+      const spr = tick * (p0 > 5000 ? 5 : 2), bid = Math.round((px - spr / 2) / tick) * tick, ask = bid + spr;
+      let dv, trade;
+      if (absorb) { side = m % 2 ? -1 : 1; dv = Math.round((300 + rnd() * 500) * (lots[s] || 100) / 10); trade = side > 0 ? ask : bid; }
+      else { side = rnd() < 0.5 ? -1 : 1; dv = Math.round((20 + rnd() * 120) * (lots[s] || 100) / 10); trade = side > 0 ? ask : bid;
+        px = Math.round((px + (rnd() - 0.49) * p0 * 0.0003) / tick) * tick; }
+      vol += dv;
+      const lvl = [0, 1, 2, 3, 4].map((i) => [r2(bid - i * tick), Math.round((50 + rnd() * 400) * (i === 3 && m % 9 === 0 ? 8 : 1)), r2(ask + i * tick), Math.round((50 + rnd() * 400) * (i === 2 && m % 11 === 0 ? 8 : 1))]);
+      B.tick({ ltp: r2(trade), t, vol, bid, ask, lvl, bq: 400000 + Math.round(rnd() * 2e5), aq: 380000 + Math.round(rnd() * 2e5), cp: B.prev.c }, t);
+    }
+    out.push(B);
+  });
+  return out;
+}
+
+// ───────────────────────── runner (flow_paper.js ke andar; fail-soft) ─────────────────────────
+const MASTER = 'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz';
+// NSE_FO futures (sabse nazdeek expiry; expiry ke din agla) — OF_SYMS ke liye
+export async function futKeys(syms = OF_SYMS, now = Date.now(), fetchFn = globalThis.fetch) {
+  const zlib = await import('node:zlib'), { Readable } = await import('node:stream');
+  const r = await fetchFn(MASTER); if (!r.ok) throw new Error('instrument master ' + r.status);
+  const gz = Readable.fromWeb(r.body).pipe(zlib.createGunzip()); gz.setEncoding('utf8');
+  return parseFut(gz, syms, now);
+}
+export async function parseFut(chunks, syms = OF_SYMS, now = Date.now()) {
+  const want = new Set(syms), t0 = Date.parse(istDate(now) + 'T00:00:00+05:30') + 864e5, best = new Map(), isFut = /"instrument_type"\s*:\s*"FUT"/;
+  const take = (s) => { if (!isFut.test(s)) return; let x; try { x = JSON.parse(s); } catch { return; }
+    if (x.segment !== 'NSE_FO' || !want.has(x.underlying_symbol) || !(x.expiry >= t0)) return;
+    const c = best.get(x.underlying_symbol); if (!c || x.expiry < c.exp) best.set(x.underlying_symbol, { s: x.underlying_symbol, key: x.instrument_key, lot: x.lot_size, exp: x.expiry, ts: x.trading_symbol }); };
+  let buf = '';
+  for await (const ch of chunks) { buf += ch; let s = 0, i; while ((i = buf.indexOf('}', s)) >= 0) { const j = buf.lastIndexOf('{', i); if (j >= s) take(buf.slice(j, i + 1)); s = i + 1; } buf = buf.slice(s); }
+  return syms.map((s) => best.get(s)).filter(Boolean);
+}
+// sb, F (flow.js: upGet, candles, bars1m), feed (upstox_feed Feed). Lauta: { onTick(keys), flush(), books }
+export async function runner({ sb, F, feed, log = console.log, now = Date.now() }) {
+  const date = istDate(now);
+  let keys = null;
+  try { const v = (await sb.select('lab_kv', 'select=v&k=eq.of_keys'))?.[0]?.v; if (v?.date === date && v.list?.length) keys = v.list; } catch {}
+  if (!keys) { keys = await futKeys(OF_SYMS, now); if (keys.length) sb.upsert('lab_kv', [{ k: 'of_keys', v: { date, list: keys }, updated_at: new Date().toISOString() }], 'k').catch(() => {}); }
+  if (!keys.length) throw new Error('futures keys nahi mile');
+  const books = [], byKey = new Map(), from = new Date(Date.parse(date + 'T00:00:00+05:30') - 12 * 864e5).toISOString().slice(0, 10);
+  for (const k of keys) {
+    const B = new OFBook({ s: k.s, key: k.key, lot: k.lot, date });
+    try { const d = F.candles((await F.upGet(`/v3/historical-candle/${encodeURIComponent(k.key)}/days/1/${date}/${from}`)).data?.candles).filter((c) => istDate(c[0]) < date).sort((a, b) => a[0] - b[0]).pop();
+      if (d) B.prev = { h: d[2], l: d[3], c: d[4] }; } catch (e) { log('[of] kal ka H/L', k.s, e.message); }
+    try { B.restore((await sb.select('lab_kv', 'select=v&k=eq.of_day_' + k.s))?.[0]?.v); } catch {}
+    try { B.seed(await F.bars1m(k.key), Date.now()); } catch (e) { log('[of] 1m', k.s, e.message); }
+    books.push(B); byKey.set(k.key, B);
+  }
+  feed.add(keys.map((k) => k.key));
+  log('[of] order flow:', keys.map((k) => k.s + ' ' + k.ts).join(', '));
+  const iso = () => new Date().toISOString();
+  const pubLive = () => sb.upsert('lab_kv', books.map((B) => ({ k: 'of_live_' + B.s, v: B.liveJSON(Date.now()), updated_at: iso() })), 'k').catch((e) => log('[of] live fail', e.message));
+  const pubDay = () => sb.upsert('lab_kv', books.map((B) => ({ k: 'of_day_' + B.s, v: B.dayJSON(Date.now()), updated_at: iso() })), 'k').catch((e) => log('[of] day fail', e.message));
+  let busyL = false, busyD = false;
+  const tl = setInterval(() => { if (busyL || !feed.live()) return; busyL = true; pubLive().finally(() => { busyL = false; }); }, 5e3);
+  const td = setInterval(() => { if (busyD) return; busyD = true; pubDay().finally(() => { busyD = false; }); }, 60e3);
+  tl.unref?.(); td.unref?.(); pubDay();
+  return {
+    books,
+    onTick(ks) { const t = Date.now(); for (const k of ks) { const B = byKey.get(k); if (B) B.tick(feed.q.get(k), t); } },
+    async flush() { clearInterval(tl); clearInterval(td); await pubDay(); await pubLive(); },
+  };
+}

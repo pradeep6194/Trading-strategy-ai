@@ -50,7 +50,7 @@ export const SECTOR = Object.fromEntries(SECT.split('\n').flatMap((l) => { const
 
 // ───────────────────────── Upstox (apni chhoti queue: GAP ms ka faasla, 429/5xx par backoff) ─────────────────────────
 let chain = Promise.resolve(), lastAt = 0;
-function upGet(path) {
+export function upGet(path) {
   const p = chain.then(async () => {
     for (let k = 0; ; k++) {
       const w = lastAt + GAP - Date.now(); if (w > 0) await sleep(w); lastAt = Date.now();
@@ -295,7 +295,8 @@ export function mockDay(now = Date.now(), seed = 7, upto = +process.env.FLOW_MOC
 function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, idx: m.idx, date: m.date, live: false, phase: 'ready', quotedAt: now, done: 0, total: 0 }); }
 
 // ───────────────────────── http ─────────────────────────
-const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url)), RANKS_PAGE = fs.readFileSync(new URL('./ranks.html', import.meta.url));
+const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url)), RANKS_PAGE = fs.readFileSync(new URL('./ranks.html', import.meta.url)), OF_PAGE = fs.readFileSync(new URL('./orderflow.html', import.meta.url));
+const OFC = new Map(); // order flow: symbol -> { at, day, live } (3 sec cache, Supabase par kam bojh)
 function send(req, res, obj, status = 200) {
   const body = Buffer.from(JSON.stringify(obj)), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
@@ -303,6 +304,18 @@ function send(req, res, obj, status = 200) {
 }
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
+  if (p === '/orderflow') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(OF_PAGE); return true; }
+  if (p === '/api/orderflow') { // runner (flow_paper.js) ka likha of_day_/of_live_ padho, hisaab yahan (orderflow.js view)
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { const OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], now = Date.now(); let c = OFC.get(s) || { dAt: 0, lAt: 0, day: null, live: null };
+      if (MOCK) { if (now - c.lAt > 4000) { const B = OFM.mockBooks(now, [s])[0]; Object.assign(c, { day: B.dayJSON(now), live: B.liveJSON(now), dAt: now, lAt: now }); } }
+      else if (SB()) { // din ka data (bada, har minute badalta) 30 sec cache; live (chhota) 4 sec
+        if (now - c.dAt > 30e3) { c.day = (await sb.select('lab_kv', 'select=v&k=eq.of_day_' + s))?.[0]?.v || null; c.dAt = now; }
+        if (now - c.lAt > 4000) { c.live = (await sb.select('lab_kv', 'select=v&k=eq.of_live_' + s))?.[0]?.v || null; c.lAt = now; } }
+      OFC.set(s, c);
+      send(req, res, { ...OFM.view(c.day, c.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') }), s, syms: OFM.OF_SYMS });
+    } catch (e) { send(req, res, { error: e.message }, 502); }
+    return true; }
   if (p === '/ranks') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(RANKS_PAGE); return true; }
   if (p === '/churn' || p === '/churn-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(CHURN_PAGE); return true; }
   if (p === '/flow' || p === '/flow-opt' || p === '/flow-churn') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }

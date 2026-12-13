@@ -191,8 +191,10 @@ async function main() {
   }
   // Live feed (WebSocket): har tick stock ka bhav, bid/ask, chalti candle aur futures OI. Exit har second, naye PICK har 15 sec.
   // Feed na jude / ruk jaye to pehle jaisa: REST quotes har minute.
-  const { Feed } = await import('./upstox_feed.js'); let feed = null;
-  if (process.env.FLOW_FEED !== '0') { feed = new Feed({ onTick: (keys) => F.applyTicks(feed, keys, Date.now()) }); await feed.start(); }
+  const { Feed } = await import('./upstox_feed.js'); let feed = null, OFR = null;
+  if (process.env.FLOW_FEED !== '0') { feed = new Feed({ onTick: (keys) => { F.applyTicks(feed, keys, Date.now()); OFR?.onTick(keys); } }); await feed.start(); }
+  // Order flow (/orderflow): NIFTY/BANKNIFTY + kuch stock futures ka footprint/depth isi feed se (alag connection nahi). Fail-soft, trading loop ko nahi rokta.
+  if (feed && process.env.OF_OFF !== '1') import('./orderflow.js').then((OFM) => OFM.runner({ sb, F, feed, log })).then((r) => { OFR = r; }).catch((e) => log('[of] band:', e.message));
   const CTX = ctxTracker(); // run restart par 30 min ka churn itihaas khaali se shuru
   let resized = false, lastSweep = 0, lastRefresh = 0, lastScan = 0, lastPub = Date.now(), lastSave = Date.now(), lastLog = 0;
   for (;;) {
@@ -257,10 +259,10 @@ async function main() {
     if (cchanged.size) await sb.upsert('flow_churn_trades', [...cchanged].map(toRow), 'id').catch((e) => log('churn save fail', e.message));
     if (cochanged.size) await sb.upsert('flow_churn_opt_trades', [...cochanged].map(OPT.optRow), 'id').catch((e) => log('churn opt save fail', e.message));
     if (closedOrNew || oclosedOrNew || cpub || copub || now - lastPub >= 60e3) { lastPub = now; await publish(); await opublish(); await cpublish(); await copublish(); }
-    if ((Date.now() - T0) / 60e3 >= MAX && p.min < P.exitAt - 5 && (await handoff())) { feed?.stop(); await publish(); await opublish(); await csaveLog(); await cpublish(); await copublish(); await rsave(); return; }
+    if ((Date.now() - T0) / 60e3 >= MAX && p.min < P.exitAt - 5 && (await handoff())) { await OFR?.flush().catch(() => {}); feed?.stop(); await publish(); await opublish(); await csaveLog(); await cpublish(); await copublish(); await rsave(); return; }
     await sleep(fl ? 1000 : Math.max(1000, 60e3 - (Date.now() % 60e3) + 5e3));
   }
-  feed?.stop();
+  await OFR?.flush().catch(() => {}); feed?.stop();
   // 15:20: quote na milne se jo khula reh gaya, aakhri bhav par band
   const S = F.flowState; for (const tr of open) { const x = S.st.get(tr.sym), px = tr.side === 'long' ? x?.bid || x?.ltp : x?.ask || x?.ltp; if (px > 0) closeTrade(tr, px, 'eod', Date.now()); else Object.assign(tr, { status: 'void', reason: 'no_exit_data' }); }
   if (open.length) await sb.upsert('flow_trades', open.map(toRow), 'id'); await publish();

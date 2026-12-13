@@ -1,0 +1,113 @@
+// test-of.js — orderflow.js: tick -> footprint (kisne maara), bars/seed/restore, profile + key levels, absorption (bina look-ahead), view, master parse, page/route.
+import fs from 'node:fs';
+import * as O from './orderflow.js';
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const D = '2026-12-11', T = (hm) => Date.parse(`${D}T${hm}:00+05:30`);
+
+// row size
+ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1 && O.rowStep(1548) === 0.2, 'row = bhav ka ~0.01% (NIFTY 2.5, BANKNIFTY 5, Rs 1000 -> 0.1)');
+
+// tick -> trade classification
+{ const B = new O.OFBook({ s: 'X', key: 'K', lot: 10, step: 1, date: D }), t = T('10:00');
+  const q = (ltp, vol, bid, ask, dt = 0) => B.tick({ ltp, vol, bid, ask, t: t + dt }, t + dt);
+  q(100, 5000, 99.5, 100.5);                       // pehla tick: sirf jagah, din ka purana volume nahi
+  ok(B.bars.length === 0 && B.v0 === 5000, 'pehla tick sirf anchor: purana din ka volume footprint mein nahi');
+  q(100.5, 5100, 100, 101, 1000);                  // pichhle ask (100.5) par = kharid 100
+  q(99.5, 5130, 99, 100, 2000);                    // pichhle bid (100) se neeche = bikri 30
+  q(99.8, 5150, 99, 100, 3000);                    // beech mein, bhav upar (99.5 -> 99.8) = kharid 20
+  q(99.8, 5160, 99, 100, 4000);                    // beech mein, barabar = pichhla (kharid) 10
+  q(99.8, 5160, 99.2, 100, 5000);                  // volume nahi badla = sauda nahi
+  const b = B.bars[0];
+  ok(B.bars.length === 1 && b.v === 160 && b.b === 130 && b.s === 30, 'ask par = kharid, bid par = bikri, beech mein tick rule, volume na badle to sauda nahi');
+  ok(b.fp[101][0] === 100 && b.fp[100][0] === 30 && b.fp[100][1] === 30 && b.o === 100.5 && b.h === 100.5 && b.l === 99.5 && b.c === 99.8, 'footprint row = round(bhav/step), OHLC');
+  q(100, 5200, 99.5, 100.5, 61000);                // agla minute
+  ok(B.bars.length === 2 && B.bars[1].t === T('10:01') && B.bars[1].v === 40, 'naya minute = nayi candle');
+  q(100, 100, 99.5, 100.5, 62000);                 // volume ghata (naya contract/din) -> sirf re-anchor
+  ok(B.bars[1].v === 40 && B.v0 === 100, 'volume ghate to naya anchor, minus sauda nahi');
+  const lv = [[99.5, 10, 100.5, 20], [99.4, 11, 100.6, 21], [99.3, 12, 100.7, 22], [99.2, 13, 100.8, 23], [99.1, 14, 100.9, 24]];
+  B.tick({ ltp: 100, vol: 150, bid: 99.5, ask: 100.5, lvl: lv, bq: 900, aq: 800, t: t + 70000 }, t + 70000);
+  ok(B.dep.length === 1 && B.dep[0][1][0][1] === 10 && B.dep[0][2] === 900, 'depth snapshot (5 level + tbq/tsq)');
+  B.tick({ ltp: 100, vol: 160, bid: 99.5, ask: 100.5, lvl: lv, t: t + 71000 }, t + 71000);
+  ok(B.dep.length === 1, 'depth snapshot har 5 sec, har tick nahi');
+  const L = B.liveJSON(t + 72000), Dj = B.dayJSON(t + 72000);
+  ok(L.lvl === lv && L.cur.length === 2 && Dj.bars.length === 2 && Dj.bars[0][8].length >= 2, 'live/day JSON');
+  const B2 = new O.OFBook({ s: 'X', key: 'K', lot: 10, date: D }); ok(B2.restore(Dj) && B2.bars.length === 2 && B2.bars[0].fp[101][0] === 100 && B2.step === 1, 'restore (same din + key)');
+  ok(!new O.OFBook({ s: 'X', key: 'K2', date: D }).restore(Dj) && !new O.OFBook({ s: 'X', key: 'K', date: '2026-12-12' }).restore(Dj), 'doosra din/contract ka data restore nahi');
+}
+// big prints
+{ const B = new O.OFBook({ s: 'X', key: 'K', lot: 1, step: 1, date: D }); let v = 1000, t = T('11:00');
+  B.tick({ ltp: 100, vol: v, bid: 99, ask: 101, t }, t);
+  for (let i = 0; i < 80; i++) { v += 10; t += 500; B.tick({ ltp: 101, vol: v, bid: 99, ask: 101, t }, t); }
+  v += 500; t += 500; B.tick({ ltp: 99, vol: v, bid: 99, ask: 101, t }, t);
+  ok(B.big.length === 1 && B.big[0][2] === 500 && B.big[0][3] === -1, 'bada sauda (8x median) bubble: side bhi');
+}
+// seed (REST) + pack/unpack + merge + agg
+{ const B = new O.OFBook({ s: 'X', key: 'K', lot: 1, date: D });
+  B.seed([[T('09:15'), 100, 102, 99, 101, 500, 0], [T('09:16'), 101, 103, 100, 102, 600, 0], [T('09:17'), 102, 104, 101, 103, 700, 0], [Date.parse('2026-12-10T15:29:00+05:30'), 1, 1, 1, 1, 9, 0]], T('09:17') + 30e3);
+  ok(B.bars.length === 2 && B.bars[0].fp === null && B.bars[1].t === T('09:16') && B.step > 0, 'seed: sirf poore minute, aaj ke; footprint null');
+  const a = O.packBar({ t: 1, o: 1, h: 2, l: 0.5, c: 1.5, v: 10.4, b: 6, s: 4, fp: { 3: [1, 2], 2: [5, 2] }, bq: 7, aq: 8 }), u = O.unpackBar(a);
+  ok(a[8][0][0] === 2 && u.fp[3][1] === 2 && u.v === 10 && u.aq === 8 && O.unpackBar(O.packBar({ t: 1, o: 1, h: 1, l: 1, c: 1, v: 1, b: 0, s: 0, fp: null })).fp === null, 'pack/unpack (fp null bhi)');
+  const day = { date: D, bars: [O.packBar({ t: T('09:15'), o: 1, h: 1, l: 1, c: 1, v: 5, b: 0, s: 0, fp: null }), O.packBar({ t: T('09:16'), o: 1, h: 1, l: 1, c: 1, v: 5, b: 3, s: 2, fp: { 1: [3, 2] } })] };
+  const live = { date: D, cur: [O.packBar({ t: T('09:16'), o: 1, h: 2, l: 1, c: 2, v: 9, b: 6, s: 3, fp: { 1: [6, 3] } }), O.packBar({ t: T('09:17'), o: 2, h: 2, l: 2, c: 2, v: 1, b: 1, s: 0, fp: { 2: [1, 0] } })] };
+  const m = O.mergeBars(day, live); ok(m.length === 3 && m[1].v === 9 && m[2].t === T('09:17'), 'merge: live wali candle din wali ko badalti hai');
+  ok(O.mergeBars(day, { ...live, date: '2026-12-10' }).length === 2, 'purane din ka live nahi joda');
+  const g = O.aggBars(m, 5); ok(g.length === 1 && g[0].t === T('09:15') && g[0].v === 15 && g[0].part === true && g[0].fp[1][0] === 6 && g[0].h === 2, '5-min candle 09:15 se, ek bhi REST minute ho to part');
+  const r = O.regroup({ 4: [1, 1], 5: [2, 0], 7: [0, 3] }, 2); ok(r[2][0] === 3 && r[3][1] === 3, 'row x2 jod');
+  const P = O.profile([{ t: 0, o: 10, h: 12, l: 10, c: 11, v: 30, b: 0, s: 0, fp: null }, { t: 1, v: 4, fp: { 11: [3, 1] } }], 1);
+  ok(P[10][2] === 10 && P[11][2] === 10 && P[12][2] === 10 && P[11][0] === 3, 'profile: REST candle ka volume range par barabar, footprint as-is');
+}
+// levels
+{ const P = {}; for (let k = 100; k <= 140; k++) P[k] = [k === 120 ? 100 : k === 132 ? 40 : 5, 0, 0];
+  const lv = O.levels(P, 1, { h: 150, l: 90, c: 110 }, [{ t: T('09:15'), h: 130, l: 101 }, { t: T('10:20'), h: 140, l: 100 }]);
+  const g = (k) => lv.filter((x) => x.k === k);
+  ok(g('POC')[0].p === 120 && g('VAH').length === 1 && g('VAL').length === 1 && g('VAL')[0].p < 120 && g('VAH')[0].p > 120, 'POC + value area');
+  const T0 = Object.values(P).reduce((s, x) => s + x[0], 0), va = Object.entries(P).filter(([k]) => +k >= g('VAL')[0].p && +k <= g('VAH')[0].p).reduce((s, [, x]) => s + x[0], 0);
+  ok(va >= 0.7 * T0, 'value area mein 70%+ volume');
+  ok(g('HVN').some((x) => x.p === 132) && g('PDH')[0].p === 150 && g('IBH')[0].p === 130 && g('IBL')[0].p === 101, 'HVN, kal ka H/L/C, pehla ghanta');
+  ok(!O.levels(P, 1, null, [{ t: T('09:15'), h: 1, l: 1 }]).some((x) => x.k === 'IBH'), 'pehla ghanta poora na ho to IBH/IBL nahi');
+}
+// absorption
+{ const bars = [];
+  for (let i = 0; i < 40; i++) { const t = T('10:00') + i * 60e3, o = 100 + (i % 3) * 0.5; bars.push({ t, o, h: o + 1, l: o - 1, c: o + 0.2, v: 1000, b: 520, s: 480, fp: { [Math.round(o)]: [520, 480] } }); }
+  const k = 20; Object.assign(bars[k], { o: 100.5, h: 101, l: 99.6, c: 100.8, v: 4000, b: 1000, s: 3000 }); // bhari bikri, bhav upar band
+  Object.assign(bars[25], { o: 100, h: 104, l: 99, c: 103.8, v: 5000, b: 1000, s: 4000 });               // bhari bikri par range bahut badi -> nahi
+  Object.assign(bars[30], { o: 100, h: 101, l: 99, c: 99.1, v: 5000, b: 1000, s: 4000 });                 // bikri aur bhav neeche band (follow-through) -> nahi
+  for (let i = k + 1; i < 40; i++) if (i !== 25 && i !== 30) { bars[i].h += 2; bars[i].c += 1.5; }
+  const A = O.absorptions(bars, 1, null);
+  ok(A.length === 1 && A[0].t === bars[k].t && A[0].side === 'buy' && A[0].p === 99.6 && A[0].v === 3000 && A[0].xv === 4, 'BUY absorption: bhari bikri, bhav neeche nahi gaya (range/follow-through wale nahi)');
+  ok(Math.abs(A[0].fwd - (bars.find((b) => b.t >= bars[k].t + 15 * 60e3).c - 100.8)) < 0.01 && A[0].mfe > 0, 'aage 15 min = signal ki disha mein close ka farak');
+  const A2 = O.absorptions(bars.slice(0, k + 1), 1, null); ok(A2.length === 1 && A2[0].fwd === null, 'abhi 15 min nahi hue = fwd null');
+  const early = O.absorptions(bars.slice(0, 8).concat([{ ...bars[k], t: T('10:08') }]), 1, null); ok(early.length === 0, '10 se kam pichhle minute = median nahi, signal nahi');
+  // look-ahead nahi: baad ke volume se bane level ka naam pehle ke event par nahi
+  const later = bars.map((b) => ({ ...b })); for (let i = 30; i < 40; i++) later[i].fp = { 99: [5000, 5000] }; // 99.6 ke paas bada volume BAAD mein
+  ok(O.absorptions(later, 1, null)[0].lvl !== 'HVN' || O.absorptions(bars, 1, null)[0].lvl === O.absorptions(later, 1, null)[0].lvl, 'level us waqt tak ke volume se (baad ka HVN pehle ke event par nahi)');
+  const A3 = O.absorptions(bars, 1, { h: 99.7, l: 90, c: 95 }); ok(A3[0].lvl === 'PDH' && A3[0].lp === 99.7, 'paas ka key level (kal ka high) jud jaata hai');
+  const sell = bars.map((b) => ({ ...b, h: 200 - b.l, l: 200 - b.h, o: 200 - b.o, c: 200 - b.c, b: b.s, s: b.b }));
+  ok(O.absorptions(sell, 1, null)[0]?.side === 'sell', 'ulta: bhari kharid, bhav upar nahi gaya = SELL absorption');
+}
+// view + mock
+{ const now = T('14:30'), Bs = O.mockBooks(now, ['NIFTY']), B = Bs[0], v = O.view(B.dayJSON(now), B.liveJSON(now), { tf: 5, rm: 2, n: 10 });
+  ok(v.tf === 5 && v.rm === 2 && v.step === B.step * 2 && v.fp.length === 10 && v.bars.length > 50 && v.prof.length > 10 && v.lv.some((x) => x.k === 'POC'), 'view: tf/row/footprint/profile/levels');
+  ok(v.abs.length > 0 && v.abs.every((a) => a.side === 'buy' || a.side === 'sell') && v.dep.length > 0 && v.notes.length >= 4, 'mock mein absorption + depth');
+  ok(v.bars.some((b) => b[8] === 1) && v.fp.every((c) => c[1] === null || Array.isArray(c[1])), 'REST minute part = 1, footprint null');
+  ok(O.view(null, null).empty === true && O.view({ date: D, bars: [] }, null).empty === true, 'data nahi = empty');
+  ok(O.view(B.dayJSON(now), null, { tf: 7, rm: 3 }).tf === 1, 'galat tf/rm = default');
+}
+// master parse
+{ const now = T('10:00'), e = (d) => Date.parse(d + 'T15:30:00+05:30');
+  const rows = [{ segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'NIFTY', instrument_key: 'NSE_FO|A', lot_size: 65, expiry: e('2026-12-29'), trading_symbol: 'NIFTY DEC' },
+    { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'NIFTY', instrument_key: 'NSE_FO|B', lot_size: 65, expiry: e('2027-01-26'), trading_symbol: 'NIFTY JAN' },
+    { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'BANKNIFTY', instrument_key: 'NSE_FO|C', lot_size: 30, expiry: e('2026-12-11'), trading_symbol: 'BN DEC' },
+    { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'BANKNIFTY', instrument_key: 'NSE_FO|D', lot_size: 30, expiry: e('2027-01-26'), trading_symbol: 'BN JAN' },
+    { segment: 'NSE_FO', instrument_type: 'CE', underlying_symbol: 'NIFTY', instrument_key: 'NSE_FO|X', expiry: e('2026-12-15') }, { segment: 'NSE_EQ', instrument_type: 'EQ', trading_symbol: 'HDFCBANK' }];
+  const txt = '[' + rows.map((r) => JSON.stringify(r)).join(',') + ']', chunks = [txt.slice(0, 50), txt.slice(50, 333), txt.slice(333)];
+  const k = await O.parseFut((async function* () { for (const c of chunks) yield c; })(), ['NIFTY', 'BANKNIFTY', 'HDFCBANK'], now);
+  ok(k.length === 2 && k[0].key === 'NSE_FO|A' && k[0].lot === 65 && k[1].key === 'NSE_FO|D', 'master: sabse nazdeek FUT; expiry ke din agla; option/EQ nahi');
+}
+// runner wiring + route + page
+{ const fp = fs.readFileSync('./flow_paper.js', 'utf8'), fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
+  ok(/OFR\?\.onTick\(keys\)/.test(fp) && /import\('\.\/orderflow\.js'\)/.test(fp) && /OF_OFF/.test(fp) && (fp.match(/OFR\?\.flush\(\)/g) || []).length === 2, 'runner: feed tick order flow ko, fail-soft, band hone par flush');
+  ok(/'\/orderflow'/.test(fl) && /'\/api\/orderflow'/.test(fl) && /of_day_/.test(fl) && /of_live_/.test(fl), 'Render: /orderflow page + API');
+  ok(['#ch', '#fp', '#hm', '#lad', '#abs', '#lvs', '/api/orderflow'].every((s) => pg.includes(s.replace('#', 'id="').replace(/^id="(.*)/, 'id="$1"')) || pg.includes(s)), 'page: chart, footprint, depth, ladder, absorption, levels');
+}
+console.log(`test-of: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
