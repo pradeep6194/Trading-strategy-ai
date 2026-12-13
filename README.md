@@ -102,6 +102,7 @@ One screen for all NSE F&O stocks (about 212). Analysis only: it places no order
 - **Local:** `FLOW_MOCK=1 npm start`, then open `/flow`. It runs on synthetic data with no network. Tests: `test-flow.js`.
 
 - **Lines mein pichhla session**: page ki lines pichhle session (75 × 5-min) + aaj dikhati hain, beech mein dotted line. Data `/api/flow/prev` se, din mein ek baar load (page ready hone ke baad, background mein), `lab_kv` `flow_prev` mein cache. PICK paper runner ise nahi chalata.
+- **Sirf 60 lines**: lines sirf har side ke top 30 rank (30 bullish + 30 bearish) ki dikhti hain, baaki chhupi. Right column mein baaki rows halki, aur #30 par dotted line. Sector legend ki ginti aur sector filter bhi inhi 60 mein se. Stock search ya tile par hover se kisi bhi stock ki line dikh jaati hai.
 
 ### PICK paper record (`flow_paper.js`, `flowpaper.yml`)
 Tests whether the page's `PICK` label means anything. Paper only: no orders are placed. The rules were fixed before any data, so the record cannot be tuned after the fact. Changing them later counts as a new trial.
