@@ -31,6 +31,7 @@ ok(bull.every((r) => r.cv >= 0 && r.cv <= 99) && bull[0].pc === 100, 'conviction
 const ob = [bar(0, 100, 100.5, 99.5, 100), bar(1, 100, 100.2, 99, 99.2), bar(2, 99.3, 101.5, 99.2, 101.4), bar(3, 101.4, 102, 101, 101.8), bar(4, 101.8, 102.2, 101.5, 102)];
 const obs = F.orderBlocks(ob, 0.8);
 ok(obs.length === 1 && obs[0].d === 1 && obs[0].lo === 99 && obs[0].hi === 100.2, 'bullish order block mila');
+ok(obs[0].ct === ob[2][0] && obs[0].cj === 2, 'OB pakka hone ka samay = zor dikhane wali candle (baad wali), OB candle nahi');
 ok(F.orderBlocks([...ob, bar(5, 102, 102, 98.5, 98.8)], 0.8).filter((o) => o.d === 1 && o.lo === 99).length === 0, 'tootा (mitigated) OB hata');
 
 // levels: bullish stop < zone <= L < t1 < t2 ; bearish ulta ; R:R = t2 tak / risk

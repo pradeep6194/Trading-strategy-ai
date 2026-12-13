@@ -139,8 +139,9 @@ export function swings(C, k = 2) {
 export function orderBlocks(C, atr) {
   const out = [];
   for (let i = 0; i < C.length - 1; i++) { const k = C[i], nx = C.slice(i + 1, i + 4);
-    if (k[4] < k[1] && Math.max(...nx.map((z) => z[4])) - k[2] >= atr) out.push({ d: 1, lo: k[3], hi: k[2], t: k[0], i });
-    if (k[4] > k[1] && k[3] - Math.min(...nx.map((z) => z[4])) >= atr) out.push({ d: -1, lo: k[3], hi: k[2], t: k[0], i }); }
+    // cj = jis candle ke close ne zor dikhaya: OB usi candle ke band hone par pakka hota hai (us se pehle pata nahi tha)
+    if (k[4] < k[1]) { const j = nx.findIndex((z) => z[4] - k[2] >= atr); if (j >= 0) out.push({ d: 1, lo: k[3], hi: k[2], t: k[0], i, ct: nx[j][0], cj: i + 1 + j }); }
+    if (k[4] > k[1]) { const j = nx.findIndex((z) => k[3] - z[4] >= atr); if (j >= 0) out.push({ d: -1, lo: k[3], hi: k[2], t: k[0], i, ct: nx[j][0], cj: i + 1 + j }); } }
   return out.filter((o) => !C.slice(o.i + 1).some((z) => (o.d > 0 ? z[4] < o.lo : z[4] > o.hi)));
 }
 const tick = (v) => Math.round(v * 20) / 20; // 0.05
@@ -163,7 +164,7 @@ export function levelsOf(C, a, sd) {
   }
   const S0 = tick(stop), T2 = tick(t2), risk = Math.max(Math.abs(L - S0), 0.05); // risk/R:R gol kiye levels se hi (jo dikh rahe hain)
   return { stop: S0, zone: zone.map(tick), t1: tick(t1), t2: T2, ob: ob ? [tick(ob.lo), tick(ob.hi)] : null, risk: rd((risk / L) * 100), rr: rd(Math.abs(T2 - L) / risk, 1),
-    obs: obs.slice(-6).map((o) => ({ d: o.d, lo: tick(o.lo), hi: tick(o.hi), t: o.t })) };
+    obs: obs.slice(-6).map((o) => ({ d: o.d, lo: tick(o.lo), hi: tick(o.hi), t: o.t, ct: o.ct, cl: o.cj === C.length - 1 })) }; // ct = pakka karne wali candle, cl = wo aakhri (shayad abhi ban rahi) candle hai
 }
 // volume profile: din ki range nb hisson mein, har candle ka volume uske high-low ke hisson mein barabar. 0 = sabse neeche ka bhav. 1 = sabse zyada.
 export function volProfile(C, lo, hi, nb = 24) {
@@ -277,7 +278,7 @@ export function snapshot(st = S.st, idx = S.idx, meta = S) {
 export function detail(sym) {
   const x = S.st.get(sym); if (!x?.c?.length) return null;
   const snap = S.snap || (S.snap = snapshot()), r = snap.st.find((y) => y.s === sym); if (!r) return null; const a = analyze(x);
-  return { ...r, lv: levelsOf(x.c, a, r.sd), c: x.c.map((k) => k.slice(0, 6)), vws: vwapSeries(x.c), parts: Object.fromEntries(Object.entries(a.parts).map(([k, v]) => [k, rd(v, 2)])) };
+  return { ...r, live: !!S.live, lv: levelsOf(x.c, a, r.sd), c: x.c.map((k) => k.slice(0, 6)), vws: vwapSeries(x.c), parts: Object.fromEntries(Object.entries(a.parts).map(([k, v]) => [k, rd(v, 2)])) };
 }
 
 // ───────────────────────── mock (FLOW_MOCK=1): nakli din, bina network ─────────────────────────
