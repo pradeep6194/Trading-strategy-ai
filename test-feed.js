@@ -26,7 +26,8 @@ ok(m.feeds['NSE_INDEX|Nifty 50'].fullFeed.indexFF.ltpc.ltp === 26000.5, 'IndexFu
 const r = rowOf('NSE_EQ|INE1', m.feeds['NSE_EQ|INE1']);
 ok(r.ltp === 101.5 && r.bid === 101.45 && r.ask === 101.55 && r.bq === 1000 && r.aq === 2000 && r.vol === 123456 && r.oi === 5e6 && r.atp === 100.8 && r.cp === 100 && r.t === T, 'quote row ob_feeds jaisa');
 ok(rowOf('X', { ltpc: { ltp: 0 } }) === null && rowOf('X', {}) === null, 'bina bhav = null');
-const r2 = rowOf('NSE_EQ|INE1', { ltpc: { ltp: 102, ltt: T + 1 } }, r); ok(r2.ltp === 102 && r2.bid === 101.45 && r2.oi === 5e6, 'ltpc-only tick purana depth/OI rakhta hai');
+ok(r.lvl?.length === 2 && r.lvl[0][0] === 101.45 && r.lvl[0][2] === 101.55 && r.lvl[0].length === 4 && r.ltq === 10, 'row mein 5 level depth (lvl) aur ltq (order flow page)');
+const r2 = rowOf('NSE_EQ|INE1', { ltpc: { ltp: 102, ltt: T + 1 } }, r); ok(r2.ltp === 102 && r2.bid === 101.45 && r2.oi === 5e6, 'ltpc-only tick purana depth/OI rakhta hai'); ok(r2.lvl === r.lvl, 'ltpc-only tick purani depth (lvl) rakhta hai');
 ok(Object.keys(decode(Uint8Array.from([...int(99, 5), ...int(3, 7)]))).join() === 'currentTs', 'anjaan field chhod deta hai');
 
 // Feed: nakli fetch + WebSocket

@@ -60,6 +60,8 @@ export function rowOf(key, f, prev) {
   const top = ff?.marketLevel?.bidAskQuote?.[0] || ff?.firstDepth, r = { ...(prev || {}), key, ltp: l.ltp, t: l.ltt || Date.now(), at: Date.now() };
   if (l.cp > 0) r.cp = l.cp;
   if (top) { r.bid = top.bidP || 0; r.ask = top.askP || 0; }
+  const lv = ff?.marketLevel?.bidAskQuote; if (lv?.length) r.lvl = lv.slice(0, 5).map((x) => [x.bidP || 0, x.bidQ || 0, x.askP || 0, x.askQ || 0]); // 5 level depth (order flow page)
+  if (l.ltq > 0) r.ltq = l.ltq;
   if (ff?.tbq > 0) r.bq = ff.tbq; if (ff?.tsq > 0) r.aq = ff.tsq; if (ff?.vtt > 0) r.vol = ff.vtt; if (ff?.oi > 0) r.oi = ff.oi; if (ff?.atp > 0) r.atp = ff.atp;
   return r;
 }

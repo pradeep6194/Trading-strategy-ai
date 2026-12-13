@@ -1,0 +1,203 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order Flow · Market Flow</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--bl:#3d7bff;--ln:#13212b;--card:#060c10}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.35 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--g);text-shadow:0 0 8px rgba(61,255,143,.6);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:5px}.tabs button{background:#0b141a;border:1px solid var(--ln);color:var(--mut);font:inherit;font-size:10px;padding:3px 8px;border-radius:4px;cursor:pointer}.tabs button.on{color:var(--tx);border-color:#9fd3ff;background:rgba(80,160,255,.14)}
+.ctl{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--mut)}
+#info{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}#info .px{font-size:18px;font-weight:800}
+main{max-width:1400px;margin:0 auto;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:10px;min-width:0;position:relative}
+.full{grid-column:1/-1}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}h2 i{font-style:normal;font-weight:400;letter-spacing:.02em}
+canvas{display:block;width:100%}
+#fpw{max-height:560px;overflow:auto;border:1px solid #0b141a;border-radius:4px}
+table{width:100%;border-collapse:collapse;font-size:11px}th{color:var(--mut);font-weight:400;text-align:left;padding:4px 6px;border-bottom:1px solid var(--ln);white-space:nowrap}
+td{padding:4px 6px;border-bottom:1px solid #0b141a;white-space:nowrap}td.n,th.n{text-align:right}
+.scroll{overflow:auto;max-height:360px}
+#lad td{padding:2px 6px;position:relative}#lad .q{position:absolute;top:2px;bottom:2px;opacity:.28;border-radius:2px}
+.bar{height:8px;background:#0d171e;border-radius:4px;overflow:hidden;display:flex;margin:4px 0}.bar i{display:block;height:100%}
+#tip{position:fixed;pointer-events:none;background:rgba(2,6,8,.94);border:1px solid #2a4556;border-radius:4px;padding:6px 8px;font-size:11px;display:none;z-index:9;white-space:nowrap}
+#msg{padding:10px 14px;display:none}
+ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{margin:3px 0}
+.lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:10px;color:var(--mut);margin-top:6px}.lg b{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+@media (max-width:900px){main{grid-template-columns:1fr;padding:8px}nav{margin-left:0}header{gap:6px 10px}}
+</style></head><body>
+<header>
+ <div class="brand">ORDER FLOW<small>footprint · key levels · absorption · depth — sirf dekhne ke liye</small></div>
+ <div class="tabs" id="syms"></div>
+ <div class="ctl">TF <span class="tabs" id="tfs"></span></div>
+ <div class="ctl">ROW <span class="tabs" id="rms"></span></div>
+ <div id="info"></div>
+ <nav><a href="/flow">MARKET FLOW ⇄</a><a href="/ranks">RANK #1-20</a><a href="/churn">CHURN</a></nav>
+</header>
+<div id="msg" class="mut"></div>
+<main>
+ <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="480"></canvas>
+  <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div></div>
+ <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div id="fpw"><canvas id="fp"></canvas></div></div>
+ <div class="card"><h2>DEPTH · 10 MIN <i class="mut">upar: bhav + bade sauda (gol) · neeche: 5 level khade order, A = bechne wale, B = kharidar</i></h2><canvas id="hm" height="300"></canvas>
+  <div class="lg"><span><b style="background:linear-gradient(90deg,#0b2a4a,#1f7fb3,#ffe14d,#ff8a1f,#fff)"></b>kam → zyada liquidity</span><span><b style="background:#3dff8f"></b>bada kharid</span><span><b style="background:#ff2e63"></b>badi bikri</span></div></div>
+ <div class="card"><h2>DEPTH · 5 LEVEL <i id="ldi" class="mut"></i></h2><table id="lad"></table><div id="book"></div></div>
+ <div class="card full"><h2>ABSORPTION · AAJ <i id="abi" class="mut"></i></h2><div class="scroll"><table id="abs"></table></div></div>
+ <div class="card full"><h2>KEY LEVELS</h2><div id="lvs" class="mut"></div><h2 style="margin-top:12px">SEEMAYEIN</h2><ul class="notes" id="notes"></ul></div>
+</main>
+<div id="tip"></div>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SYMN={NIFTY:'NIFTY FUT',BANKNIFTY:'BANKNIFTY FUT'};
+let SYM=localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null;
+const tm=t=>new Date(t+19800e3).toISOString().slice(11,16),tms=t=>new Date(t+19800e3).toISOString().slice(11,19);
+const nf=(x,d=0)=>x==null||!isFinite(x)?'—':(+x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pd=()=>D&&D.step<1?2:D&&D.step<10?1:0, P=x=>nf(x,Math.max(pd(),D&&D.step%1?(String(D.step).split('.')[1]||'').length:0));
+const Pq=x=>nf(x,2),L=x=>D&&D.lot?x/D.lot:x, K=x=>{x=L(x);const a=Math.abs(x);return a>=1e5?(x/1e5).toFixed(1)+'L':a>=1e4?(x/1e3).toFixed(0)+'k':a>=1e3?(x/1e3).toFixed(1)+'k':a>=10?Math.round(x)+'':a>=1?x.toFixed(1):a>0?x.toFixed(2):'0'};
+function tabs(){
+ $('#syms').innerHTML=(D&&D.syms||['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK']).map(s=>`<button data-s="${s}" class="${s===SYM?'on':''}">${E(SYMN[s]||s+' FUT')}</button>`).join('');
+ $('#tfs').innerHTML=[1,3,5,15].map(x=>`<button data-t="${x}" class="${x===TF?'on':''}">${x}m</button>`).join('');
+ $('#rms').innerHTML=[1,2,4].map(x=>`<button data-r="${x}" class="${x===RM?'on':''}">×${x}</button>`).join('');
+}
+$('#syms').onclick=e=>{const b=e.target.closest('button');if(!b)return;SYM=b.dataset.s;localStorage.setItem('of_sym',SYM);first=true;D=null;tabs();load()};
+$('#tfs').onclick=e=>{const b=e.target.closest('button');if(!b)return;TF=+b.dataset.t;localStorage.setItem('of_tf',TF);tabs();load()};
+$('#rms').onclick=e=>{const b=e.target.closest('button');if(!b)return;RM=+b.dataset.r;localStorage.setItem('of_rm',RM);tabs();load()};
+function nFp(){const w=$('#fpw').clientWidth||600;return Math.max(4,Math.min(30,Math.floor((w-58)/64)))}
+async function load(){
+ if(busy)return;busy=true;
+ try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=${nFp()}`),j=await r.json();
+  if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
+  D=j;msg('');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false}
+}
+function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
+function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+c.getAttribute('height');c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
+function render(){if(!D)return;info();chart();footprint();heat();ladder();absTable();levelsBox()}
+function info(){
+ const b=D.bars,last=b[b.length-1],ref=D.cp||(D.prev&&D.prev.c),ch=D.px&&ref?(D.px-ref)/ref*100:null,del=b.reduce((s,x)=>s+(x[8]?0:x[6]-x[7]),0);
+ const age=D.at?(Date.now()-Date.parse(D.at))/1e3:null,today=new Date(Date.now()+19800e3).toISOString().slice(0,10),live=age!=null&&age<60&&D.date===today;
+ $('#info').innerHTML=`<span class="px">${Pq(D.px)}</span><span class="${ch>=0?'g':'rr'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</span><span>Δ din <b class="${del>=0?'g':'rr'}">${del>=0?'+':''}${K(del)}</b> lots</span><span class="mut">lot ${D.lot} · row ${D.step}</span><span class="${live?'g':'or'}">${live?'● LIVE '+tms(Date.parse(D.at)):'● '+(D.date||'')+' '+(D.at?tm(Date.parse(D.at)):'')+' (purana)'}</span>`;
+}
+// ───────── main chart ─────────
+function chart(){
+ const [x,W,H]=cv('#ch'),bars=D.bars,PW=W>700?86:58,AX=W>700?62:50,CW=W-PW-AX,TOP=8,MH=Math.round(H*.74),DH=H-MH-22;
+ const nb=Math.max(10,Math.min(bars.length,Math.floor(CW/(W>700?8:6)))),vb=bars.slice(-nb),bw=CW/nb;
+ let lo=Math.min(...vb.map(b=>b[3])),hi=Math.max(...vb.map(b=>b[2]));const rg0=Math.max(hi-lo,D.step*4);
+ const inR=p=>p>=lo-rg0*.25&&p<=hi+rg0*.25;for(const l of D.lv)if(inR(l.p)){lo=Math.min(lo,l.p);hi=Math.max(hi,l.p)}
+ const pad=(hi-lo)*.04||D.step;lo-=pad;hi+=pad;const Y=p=>TOP+(hi-p)/(hi-lo)*(MH-TOP),X=i=>i*bw+bw/2;
+ x.fillStyle='#020406';x.fillRect(0,0,W,H);
+ // grid + axis
+ x.strokeStyle='#0d171e';x.fillStyle='#7d8a96';x.textAlign='left';const gs=nice((hi-lo)/6);for(let p=Math.ceil(lo/gs)*gs;p<=hi;p+=gs){const y=Y(p);x.beginPath();x.moveTo(0,y);x.lineTo(CW,y);x.stroke();x.fillText(nf(p,gs>=1?0:2),CW+PW+4,y+3)}
+ // volume profile (poora din) right
+ const prof=D.prof.filter(r=>r[0]>=lo&&r[0]<=hi),pm=Math.max(1,...prof.map(r=>r[1]+r[2]+r[3])),rh=Math.max(1,(MH-TOP)/((hi-lo)/D.step)-.5);
+ for(const r of prof){const y=Y(r[0])-rh/2,s=(PW-6)/pm;let x0=CW+2;for(const [v,c] of [[r[1],'rgba(61,255,143,.55)'],[r[2],'rgba(255,46,99,.55)'],[r[3],'rgba(90,105,120,.5)']]){if(!v)continue;x.fillStyle=c;x.fillRect(x0,y,v*s,rh);x0+=v*s}}
+ // levels
+ const LC={POC:'#ffb020',VAH:'#c9a24a',VAL:'#c9a24a',HVN:'#3d7bff',PDH:'#ff8a8a',PDL:'#8affb5',PDC:'#a0aab4',IBH:'#b48aff',IBL:'#b48aff'};
+ x.textAlign='left';
+ const lab=l=>`${l.k} ${P(l.p)}${l.pct&&l.k!=='POC'?' · '+l.pct+'%':''}`,inL=D.lv.filter(l=>l.p>=lo&&l.p<=hi).sort((a,b)=>b.p-a.p),upL=D.lv.filter(l=>l.p>hi),dnL=D.lv.filter(l=>l.p<lo);
+ for(const l of inL){const c=LC[l.k]||'#888',y=Y(l.p);x.strokeStyle=c;x.globalAlpha=l.k==='HVN'||l.k==='POC'?.9:.6;x.setLineDash(l.k[0]==='P'&&l.k!=='POC'||l.k[0]==='I'?[5,4]:[]);x.beginPath();x.moveTo(0,y);x.lineTo(CW,y);x.stroke();x.setLineDash([]);
+  if(l.k==='HVN'||l.k==='POC'){x.fillStyle=c;x.globalAlpha=.10;x.fillRect(0,y-rh/2,CW,Math.max(rh,3))}x.globalAlpha=1}
+ let ly=-99;for(const l of inL){const c=LC[l.k]||'#888',y=Y(l.p),t=lab(l),yy=Math.max(y-3,ly+12);ly=yy;const tw=x.measureText(t).width+6;
+  if(yy-y>4){x.strokeStyle=c;x.globalAlpha=.5;x.beginPath();x.moveTo(2,y);x.lineTo(2,yy-4);x.stroke();x.globalAlpha=1}
+  x.fillStyle='rgba(2,6,8,.85)';x.fillRect(4,yy-9,tw,11);x.fillStyle=c;x.fillText(t,7,yy)}
+ if(upL.length){x.fillStyle='rgba(2,6,8,.85)';const t='▲ '+upL.sort((a,b)=>a.p-b.p).map(lab).join(' · ');x.fillRect(2,TOP,x.measureText(t).width+6,12);x.fillStyle='#a0aab4';x.fillText(t,5,TOP+9)}
+ if(dnL.length){x.fillStyle='rgba(2,6,8,.85)';const t='▼ '+dnL.sort((a,b)=>b.p-a.p).map(lab).join(' · ');x.fillRect(2,MH-13,x.measureText(t).width+6,12);x.fillStyle='#a0aab4';x.fillText(t,5,MH-4)}
+ // candles
+ for(let i=0;i<vb.length;i++){const b=vb[i],up=b[4]>=b[1],c=b[8]?'#5a6978':up?'#3dff8f':'#ff2e63';x.strokeStyle=c;x.fillStyle=c;
+  x.beginPath();x.moveTo(X(i),Y(b[2]));x.lineTo(X(i),Y(b[3]));x.stroke();const y1=Y(Math.max(b[1],b[4])),y2=Y(Math.min(b[1],b[4]));x.fillRect(X(i)-Math.max(1,bw*.35),y1,Math.max(2,bw*.7),Math.max(1,y2-y1))}
+ // absorption bubbles
+ const t0=vb[0][0],tfm=D.tf*60e3,idx=t=>{for(let i=vb.length-1;i>=0;i--)if(vb[i][0]<=t)return t<vb[i][0]+tfm?i:-1;return -1};
+ for(const a of D.abs){const i=idx(a.t);if(i<0||a.t<t0)continue;const y=Y(a.p),r=Math.max(9,Math.min(17,5+Math.sqrt(L(a.v))/3)),c=a.side==='buy'?'61,255,143':'255,46,99';
+  x.fillStyle=`rgba(${c},.18)`;x.strokeStyle=`rgb(${c})`;x.lineWidth=1.5;x.beginPath();x.arc(X(i),y,r,0,7);x.fill();x.stroke();x.lineWidth=1;
+  x.fillStyle='#fff';x.textAlign='center';x.fillText(K(a.v),X(i),y+3.5);x.textAlign='left'}
+ // abhi ka bhav
+ if(D.px&&D.px>=lo&&D.px<=hi){const y=Y(D.px);x.strokeStyle='rgba(230,255,241,.35)';x.setLineDash([2,3]);x.beginPath();x.moveTo(0,y);x.lineTo(CW+PW,y);x.stroke();x.setLineDash([]);
+  x.fillStyle='#e6fff1';x.fillRect(CW+PW+1,y-7,AX-2,14);x.fillStyle='#020406';x.fillText(nf(D.px,D.px>=1e4?0:D.px>=1e3?1:2),CW+PW+3,y+3.5)}
+ // time axis
+ x.fillStyle='#7d8a96';x.textAlign='center';const every=Math.max(1,Math.ceil(46/bw));for(let i=0;i<vb.length;i+=every)if(X(i)>18&&X(i)<CW-14)x.fillText(tm(vb[i][0]),X(i),MH+12);x.textAlign='left';
+ // delta + CVD
+ const y0=MH+18,dmax=Math.max(1,...vb.map(b=>Math.abs(b[6]-b[7]))),mid=y0+DH/2;x.strokeStyle='#13212b';x.beginPath();x.moveTo(0,mid);x.lineTo(CW,mid);x.stroke();
+ for(let i=0;i<vb.length;i++){const b=vb[i];if(b[8])continue;const d=b[6]-b[7],h=d/dmax*(DH/2-2);x.fillStyle=d>=0?'rgba(61,255,143,.7)':'rgba(255,46,99,.7)';x.fillRect(X(i)-Math.max(1,bw*.35),h>=0?mid-h:mid,Math.max(2,bw*.7),Math.abs(h))}
+ let cum=0;const cv0=[];for(const b of bars){if(!b[8])cum+=b[6]-b[7];cv0.push(cum)}const cvd=cv0.slice(-nb),cl=Math.min(...cvd),chh=Math.max(...cvd),cy=v=>y0+2+(chh-v)/((chh-cl)||1)*(DH-4);
+ x.strokeStyle='#ffe14d';x.beginPath();cvd.forEach((v,i)=>i?x.lineTo(X(i),cy(v)):x.moveTo(X(i),cy(v)));x.stroke();
+ x.fillStyle='rgba(2,6,8,.85)';x.fillRect(2,y0,120,12);x.fillStyle='#7d8a96';x.fillText('Δ  ·  CVD '+(cum>=0?'+':'')+K(cum)+' lots',5,y0+9);
+ CH={vb,X,bw,CW,MH};
+ $('#chi').textContent=`${D.tf}m · ${vb.length} candle · absorption ${D.abs.length}`;
+}
+function nice(r){const p=Math.pow(10,Math.floor(Math.log10(r))),f=r/p;return (f<1.5?1:f<3?2:f<7?5:10)*p}
+$('#ch').addEventListener('mousemove',e=>{if(!CH||!D)return;const rc=e.target.getBoundingClientRect(),mx=e.clientX-rc.left,i=Math.floor(mx/CH.bw),b=CH.vb[i],tp=$('#tip');
+ if(!b||mx>CH.CW){tp.style.display='none';return}const d=b[6]-b[7],ab=D.abs.filter(a=>a.t>=b[0]&&a.t<b[0]+D.tf*60e3);
+ tp.innerHTML=`<b>${tm(b[0])}</b> O ${Pq(b[1])} H ${Pq(b[2])} L ${Pq(b[3])} C ${Pq(b[4])}<br>vol ${K(b[5])} lots${b[8]?' <span class="mut">(REST, bantwara nahi)</span>':` · kharid ${K(b[6])} · bikri ${K(b[7])} · Δ <span class="${d>=0?'g':'rr'}">${d>=0?'+':''}${K(d)}</span>`}`+ab.map(a=>`<br><span class="${a.side==='buy'?'g':'rr'}">${a.side==='buy'?'BUY':'SELL'} absorption</span> ${P(a.p)}${a.lvl?' @ '+a.lvl:''} · ${K(a.v)} lots`).join('');
+ tp.style.display='block';tp.style.left=Math.min(innerWidth-tp.offsetWidth-8,e.clientX+12)+'px';tp.style.top=(e.clientY+14)+'px'});
+$('#ch').addEventListener('mouseleave',()=>$('#tip').style.display='none');
+// ───────── footprint ─────────
+function footprint(){
+ const cols=D.fp,c=$('#fp'),wrap=$('#fpw');if(!cols.length){c.height=0;return}
+ const st=D.step,ps=new Set();let hi=-Infinity,lo=Infinity;for(const [,rows] of cols)if(rows)for(const r of rows){hi=Math.max(hi,r[0]);lo=Math.min(lo,r[0])}
+ if(!isFinite(hi)){const b=D.bars.slice(-cols.length);hi=Math.max(...b.map(z=>z[2]));lo=Math.min(...b.map(z=>z[3]))}
+ hi=Math.ceil(hi/st)*st;lo=Math.floor(lo/st)*st;const nr=Math.min(400,Math.round((hi-lo)/st)+1),RH=15,HD=16,FT=30,H=HD+nr*RH+FT;
+ const [x,W]=cv('#fp',H),AX=58,cw=(W-AX)/cols.length,Y=p=>HD+Math.round((hi-p)/st)*RH;
+ x.fillStyle='#020406';x.fillRect(0,0,W,H);x.textAlign='right';x.fillStyle='#7d8a96';
+ for(let i=0;i<nr;i++){const p=hi-i*st,y=HD+i*RH;if(i%2===0){x.fillStyle='#04090c';x.fillRect(0,y,W-AX,RH)}x.fillStyle=Math.abs(p-D.px)<st/2?'#e6fff1':'#7d8a96';x.fillText(P(p),W-4,y+11)}
+ const bmap=new Map(D.bars.map(b=>[b[0],b]));
+ cols.forEach(([t,rows],ci)=>{const x0=ci*cw,b=bmap.get(t);x.fillStyle='#7d8a96';x.textAlign='center';x.fillText(tm(t),x0+cw/2,11);
+  x.strokeStyle='#0d171e';x.beginPath();x.moveTo(x0,HD);x.lineTo(x0,H-FT);x.stroke();
+  if(b){const up=b[4]>=b[1];x.fillStyle=b[8]?'#5a6978':up?'#3dff8f':'#ff2e63';const ya=Y(Math.round(Math.max(b[1],b[4])/st)*st),yb=Y(Math.round(Math.min(b[1],b[4])/st)*st);x.fillRect(x0+2,ya+2,3,yb-ya+RH-4);x.globalAlpha=.5;x.fillRect(x0+3,Y(Math.round(b[2]/st)*st)+2,1,Y(Math.round(b[3]/st)*st)-Y(Math.round(b[2]/st)*st)+RH-4);x.globalAlpha=1}
+  if(!rows){x.fillStyle='#3a4652';x.textAlign='center';x.fillText('REST',x0+cw/2,HD+nr*RH/2);x.fillText('bantwara',x0+cw/2,HD+nr*RH/2+12);x.fillText('nahi',x0+cw/2,HD+nr*RH/2+24)}
+  else{const mx=Math.max(1,...rows.map(r=>r[1]+r[2]));let poc=rows[0];for(const r of rows)if(r[1]+r[2]>poc[1]+poc[2])poc=r;
+   for(const r of rows){const y=Y(r[0]),tot=r[1]+r[2];x.fillStyle=`rgba(61,123,255,${.06+.42*tot/mx})`;x.fillRect(x0+7,y+1,cw-9,RH-2);
+    const bd=r[1]>=3*Math.max(r[2],1)&&r[1]>0,sd=r[2]>=3*Math.max(r[1],1)&&r[2]>0;x.font=(bd||sd?'bold ':'')+'10px JetBrains Mono,ui-monospace,monospace';
+    x.textAlign='right';x.fillStyle=sd?'#ff2e63':'#c8d2da';x.fillText(K(r[2]),x0+7+(cw-9)/2-5,y+11);x.fillStyle='#55616c';x.textAlign='center';x.fillText('×',x0+7+(cw-9)/2,y+11);
+    x.textAlign='left';x.fillStyle=bd?'#3dff8f':'#c8d2da';x.fillText(K(r[1]),x0+7+(cw-9)/2+5,y+11)}
+   x.font='10px JetBrains Mono,ui-monospace,monospace';x.strokeStyle='#ffb020';x.strokeRect(x0+7.5,Y(poc[0])+.5,cw-10,RH-1);
+   const d=rows.reduce((s,r)=>s+r[1]-r[2],0),v=rows.reduce((s,r)=>s+r[1]+r[2],0);x.textAlign='center';x.fillStyle=d>=0?'#3dff8f':'#ff2e63';x.fillText('Δ'+(d>=0?'+':'')+K(d),x0+cw/2,H-FT+12);x.fillStyle='#7d8a96';x.fillText('v '+K(v),x0+cw/2,H-FT+25)}});
+ if(D.px){const y=Y(Math.round(D.px/st)*st);x.strokeStyle='rgba(230,255,241,.5)';x.strokeRect(.5,y+.5,W-1,RH-1)}
+ if(first){first=false;const y=Y(Math.round((D.px||hi)/st)*st);wrap.scrollTop=Math.max(0,y-wrap.clientHeight/2);wrap.scrollLeft=wrap.scrollWidth}
+}
+// ───────── depth: upar bhav + bade sauda, neeche 5 level kitaab samay ke saath ─────────
+function heat(){
+ const [x,W,H]=cv('#hm'),dep=D.dep||[],AX=W>700?62:50,CW=W-AX,BT=14,PH=Math.round((H-BT)*.5),G=8,DT=PH+G,DH=H-BT-DT;x.fillStyle='#020406';x.fillRect(0,0,W,H);
+ if(dep.length<2){x.fillStyle='#7d8a96';x.fillText('Abhi depth ka data nahi (sirf live feed ke dauraan bharta hai).',8,20);return}
+ const t0=dep[0][0],t1=Math.max(dep[dep.length-1][0],Date.parse(D.at)||0),Xt=t=>(t-t0)/Math.max(1,t1-t0)*CW,big=(D.big||[]).filter(b=>b[0]>=t0);
+ const mids=dep.map(([t,lv])=>[t,(lv[0][0]+lv[0][2])/2]);let lo=Math.min(...mids.map(m=>m[1]),...big.map(b=>b[1])),hi=Math.max(...mids.map(m=>m[1]),...big.map(b=>b[1]));const pd0=(hi-lo)*.08||1;lo-=pd0;hi+=pd0;
+ const Y=p=>4+(hi-p)/(hi-lo)*(PH-8);
+ x.strokeStyle='#0d171e';x.fillStyle='#7d8a96';const gs=nice((hi-lo)/4);for(let p=Math.ceil(lo/gs)*gs;p<=hi;p+=gs){x.beginPath();x.moveTo(0,Y(p));x.lineTo(CW,Y(p));x.stroke();x.fillText(nf(p,gs>=1?0:2),CW+4,Y(p)+3)}
+ x.strokeStyle='#ff4fa0';x.lineWidth=1.5;x.beginPath();mids.forEach(([t,m],j)=>j?x.lineTo(Xt(t),Y(m)):x.moveTo(Xt(t),Y(m)));x.stroke();x.lineWidth=1;
+ const bm=Math.max(1,...big.map(b=>b[2]));for(const b of big){const r=3+9*Math.sqrt(b[2]/bm);x.fillStyle=b[3]>0?'rgba(61,255,143,.55)':b[3]<0?'rgba(255,46,99,.6)':'rgba(200,200,200,.5)';x.strokeStyle='#020406';x.beginPath();x.arc(Xt(b[0]),Y(b[1]),r,0,7);x.fill();x.stroke()}
+ // kitaab: 10 row (A5..A1 upar, B1..B5 neeche), rang = khade order
+ const qs=[];for(const [,lv] of dep)for(const l of lv)qs.push(l[1],l[3]);qs.sort((a,b)=>a-b);const q95=qs[Math.floor(qs.length*.95)]||1,rr=DH/10;
+ const col=v=>{const z=Math.min(1,v/q95),S=[[11,42,74],[31,127,179],[255,225,77],[255,138,31],[255,255,255]],f=z*(S.length-1),i=Math.min(S.length-2,Math.floor(f)),u=f-i;return 'rgb('+S[i].map((a,k)=>Math.round(a+(S[i+1][k]-a)*u)).join(',')+')'};
+ for(let j=0;j<dep.length;j++){const [t,lv]=dep[j],xa=Xt(t),xb=j+1<dep.length?Xt(dep[j+1][0]):Xt(t1),w=Math.max(1,xb-xa+.5);
+  lv.forEach((l,i)=>{x.fillStyle=col(l[3]);x.fillRect(xa,DT+(4-i)*rr,w,rr-.5);x.fillStyle=col(l[1]);x.fillRect(xa,DT+(5+i)*rr,w,rr-.5)})}
+ x.strokeStyle='#e6fff1';x.globalAlpha=.6;x.beginPath();x.moveTo(0,DT+5*rr);x.lineTo(CW,DT+5*rr);x.stroke();x.globalAlpha=1;
+ x.fillStyle='#ff8aa6';for(let i=0;i<5;i++)x.fillText('A'+(5-i),CW+4,DT+i*rr+rr/2+3);x.fillStyle='#8affb5';for(let i=0;i<5;i++)x.fillText('B'+(i+1),CW+4,DT+(5+i)*rr+rr/2+3);
+ const L5=dep[dep.length-1][1],b5=L5.reduce((a,l)=>a+l[1],0),a5=L5.reduce((a,l)=>a+l[3],0);x.fillStyle='rgba(2,6,8,.85)';x.fillRect(2,PH-12,190,11);x.fillStyle='#7d8a96';x.fillText(`5 level abhi: B ${K(b5)} · A ${K(a5)} lots`,5,PH-3);
+ x.fillStyle='#7d8a96';x.textAlign='center';for(let t=Math.ceil(t0/120e3)*120e3;t<=t1;t+=120e3)if(Xt(t)>16&&Xt(t)<CW-16)x.fillText(tm(t),Xt(t),H-3);x.textAlign='left';
+}
+// ───────── ladder ─────────
+function ladder(){
+ const lv=D.lvl;if(!lv||!lv.length){$('#lad').innerHTML='<tr><td class="mut">Abhi depth nahi (feed band / market band).</td></tr>';$('#book').innerHTML='';$('#ldi').textContent='';return}
+ const mx=Math.max(1,...lv.flatMap(l=>[l[1],l[3]]));let h='<tr><th class="n">kharidar (lots)</th><th class="n">bhav</th><th>bechne wale (lots)</th></tr>';
+ for(const l of [...lv].reverse())h+=`<tr><td></td><td class="n rr">${Pq(l[2])}</td><td><span class="q" style="left:0;width:${l[3]/mx*100}%;background:#ff2e63"></span>${K(l[3])}</td></tr>`;
+ for(const l of lv)h+=`<tr><td class="n"><span class="q" style="right:0;width:${l[1]/mx*100}%;background:#3dff8f"></span>${K(l[1])}</td><td class="n g">${Pq(l[0])}</td><td></td></tr>`;
+ $('#lad').innerHTML=h;const bq=D.bq||0,aq=D.aq||0,s=bq+aq;$('#ldi').textContent=`spread ${Pq(lv[0][2]-lv[0][0])}`;
+ const b5=lv.reduce((a,l)=>a+l[1],0),a5=lv.reduce((a,l)=>a+l[3],0);
+ $('#book').innerHTML=(s?`<div style="margin-top:8px">Poori kitaab (tbq/tsq): kharidar <b class="g">${K(bq)}</b> · bechne wale <b class="rr">${K(aq)}</b> lots</div><div class="bar"><i style="width:${bq/s*100}%;background:#3dff8f"></i><i style="width:${aq/s*100}%;background:#ff2e63"></i></div>`:'')+
+  `<div>Upar ke 5 level: kharidar ${K(b5)} · bechne wale ${K(a5)} lots</div><div class="mut" style="font-size:10px;margin-top:4px">Khade order kabhi bhi hat sakte hain (spoof); sirf ise dekh kar faisla na lein.</div>`;
+}
+// ───────── absorption list ─────────
+function absTable(){
+ const A=D.abs;if(!A.length){$('#abs').innerHTML='<tr><td class="mut">Aaj abhi koi absorption nahi mila.</td></tr>';$('#abi').textContent='';return}
+ let h='<tr><th>samay</th><th>prakar</th><th class="n">bhav</th><th>level</th><th class="n">aggressive vol</th><th class="n">delta</th><th class="n">× median vol</th><th class="n">aage 15 min</th><th class="n">15 min mein sabse door</th></tr>';
+ for(const a of [...A].reverse())h+=`<tr><td>${tm(a.t)}</td><td class="${a.side==='buy'?'g':'rr'}">${a.side==='buy'?'BUY absorption ↑':'SELL absorption ↓'}</td><td class="n">${Pq(a.p)}</td><td>${a.lvl?E(a.lvl)+' '+P(a.lp):'<span class="mut">—</span>'}</td><td class="n">${K(a.v)}</td><td class="n ${a.d>=0?'g':'rr'}">${a.d>=0?'+':''}${K(a.d)}</td><td class="n">${a.xv}×</td><td class="n ${a.fwd==null?'mut':a.fwd>0?'g':'rr'}">${a.fwd==null?'abhi nahi':(a.fwd>0?'+':'')+P(a.fwd)}</td><td class="n mut">${a.mfe==null?'—':P(a.mfe)}</td></tr>`;
+ $('#abs').innerHTML=h;const done=A.filter(a=>a.fwd!=null),ok=done.filter(a=>a.fwd>0),atl=A.filter(a=>a.lvl).length;
+ $('#abi').textContent=`${A.length} event · ${atl} key level par · 15 min baad disha sahi ${ok.length}/${done.length}`+(done.length?` · avg ${P(done.reduce((s,a)=>s+a.fwd,0)/done.length)} point`:'')+' (sirf aaj ka, niyam parkha nahi gaya)';
+}
+function levelsBox(){
+ const N={POC:'POC (sabse zyada volume)',VAH:'VAH (value area upar)',VAL:'VAL (value area neeche)',HVN:'HVN (bada volume)',PDH:'kal ka high',PDL:'kal ka low',PDC:'kal ka close',IBH:'pehle ghante ka high',IBL:'pehle ghante ka low'};
+ $('#lvs').innerHTML=D.lv.length?D.lv.slice().sort((a,b)=>b.p-a.p).map(l=>`<div><b style="color:var(--tx)">${P(l.p)}</b> · ${E(N[l.k]||l.k)}${l.v?` · ${K(l.v)} lots`:''}${l.pct&&l.k!=='POC'?` · POC ka ${l.pct}%`:''}${D.px?` <span class="${l.p>=D.px?'rr':'g'}">(${l.p>=D.px?'upar':'neeche'} ${P(Math.abs(l.p-D.px))})</span>`:''}</div>`).join(''):'—';
+ $('#notes').innerHTML=(D.notes||[]).map(n=>`<li>${E(n)}</li>`).join('')+`<li>Data: ${D.stat.fpBars}/${D.stat.bars} minute mein footprint hai · aaj ${nf(D.stat.trades)} volume-badlav gine.</li>`;
+}
+tabs();load();setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
+</script></body></html>
