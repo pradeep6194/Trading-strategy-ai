@@ -90,6 +90,7 @@ ok(det.st === 200 && DJ.s === sym && DJ.c.length === 75 && DJ.vws.length === 75 
 ok((await call('/api/flow/s/NOPE')).st === 404, 'anjaan stock 404');
 ok((await call('/api/summary')).handled === false, 'baaki routes server.js ke paas');
 ok(!fs.readFileSync(new URL('./flow.html', import.meta.url), 'utf8').includes('order-block.com'), 'page kisi aur site ka naam nahi leta');
+ok(/\$\('#sleg'\)\.onclick/.test(page.body) && /if\(!secOk\(x\)\)continue/.test(page.body) && page.body.includes('data-k="*"'), 'sector legend par click = sirf us sector ki lines (✕ SAB se wapas)');
 
 
 // ── PICK paper (flow_paper.js) ──
