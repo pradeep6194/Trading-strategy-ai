@@ -11,6 +11,7 @@
 // Table flow_trades, report lab_kv flow_paper (/flow par "PICK paper").
 // Data: Upstox live feed (WebSocket, upstox_feed.js) — exit har tick-second par, naye PICK har 15 sec; feed na ho to REST har minute.
 import { ist, mean, sum, tstat, verdict, CFG } from './ob_lib.js';
+import * as OFS from './flow_ofsig.js';
 
 export const P = { risk: CFG.capital * CFG.riskPct, cap: CFG.capital, from: 570, to: 885, exitAt: 915, end: 920 }; // 09:30, 14:45, 15:15, 15:20 IST
 export const RULES = 'PICK-BULLISH/BEARISH #1-3 (09:30-14:45) -> usi minute long (ask) / short (bid) · size = futures 1 lot (bhav cash chart se) · stop = card ka stop · target = t2 · 15:15 par band · futures kharcha shamil';
@@ -81,7 +82,7 @@ export function scanBars(tr, bars, now) {
 }
 export const COLS = ['id', 'd', 'sym', 'side', 'rule', 'rk', 'cv', 'score', 'build', 'oi_pct', 'entry_at', 'entry', 'stop', 't1', 't2', 'qty', 'risk', 'status', 'exit_at', 'exit', 'reason', 'gross', 'cost', 'net', 'r', 'net_r', 'mfe_r', 'mae_r', 't1_at', 'extra'];
 export const toRow = (t) => ({ ...Object.fromEntries(COLS.map((k) => [k, t[k] ?? null])), updated_at: new Date().toISOString() });
-const slim = (t) => ({ opt: t.extra?.opt || undefined, spot: t.extra?.spot_cur ?? undefined, d: t.d, qty: t.qty, via: t.extra?.via || null, cur: t.extra?.cur ?? null, upnl: t.extra?.upnl ?? null, cur_r: t.extra?.cur_r ?? null, sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
+const slim = (t) => ({ of: OFS.ofTags(t.extra?.ctx?.of) ?? undefined, opt: t.extra?.opt || undefined, spot: t.extra?.spot_cur ?? undefined, d: t.d, qty: t.qty, via: t.extra?.via || null, cur: t.extra?.cur ?? null, upnl: t.extra?.upnl ?? null, cur_r: t.extra?.cur_r ?? null, sym: t.sym, side: t.side, rk: t.rk, cv: t.cv, rule: t.rule, at: t.entry_at, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, qty: t.qty, status: t.status, exit: t.exit == null ? null : +t.exit, exit_at: t.exit_at, reason: t.reason, net: t.net == null ? null : +t.net, net_r: t.net_r == null ? null : +t.net_r, t1_at: t.t1_at, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
 // report: band trades (exit ke kram mein) ka hisaab. 'void' (run toota, exit ka bhav nahi) ginti mein alag, hisaab se bahar.
 export function reportOf(trades, now = Date.now(), { rules = RULES } = {}) {
   const closed = trades.filter((t) => t.status === 'closed').sort((a, b) => (a.exit_at < b.exit_at ? -1 : 1)), nets = closed.map((t) => +t.net);
@@ -110,10 +111,11 @@ export function ctxTracker(windowMs = 30 * 60e3) {
     churn(sd, rk) { return new Set(H.map((h) => h[sd === 'b' ? 'b' : 'r'][rk - 1]).filter(Boolean)).size; },
   };
 }
-export function ctxOf(snap, row, tracker, now) {
+// of = flow_ofsig.js ka nishaan (absorption / exhaustion / CVD divergence, trade ki side ke hisaab se), feed na ho to null
+export function ctxOf(snap, row, tracker, now, of = null) {
   const dir = row.sd === 'b' ? 1 : -1, e = row.ltp, st = row.lv?.stop;
   return { nb: snap.nb ?? null, nr: snap.nr ?? null, ipct: snap.idx?.pct ?? null, churn: tracker ? tracker.churn(row.sd, row.rk) : null,
-    min: ist(now).min, stopPct: e > 0 && st > 0 ? r2((dir * (e - st)) / e * 100) : null };
+    min: ist(now).min, stopPct: e > 0 && st > 0 ? r2((dir * (e - st)) / e * 100) : null, ...(of ? { of } : {}) };
 }
 // Pehle se tay filters (record dekh kar badle nahi jaate; naya filter = naya trial, tab tak sirf jaankari):
 export const VARIANTS = {
@@ -122,6 +124,13 @@ export const VARIANTS = {
   calm: { label: 'Rank tika hua (churn ≤ 2)', f: (t, c) => c.churn != null && c.churn <= 2 },
   trend_calm: { label: 'Disha + tika hua', f: (t, c) => (t.side === 'long' ? c.nb > c.nr : c.nr > c.nb) && c.churn != null && c.churn <= 2 },
   top2: { label: 'Sirf rank #1-2', f: (t) => t.rk <= 2 },
+  // Order flow (flow_ofsig.js, entry se pichhle 15 min): sirf un trades mein jinke saath nishaan record hua (c.of.ok)
+  of_absW: { label: 'OF: absorption saath', f: (t, c) => !!c.of?.ok && c.of.absW > 0 },
+  of_absLvl: { label: 'OF: absorption saath, key level par', f: (t, c) => !!c.of?.ok && !!c.of.absLvl },
+  of_exhW: { label: 'OF: ulti side thaki (exhaustion)', f: (t, c) => !!c.of?.ok && !!c.of.exhW },
+  of_divW: { label: 'OF: CVD divergence saath', f: (t, c) => !!c.of?.ok && !!c.of.divW },
+  of_clean: { label: 'OF: khilaaf kuch nahi', f: (t, c) => !!c.of?.ok && !c.of.absA && !c.of.exhA && !c.of.divA },
+  of_against: { label: 'OF: khilaaf absorption/exhaustion', f: (t, c) => !!c.of?.ok && (c.of.absA > 0 || !!c.of.exhA) },
 };
 export function variantsOf(closed, st) {
   const W = closed.filter((t) => t.extra?.ctx), days = [...new Set(W.map((t) => t.d))].sort(), half = days[Math.floor(days.length / 2)];
@@ -133,7 +142,7 @@ export function mockTrades(now = Date.now()) {
   const out = [], d0 = ist(now).date, syms = ['FORTIS', 'ICICIGI', 'UNOMINDA', 'FORCEMOT', 'TATAELXSI', 'CROMPTON', 'MAXHEALTH', 'IDEA'];
   for (let i = 0; i < 16; i++) { const d = new Date(Date.parse(d0) - Math.floor(i / 6) * 864e5).toISOString().slice(0, 10), sd = i % 2 ? 'r' : 'b', e = 500 + i * 37, dir = sd === 'b' ? 1 : -1;
     const tr = openPick({ s: syms[i % syms.length], sd, rule: `PICK-${sd === 'b' ? 'BULLISH' : 'BEARISH'}#${(i % 3) + 1}`, rk: (i % 3) + 1, cv: 70 + i, S: 0.5, lv: { stop: e - dir * e * 0.006, t1: e + dir * e * 0.008, t2: e + dir * e * 0.015, rr: 2.5 } }, { ltp: e, bid: e - 0.05, ask: e + 0.05 }, Date.parse(d + 'T04:30:00Z') + i * 6e5, [500, 1100, 250, 375][i % 4]);
-    tr.d = d; tr.id = d + '-' + tr.sym + '-' + i; tr.extra.ctx = { nb: 90 + (i % 3) * 30, nr: 120, ipct: -0.2, churn: (i % 4) + 1, min: 600 + i * 7, stopPct: 0.9 }; if (i < 2 && d === d0) { tr.mfe_r = 0.4; markLive(tr, tr.entry + (i ? -1 : 1) * dir * tr.risk * 0.4, now); out.push(tr); continue; }
+    tr.d = d; tr.id = d + '-' + tr.sym + '-' + i; tr.extra.ctx = { nb: 90 + (i % 3) * 30, nr: 120, ipct: -0.2, churn: (i % 4) + 1, min: 600 + i * 7, stopPct: 0.9, of: i % 5 ? { ok: true, n: 30, absW: i % 3 === 0 ? 1 : 0, absLvl: i % 6 === 0, absA: i % 5 === 3 ? 1 : 0, exhW: i % 4 === 1, exhA: i % 7 === 2, divW: i % 4 === 2, divA: false } : { ok: false, n: 6 } }; if (i < 2 && d === d0) { tr.mfe_r = 0.4; markLive(tr, tr.entry + (i ? -1 : 1) * dir * tr.risk * 0.4, now); out.push(tr); continue; }
     const px = [tr.stop - dir * 0.1, tr.t2 + dir * 0.1, tr.entry + dir * tr.risk * 0.3][i % 3]; if (i % 3 !== 0) tr.t1_at = tr.entry_at; closeTrade(tr, px, ['stop', 'target', 'eod'][i % 3], Date.parse(tr.entry_at) + 36e5); out.push(tr); }
   return out;
 }
@@ -192,14 +201,16 @@ async function main() {
   // Live feed (WebSocket): har tick stock ka bhav, bid/ask, chalti candle aur futures OI. Exit har second, naye PICK har 15 sec.
   // Feed na jude / ruk jaye to pehle jaisa: REST quotes har minute.
   const { Feed } = await import('./upstox_feed.js'); let feed = null, OFR = null;
-  if (process.env.FLOW_FEED !== '0') { feed = new Feed({ onTick: (keys) => { F.applyTicks(feed, keys, Date.now()); OFR?.onTick(keys); } }); await feed.start(); }
+  const OFT = OFS.tracker(); // har stock (cash) ka 1-min buy/sell delta -> absorption / exhaustion / CVD divergence (ctx.of)
+  if (process.env.FLOW_FEED !== '0') { feed = new Feed({ onTick: (keys) => { const t = Date.now(); F.applyTicks(feed, keys, t); OFR?.onTick(keys); OFT.onTick(feed, keys, t); } }); await feed.start(); }
+  const ofSig = (row, now) => { if (!feed) return null; const x = F.flowState.st.get(row.s); try { return x?.eq ? OFT.sig(x.eq, row.sd, now, { vw: x.vw, prev: x.prev }) : null; } catch (e) { log('[ofsig]', e.message); return null; } };
   // Order flow (/orderflow): NIFTY/BANKNIFTY + kuch stock futures ka footprint/depth isi feed se (alag connection nahi). Fail-soft, trading loop ko nahi rokta.
   if (feed && process.env.OF_OFF !== '1') import('./orderflow.js').then((OFM) => OFM.runner({ sb, F, feed, log })).then((r) => { OFR = r; }).catch((e) => log('[of] band:', e.message));
   const CTX = ctxTracker(); // run restart par 30 min ka churn itihaas khaali se shuru
   let resized = false, lastSweep = 0, lastRefresh = 0, lastScan = 0, lastPub = Date.now(), lastSave = Date.now(), lastLog = 0;
   for (;;) {
     const now = Date.now(), p = ist(now); if (p.min >= P.end) break;
-    if (now - lastRefresh >= 60e3) { lastRefresh = now; await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle(); if (feed && F.flowState.phase === 'ready') feed.add([...F.feedKeys(), ...oopen.map((t) => t.opt_key), ...coopen.map((t) => t.opt_key)]); }
+    if (now - lastRefresh >= 60e3) { lastRefresh = now; await F.refresh(now).catch((e) => log('refresh', e.message)); await F.settle(); if (feed && F.flowState.phase === 'ready') { feed.add([...F.feedKeys(), ...oopen.map((t) => t.opt_key), ...coopen.map((t) => t.opt_key)]); OFT.setKeys([...F.flowState.st.values()].map((x) => x.eq).filter(Boolean)); } }
     const S = F.flowState, fl = !!feed?.live(now), changed = new Set(), ochanged = new Set(), cchanged = new Set(), cochanged = new Set(); let closedOrNew = false, oclosedOrNew = false, cpub = false, copub = false;
     if ((oopen.length || coopen.length) && now - lastOq >= 60e3) { lastOq = now; try { const Q = await F.quoteMap([...new Set([...oopen, ...coopen].map((t) => t.opt_key))]); oq = new Map(); for (const [k, q] of Q) oq.set(k, { ltp: q.last_price, bid: q.depth?.buy?.[0]?.price || 0, ask: q.depth?.sell?.[0]?.price || 0 }); } catch (e) { log('opt quotes', e.message); } }
     const optQ = (tr) => feed?.fresh(tr.opt_key, now, 20e3) || (now - lastOq < 150e3 ? oq.get(tr.opt_key) : null) || null;
@@ -237,20 +248,20 @@ async function main() {
         const rr = RL.push(snapRows, now); if (rr.risers.length) { log('TEZ RISER', rr.risers.map((x) => `${x.sd === 'b' ? 'L' : 'S'} ${x.s} #${x.from}->#${x.to} ${x.sec}s`).join(', ')); await sb.upsert('flow_rank_risers', rr.risers.map((x) => RKM.riserRow(RL.S.d, x)), 'id').catch((e) => log('riser save fail', e.message)); }
         if (rr.changed && now - lastRsave >= 30e3) { lastRsave = now; await rsave(); }
         if (p.min >= CHM.CH.tradeFrom && p.min < CHM.CH.to) for (const row of newPicks(snapRows, ctaken).filter((r) => CL.allow(r.sd))) { const tr = openPick(row, qOf(row.s), now, S.st.get(row.s)?.lot); if (!tr) continue;
-          tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now), mode: CL.S.mode }; ctaken.add(keyOf(row.s, row.sd)); call.push(tr); copen.push(tr); cchanged.add(tr); cpub = true; log('CHURN PICK', tr.sym, tr.side, tr.rule, tr.entry, 'mode', CL.S.mode); }
+          tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now, ofSig(row, now)), mode: CL.S.mode }; ctaken.add(keyOf(row.s, row.sd)); call.push(tr); copen.push(tr); cchanged.add(tr); cpub = true; log('CHURN PICK', tr.sym, tr.side, tr.rule, tr.entry, 'mode', CL.S.mode); }
         if (p.min >= CHM.CH.tradeFrom && p.min < CHM.CH.to) for (const row of newPicks(snapRows, cotaken).filter((r) => CL.allow(r.sd) && (cotry.get(OPT.optKeyOf(r.s, r.sd)) || 0) < 3)) { const k = OPT.optKeyOf(row.s, row.sd), x = S.st.get(row.s); if (!x) continue;
           if (coall.some((t) => t.d === today && t.sym === row.s && t.side === (row.sd === 'b' ? 'long' : 'short'))) { cotaken.add(k); continue; } // din mein ek hi baar
           try { const o = await OPT.fetchAtm(F.upstoxGet, x.eq, row.sd === 'b' ? 'CE' : 'PE', now); const tr = OPT.openOpt(row, o, Date.now(), x.lot); cotaken.add(k);
             if (!tr) { log('CHURN OPT skip', row.s, row.rule, o ? `spread ${o.bid}/${o.ask}` : 'chain nahi'); continue; }
-            tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now), mode: CL.S.mode }; coall.push(tr); coopen.push(tr); cochanged.add(tr); copub = true; feed?.add([tr.opt_key]); log('CHURN OPT PICK', tr.sym, tr.extra.opt, 'prem', tr.entry, 'qty', tr.qty, 'mode', CL.S.mode);
+            tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now, ofSig(row, now)), mode: CL.S.mode }; coall.push(tr); coopen.push(tr); cochanged.add(tr); copub = true; feed?.add([tr.opt_key]); log('CHURN OPT PICK', tr.sym, tr.extra.opt, 'prem', tr.entry, 'qty', tr.qty, 'mode', CL.S.mode);
           } catch (e) { cotry.set(k, (cotry.get(k) || 0) + 1); log('CHURN OPT fail', row.s, e.message); } }
         for (const row of newPicks(snapRows, otaken).filter((r) => (otry.get(OPT.optKeyOf(r.s, r.sd)) || 0) < 3)) { const k = OPT.optKeyOf(row.s, row.sd), x = S.st.get(row.s); if (!x) continue;
           if (oall.some((t) => t.d === today && t.sym === row.s && t.side === (row.sd === 'b' ? 'long' : 'short'))) { otaken.add(k); continue; } // pakka: din mein ek hi baar
-          try { const o = await OPT.fetchAtm(F.upstoxGet, x.eq, row.sd === 'b' ? 'CE' : 'PE', now); const tr = OPT.openOpt(row, o, Date.now(), x.lot); otaken.add(k); if (tr) tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now) }; // illiquid / expiry nahi = aaj nahi
+          try { const o = await OPT.fetchAtm(F.upstoxGet, x.eq, row.sd === 'b' ? 'CE' : 'PE', now); const tr = OPT.openOpt(row, o, Date.now(), x.lot); otaken.add(k); if (tr) tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now, ofSig(row, now)) }; // illiquid / expiry nahi = aaj nahi
             if (!tr) { log('OPT skip', row.s, row.rule, o ? `spread ${o.bid}/${o.ask}` : 'chain nahi'); continue; }
             oall.push(tr); oopen.push(tr); ochanged.add(tr); oclosedOrNew = true; feed?.add([tr.opt_key]); log('OPT PICK', tr.sym, tr.extra.opt, 'prem', tr.entry, 'qty', tr.qty, 'spot', tr.spot_entry);
           } catch (e) { otry.set(k, (otry.get(k) || 0) + 1); log('OPT fail', row.s, e.message); } }
-        for (const row of newPicks(snapRows, taken)) { const tr = openPick(row, qOf(row.s), now, S.st.get(row.s)?.lot); if (!tr) continue; tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now) };
+        for (const row of newPicks(snapRows, taken)) { const tr = openPick(row, qOf(row.s), now, S.st.get(row.s)?.lot); if (!tr) continue; tr.extra = { ...tr.extra, ctx: ctxOf(snap, row, CTX, now, ofSig(row, now)) };
           taken.add(keyOf(row.s, row.sd)); all.push(tr); open.push(tr); changed.add(tr); closedOrNew = true; log('PICK paper', tr.sym, tr.side, tr.rule, tr.entry, 'stop', tr.stop, 't2', tr.t2, 'qty', tr.qty, fl ? '(live tick)' : '(minute)'); } }
       open = open.filter((t) => t.status === 'open');
     } else if (now - lastLog > 60e3) { lastLog = now; log('data abhi nahi', S.phase, S.err || '', S.live ? '' : '(live nahi)', feed ? JSON.stringify(feed.status()) : ''); }

@@ -104,6 +104,16 @@ One screen for all NSE F&O stocks (about 212). Analysis only: it places no order
 - **Lines mein pichhla session**: page ki lines pichhle session (75 × 5-min) + aaj dikhati hain, beech mein dotted line. Data `/api/flow/prev` se, din mein ek baar load (page ready hone ke baad, background mein), `lab_kv` `flow_prev` mein cache. PICK paper runner ise nahi chalata.
 - **Sirf 60 lines**: lines sirf har side ke top 30 rank (30 bullish + 30 bearish) ki dikhti hain, baaki chhupi. Right column mein baaki rows halki, aur #30 par dotted line. Sector legend ki ginti aur sector filter bhi inhi 60 mein se. Stock search ya tile par hover se kisi bhi stock ki line dikh jaati hai.
 
+### Order flow nishaan har PICK trade par (`flow_ofsig.js`)
+Absorption vs exhaustion wala concept Market Flow ke charon records (futures PICK, options PICK, churn, churn options) ko sikhaya gaya hai. Sirf jaankari: PICK ke niyam isse nahi badalte.
+- **Data:** PICK paper runner ka live feed (full mode) har F&O stock (cash) ke liye 1-min bar banata hai: volume aur delta (kharid − bikri). Kharid/bikri pichhle bid/ask se: ask par ya upar = kharid, bid par ya neeche = bikri, warna tick rule. Pichhle 45 min yaad.
+- **Absorption:** volume pichhle 30 bar ke median ka 2 guna, |delta| volume ka 25%+, range median ke 1.5 guna tak. Delta minus aur close upar wale aadhe mein = neeche kharidar baithe (bullish). Delta plus aur close neeche wale aadhe mein = upar bechne wale (bearish). Key level: VWAP, kal ka close, ya din ka pichhla low/high, 0.15% ke andar.
+- **Exhaustion:** 3 bar ka dhakka (ek taraf delta, bhav usi taraf), phir 3 bar mein volume 60% tak aur |delta| 50% tak gira, aur naya low/high nahi bana.
+- **CVD divergence:** pichhle 10 bar mein naya low, lekin us bar par CVD usse pehle (30 bar tak) ke low wale bar se upar (bullish). Ulta bearish.
+- **Record:** entry ke waqt pichhle 15 min ke nishaan, trade ki side ke hisaab se: `ctx.of = { ok, n, absW, absA, absLvl, exhW, exhA, divW, divA }` (W = saath, A = khilaaf). 12 se kam poore bar = `ok: false`. Trade list mein tag: `ABS+`, `ABS+@LVL`, `EXH+`, `DIV+`, `ABS-`, `EXH-`, `DIV-`.
+- **SEEKH:** 6 pehle se tay filter (absorption saath, saath + key level, exhaustion saath, divergence saath, khilaaf kuch nahi, khilaaf absorption/exhaustion). /flow, /flow-opt, /flow-churn ke record popup mein, aur /churn, /churn-opt par alag card. Faisla 100+ trades aur dono half behtar hone par.
+- **Seema:** Upstox ka purana data kharid/bikri alag nahi deta, isliye iska backtest nahi ho sakta; sirf aage ka paper record. Run restart par 1-min itihaas khaali se shuru. Tests: `test-ofsig.js`.
+
 ### PICK paper record (`flow_paper.js`, `flowpaper.yml`)
 Tests whether the page's `PICK` label means anything. Paper only: no orders are placed. The rules were fixed before any data, so the record cannot be tuned after the fact. Changing them later counts as a new trial.
 - **Entry:** 09:30–14:45 IST. In the minute a stock becomes `PICK-BULLISH#1-3`, a cash intraday long is bought at the ask. For `PICK-BEARISH#1-3`, a short is sold at the bid. Each stock and side is entered at most once a day.
