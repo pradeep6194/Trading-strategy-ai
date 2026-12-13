@@ -171,3 +171,18 @@ The same Market Flow page and the same `PICK` signals, but each signal buys an o
 - **Returns:** shown as % of the premium paid (−100% = premium lost). Verdict is the same `verdict` rule as the futures record.
 - **Storage:** table `flow_opt_trades` and `lab_kv` `flow_opt_paper`. The page uses `/api/flow/optpaper`, and a "FUTURES ⇄ / OPTIONS ⇄" link switches between the two pages.
 
+
+## Kal ka bhav (`/predict`, `predict.js` + `predict.html`)
+Checks the claim "AI can predict tomorrow's price from past prices" on real NSE daily closes. It is read-only; no trades.
+- **Data:** NIFTY 50 or NIFTY BANK daily closes from 2010, fetched by the Render server from Upstox in 4-year chunks, only when the page is opened. The result is cached for 6 hours.
+- **Model:** a window of the last N days (5/10/30/60), each day's close relative to today's (`P(t-k)/P(t) - 1`), predicts tomorrow's change with linear least squares. The forecast is `P_AI(t+1) = P(t) * (1 + ŷ)`.
+  - It is trained on days before the chosen year (2019–2024, default 2023) and tested on the days after.
+- **Page:**
+  - R² on price for the AI and for "tomorrow = today". Both are about 0.99.
+  - Full-period chart and a zoom with a slider, where the AI line sits on the previous day's close.
+  - Which day's price the forecast is closest to (lag 0–3).
+  - Predicted vs actual daily change, plotted on the same scale.
+  - Daily trading on the AI's direction, before and after a rough 0.05% cost per flip, compared with buy and hold.
+  - Table with every number for test and train.
+- **Lesson:** R² on the price level is misleading. The test that matters is the daily change, where R² is about 0 and direction accuracy is about the same as saying "always up".
+- **API:** `/api/predict?s=NIFTY|BANKNIFTY&w=5|10|30|60&y=2019..2024`. `FLOW_MOCK=1` uses a seeded random walk. Tests: `test-predict.js`.

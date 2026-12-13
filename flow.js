@@ -296,6 +296,15 @@ function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, id
 
 // ───────────────────────── http ─────────────────────────
 const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url)), RANKS_PAGE = fs.readFileSync(new URL('./ranks.html', import.meta.url)), OF_PAGE = fs.readFileSync(new URL('./orderflow.html', import.meta.url));
+const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url));
+const PRC = new Map(); // /predict: index -> { at, rows, p } (roz ke close, 6 ghante cache; sirf page khulne par Upstox se)
+async function predRows(PM, s) {
+  const c = PRC.get(s), now = Date.now(); if (c?.rows && now - c.at < 6 * 36e5) return c.rows; if (c?.p) return c.p;
+  const p = (MOCK ? Promise.resolve(PM.mockDaily(s === 'NIFTY' ? 7 : 11, PM.PRED.from, '2026-12-11', s === 'NIFTY' ? 5200 : 9500)) : PM.loadDaily(PM.PRED_SYMS[s].key))
+    .then(rows => { PRC.set(s, { at: Date.now(), rows }); return rows; })
+    .catch(e => { if (c?.rows) { PRC.set(s, { at: c.at, rows: c.rows }); return c.rows; } PRC.delete(s); throw e; });
+  PRC.set(s, { ...c, p }); return p;
+}
 const OFC = new Map(); // order flow: symbol -> { at, day, live } (3 sec cache, Supabase par kam bojh)
 function send(req, res, obj, status = 200) {
   const body = Buffer.from(JSON.stringify(obj)), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
@@ -314,6 +323,15 @@ export async function handleFlow(req, res) {
         if (now - c.lAt > 4000) { c.live = (await sb.select('lab_kv', 'select=v&k=eq.of_live_' + s))?.[0]?.v || null; c.lAt = now; } }
       OFC.set(s, c);
       send(req, res, { ...OFM.view(c.day, c.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') }), s, syms: OFM.OF_SYMS });
+    } catch (e) { send(req, res, { error: e.message }, 502); }
+    return true; }
+  if (p === '/predict') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PREDICT_PAGE); return true; }
+  if (p === '/api/predict') { // "AI kal ka bhav batata hai" ki jaanch: roz ke close + model ka hisaab (predict.js)
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { const PM = await import('./predict.js'), s = PM.PRED_SYMS[q.get('s')] ? q.get('s') : 'NIFTY';
+      if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
+      const rows = await predRows(PM, s);
+      send(req, res, { s, nm: PM.PRED_SYMS[s].nm, syms: Object.entries(PM.PRED_SYMS).map(([k, v]) => [k, v.nm]), live: !MOCK, ...PM.evaluate(rows, { win: q.get('w'), split: q.get('y') }) });
     } catch (e) { send(req, res, { error: e.message }, 502); }
     return true; }
   if (p === '/ranks') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(RANKS_PAGE); return true; }

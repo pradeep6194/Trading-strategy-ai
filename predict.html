@@ -1,0 +1,172 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kal Ka Bhav · AI forecast ki jaanch</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--s1:#3a9fe0;--s2:#d9801a;--s0:#8b98a5}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.4 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--g);text-shadow:0 0 8px rgba(61,255,143,.6);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;max-width:1100px;margin:10px auto 0;padding:0 12px;font-size:10px;color:var(--mut);letter-spacing:.06em}
+.seg{display:inline-flex;gap:4px;align-items:center}.seg button{background:#0b141a;border:1px solid var(--ln);color:var(--mut);font:inherit;font-size:10.5px;padding:3px 9px;border-radius:4px;cursor:pointer}.seg button.on{color:var(--tx);border-color:var(--mut)}
+main{max-width:1100px;margin:0 auto;padding:12px;display:grid;gap:12px;grid-template-columns:1fr 1fr}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:12px;min-width:0}
+.full{grid-column:1/-1}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+p{margin:4px 0}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:10px}
+.tile{border:1px solid var(--ln);border-radius:6px;padding:10px;background:#04090c}
+.tile .k{font-size:9.5px;letter-spacing:.08em;color:var(--mut)}.tile .v{font-size:24px;font-weight:800;margin:4px 0 2px}.tile .s{font-size:10.5px;color:var(--mut)}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:10.5px;color:var(--mut);margin-bottom:6px}
+.sw{display:inline-block;width:16px;height:0;border-top:2px solid;vertical-align:middle;margin-right:5px}.sw.d{border-top-style:dashed}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:middle;margin-right:5px}
+canvas{display:block;width:100%;touch-action:pan-y}
+.note{font-size:10px;color:var(--mut);margin-top:6px}
+.lag{display:grid;grid-template-columns:150px 1fr 70px;gap:6px 8px;align-items:center;font-size:11px}
+.lag .b{height:12px;background:#0d171e;border-radius:0 4px 4px 0;overflow:hidden}.lag .b i{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--s0)}.lag .b i.hi{background:var(--s2)}
+.lag .n{text-align:right}
+table{width:100%;border-collapse:collapse;font-size:11px}th{color:var(--mut);font-weight:400;text-align:left;padding:5px 6px;border-bottom:1px solid var(--ln)}
+td{padding:5px 6px;border-bottom:1px solid #0b141a}td.n,th.n{text-align:right;white-space:nowrap}
+.zc{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:6px;font-size:10px;color:var(--mut)}.zc input{flex:1;min-width:160px;accent-color:var(--s0)}
+ul{margin:4px 0;padding-left:18px}li{margin:5px 0}
+#tip{position:fixed;pointer-events:none;background:#0b141aee;border:1px solid var(--ln);border-radius:5px;padding:6px 8px;font-size:11px;display:none;z-index:20;white-space:nowrap}
+#tip .r{display:flex;gap:10px;justify-content:space-between}
+.err{color:var(--r)}
+@media(max-width:760px){main{grid-template-columns:1fr;padding:8px}nav{margin-left:0}.tiles{grid-template-columns:1fr 1fr}.tile .v{font-size:20px}.lag{grid-template-columns:110px 1fr 60px}}
+</style></head><body>
+<header><div class="brand">◢ KAL KA BHAV<small>"AI KAL KA BHAV BATA DETA HAI" · ASLI NSE DATA PAR JAANCH · SIRF PADHNA, KOI TRADE NAHI</small></div>
+<nav><a href="/flow">MARKET FLOW</a><a href="/orderflow">ORDER FLOW</a><a href="/churn">CHURN</a><a href="/ranks">RANK #1-20</a><a href="/ob">OPTION ENGINE</a></nav><span id="upd" class="mut"></span></header>
+<div class="ctl"><span>INDEX</span><span class="seg" id="qs"></span><span>WINDOW</span><span class="seg" id="qw"></span><span>TEST SHURU</span><span class="seg" id="qy"></span></div>
+<main id="m"><div class="card full mut">Data aa raha hai… (pehli baar Upstox se ~16 saal ka roz ka close aata hai, kuch second lagte hain)</div></main>
+<div id="tip"></div>
+<script>
+const $=s=>document.querySelector(s),C={s1:'#3a9fe0',s2:'#d9801a',s0:'#8b98a5',ln:'#13212b',mut:'#7d8a96',tx:'#e6fff1',sh:'rgba(139,152,165,.07)'};
+const P0=new URLSearchParams(location.search),Q={s:P0.get('s')||'NIFTY',w:+P0.get('w')||30,y:+P0.get('y')||2023};
+let D=null,ZN=40,ZE=null;
+const f0=v=>v==null?'–':Math.round(v).toLocaleString('en-IN'),f2=v=>v==null?'–':(+v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pc=(v,k=1)=>v==null?'–':(v*100).toFixed(k)+'%',sg=(v,k=1)=>v==null?'–':(v>0?'+':'')+(+v).toFixed(k)+'%';
+const r2f=v=>v==null?'–':(+v).toFixed(3);
+const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],dt=d=>+d.slice(8)+' '+mon[+d.slice(5,7)-1]+' '+d.slice(0,4);
+function seg(id,opts,cur,on){$(id).innerHTML=opts.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(cur)?'on':''}">${l}</button>`).join('');$(id).onclick=e=>{const b=e.target.closest('button');if(b)on(b.dataset.v)};}
+function ctl(){if(!D)return;seg('#qs',D.syms,Q.s,v=>{Q.s=v;go()});seg('#qw',D.wins.map(w=>[w,w+' din']),Q.w,v=>{Q.w=+v;go()});seg('#qy',D.splits.map(y=>[y,y]),Q.y,v=>{Q.y=+v;go()});}
+async function go(){history.replaceState(null,'','?s='+Q.s+'&w='+Q.w+'&y='+Q.y);$('#upd').textContent='load…';
+ try{const r=await fetch(`/api/predict?s=${Q.s}&w=${Q.w}&y=${Q.y}`),j=await r.json();if(j.error)throw new Error(j.error);D=j;Q.s=j.s;Q.w=j.win;Q.y=j.split;ZE=null;ctl();render();$('#upd').textContent=(j.live?'Upstox · ':'NAKLI DATA · ')+j.days+' din · aakhri close '+dt(j.to);}
+ catch(e){$('#upd').textContent='';$('#m').innerHTML=`<div class="card full err">Data nahi mila: ${e.message}</div>`;}}
+
+// ── canvas helpers ──
+function cv(id,h){const el=document.getElementById(id),w=el.parentElement.clientWidth,dpr=devicePixelRatio||1;el.width=w*dpr;el.height=h*dpr;el.style.height=h+'px';const x=el.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px ui-monospace,Menlo,monospace';return{el,x,w,h};}
+function nice(lo,hi,n=5){const st=(hi-lo)/n,p=10**Math.floor(Math.log10(st)),m=st/p,s=(m<1.5?1:m<3?2:m<7?5:10)*p,o=[];for(let v=Math.ceil(lo/s)*s;v<=hi+1e-9;v+=s)o.push(+v.toFixed(10));return o;}
+function logTicks(lo,hi){const o=[];for(let k=Math.floor(Math.log10(lo));k<=Math.ceil(Math.log10(hi));k++)for(const m of[1,1.5,2,3,5,7]){const v=m*10**k;if(v>=lo&&v<=hi)o.push(v);}while(o.length>6)for(let i=o.length-2;i>0&&o.length>6;i-=2)o.splice(i,1);return o;}
+// Line chart: o={h,n,series:[{v,col,lw,dash,name}],log,yf,xt(i)->label|null,shade:[i0,i1],tip(i)->html,end:true (direct labels)}
+function line(id,o,hov=null){const{x,w,h,el}=cv(id,o.h),L=56,R=o.end?86:12,T=10,B=22,pw=w-L-R,ph=h-T-B;
+ let lo=Infinity,hi=-Infinity;for(const s of o.series)for(const v of s.v)if(v!=null){if(v<lo)lo=v;if(v>hi)hi=v;}
+ if(o.zero){lo=Math.min(lo,0);hi=Math.max(hi,0);}const pad=(hi-lo)*.06||1;if(!o.log){lo-=pad;hi+=pad;}else{lo/=1.04;hi*=1.04;}
+ const tf=o.log?Math.log:v=>v,a=tf(lo),b=tf(hi),X=i=>L+(o.n<2?0:i/(o.n-1))*pw,Y=v=>T+ph-(tf(v)-a)/(b-a)*ph;
+ if(o.shade){x.fillStyle=C.sh;x.fillRect(X(o.shade[0]),T,X(o.shade[1])-X(o.shade[0]),ph);x.fillStyle=C.mut;x.fillText('TRAIN',L+4,T+10);x.fillText('TEST',X(o.shade[0])+4,T+10);}
+ x.strokeStyle=C.ln;x.lineWidth=1;x.fillStyle=C.mut;x.textAlign='right';
+ for(const v of(o.log?logTicks(lo,hi):nice(lo,hi))){const y=Y(v);x.beginPath();x.moveTo(L,y);x.lineTo(L+pw,y);x.stroke();x.fillText(o.yf(v),L-6,y+3);}
+ if(o.zero){x.strokeStyle='#2a3a46';x.beginPath();x.moveTo(L,Y(0));x.lineTo(L+pw,Y(0));x.stroke();}
+ x.textAlign='center';let lx=-1e9;for(let i=0;i<o.n;i++){const t=o.xt(i);if(t==null)continue;const px=X(i);if(px-lx<64)continue;lx=px;x.fillText(t,Math.min(Math.max(px,L+14),L+pw-14),h-6);}
+ for(const s of o.series){x.strokeStyle=s.col;x.lineWidth=s.lw||2;x.setLineDash(s.dash||[]);x.lineJoin='round';x.beginPath();let pen=false;for(let i=0;i<o.n;i++){const v=s.v[i];if(v==null){pen=false;continue;}const px=X(i),py=Y(v);pen?x.lineTo(px,py):x.moveTo(px,py);pen=true;}x.stroke();x.setLineDash([]);
+  if(s.mk&&o.n<=120){x.fillStyle=s.col;for(let i=0;i<o.n;i++)if(s.v[i]!=null){x.beginPath();x.arc(X(i),Y(s.v[i]),2.5,0,7);x.fill();}}}
+ if(o.end){x.textAlign='left';const ls=o.series.map(s=>{let i=o.n-1;while(i>=0&&s.v[i]==null)i--;return i<0?null:{s,y:Y(s.v[i]),i};}).filter(Boolean).sort((p,q)=>p.y-q.y);
+  for(let k=1;k<ls.length;k++)if(ls[k].y-ls[k-1].y<12)ls[k].y=ls[k-1].y+12;for(const l of ls){x.strokeStyle=l.s.col;x.lineWidth=2;x.setLineDash(l.s.dash||[]);x.beginPath();x.moveTo(L+pw+4,l.y);x.lineTo(L+pw+14,l.y);x.stroke();x.setLineDash([]);x.fillStyle=C.tx;x.fillText(l.s.name,L+pw+17,l.y+3);}}
+ if(hov!=null){const px=X(hov);x.strokeStyle='#ffffff55';x.lineWidth=1;x.beginPath();x.moveTo(px,T);x.lineTo(px,T+ph);x.stroke();for(const s of o.series){const v=s.v[hov];if(v==null)continue;x.fillStyle=s.col;x.strokeStyle=C.bg||'#060c10';x.lineWidth=2;x.beginPath();x.arc(px,Y(v),4,0,7);x.fill();x.stroke();}}
+ el._o=o;el._X={L,pw};if(!el._h){el._h=1;const mv=e=>{const O=el._o,r=el.getBoundingClientRect(),cx=(e.touches?e.touches[0].clientX:e.clientX),cy=(e.touches?e.touches[0].clientY:e.clientY),i=Math.round((cx-r.left-el._X.L)/el._X.pw*(O.n-1));if(i<0||i>=O.n){out();return;}line(id,O,i);tip(O.tip(i),cx,cy);},out=()=>{line(id,el._o);tip(null);};
+  el.addEventListener('mousemove',mv);el.addEventListener('touchmove',mv,{passive:true});el.addEventListener('mouseleave',out);el.addEventListener('touchend',out);}}
+function tip(html,cx,cy){const t=$('#tip');if(!html){t.style.display='none';return;}t.innerHTML=html;t.style.display='block';const w=t.offsetWidth,h=t.offsetHeight;t.style.left=Math.max(4,Math.min(innerWidth-w-4,cx+14))+'px';t.style.top=Math.max(4,cy-h-12)+'px';}
+const tr=(c,k,v,d)=>`<div class="r"><span>${c?`<span class="sw${d?' d':''}" style="border-color:${c}"></span>`:''}${k}</span><b>${v}</b></div>`;
+
+// ── page ──
+function render(){const d=D,S=d.series,t=d.stats.test,q=d.stats.train,i0=S.findIndex(r=>r[3]);
+ const best=d.lag.reduce((a,b)=>b.mae<a.mae?b:a),lagNm=['jis din ka andaaza hai (kal)','ek din pehle (aaj)','2 din pehle','3 din pehle'];
+ $('#m').innerHTML=`
+<div class="card full"><h2>1 · SAWAAL</h2>
+<p>Pichhle <b>${d.win} din</b> ke ${d.nm} ke roz ke close se <b>kal ka close</b> batao. Model ko ${dt(d.trainFrom)} – ${dt(d.trainTo)} (${q.n} din) par sikhaya, aur ${dt(d.testFrom)} – ${dt(d.testTo)} ke <b>${t.n} anjaan din</b> par parkha.</p>
+<p class="mut">Model: ${d.win} din ki window (har din aaj ke bhav se kitna upar/neeche) → kal ka badlav, linear model, ${d.params} parameter. Video mein LSTM tha; neeche dekhoge ki model se nateeja nahi badalta.</p>
+<div class="tiles">
+<div class="tile"><div class="k">R² · BHAV (TEST)</div><div class="v">${r2f(t.r2Price)}</div><div class="s">lagbhag perfect lagta hai</div></div>
+<div class="tile"><div class="k">R² · "KAL = AAJ" COPY</div><div class="v">${r2f(t.r2PriceCopy)}</div><div class="s">bina kisi model ke, utna hi</div></div>
+<div class="tile"><div class="k">DISHA SAHI (TEST)</div><div class="v">${pc(t.dirAI)}</div><div class="s">"hamesha upar" kehne se ${pc(t.dirUp)}</div></div>
+<div class="tile"><div class="k">R² · ROZ KA BADLAV (TEST)</div><div class="v">${sg(t.r2Chg*100,2)}</div><div class="s">0 = kuch nahi pata</div></div></div></div>
+
+<div class="card full"><h2>2 · POORA DAUR: ASLI BHAV vs AI KA ANDAAZA (LOG SCALE)</h2>
+<div class="leg"><span><span class="sw" style="border-color:${C.s1}"></span>Asli close</span><span><span class="sw" style="border-color:${C.s2}"></span>AI ka andaaza (ek din pehle lagaya)</span></div>
+<canvas id="c1"></canvas><div class="note">Dono line ek doosre ke upar chadhi hain, isliye "AI ne bilkul sahi bataya" lagta hai. Hover karke kisi bhi din ka farak dekho.</div></div>
+
+<div class="card full"><h2>3 · ZOOM: AI KI LINE ASLI LINE KI EK DIN PURANI COPY HAI</h2>
+<div class="leg"><span><span class="sw" style="border-color:${C.s1}"></span>Asli close (us din)</span><span><span class="sw" style="border-color:${C.s2}"></span>AI ka andaaza (us din ke liye)</span><span><span class="sw d" style="border-color:${C.s0}"></span>Pichhle din ka asli close</span></div>
+<canvas id="c2"></canvas>
+<div class="zc"><span>KITNE DIN</span><span class="seg" id="zn"></span><input type="range" id="zs"><span id="zl"></span></div>
+<div class="note">Narangi line har baar neeli line ke pichhle din wale bhav par baithti hai (dotted line ke upar). Matlab AI ka "kal" asal mein "aaj" hai.</div></div>
+
+<div class="card"><h2>4 · AI KA ANDAAZA KIS DIN KE BHAV KE SABSE PAAS?</h2>
+<div class="lag">${d.lag.map(l=>{const mx=Math.max(...d.lag.map(z=>z.mae));return`<span>${lagNm[l.k]}</span><span class="b" title="${f2(l.mae)} point"><i class="${l===best?'hi':''}" style="width:${(l.mae/mx*100).toFixed(1)}%"></i></span><span class="n">${f0(l.mae)} pt</span>`}).join('')}</div>
+<div class="note">Average farak (point mein), test ke ${t.n} din. Sabse chhota farak <b>${lagNm[best.k]}</b> ke bhav se: ${f0(best.mae)} point. Jis din ka andaaza tha, us din ke asli bhav se ${f0(d.lag[0].mae)} point.</div></div>
+
+<div class="card"><h2>5 · ANDAAZA vs ASLI ROZ KA BADLAV (TEST, %)</h2>
+<div class="leg"><span><span class="dot" style="background:${C.s1}"></span>Ek din</span><span><span class="sw d" style="border-color:${C.s0}"></span>Agar andaaza sahi hota (x = y)</span></div>
+<canvas id="c3"></canvas><div class="note">Dono axis ek hi scale par. AI ke andaaze average ±${(+t.absPred).toFixed(2)}% ke hain, asli badlav ±${(+t.absAct).toFixed(2)}%. Correlation ${(+t.corrChg).toFixed(3)}.</div></div>
+
+<div class="card full"><h2>6 · AGAR AI KI DISHA PAR ROZ TRADE KARTE (TEST)</h2>
+<div class="leg"><span><span class="sw" style="border-color:${C.s2}"></span>AI ki disha, kharche se pehle</span><span><span class="sw d" style="border-color:${C.s2}"></span>AI ki disha, kharche ke baad</span><span><span class="sw" style="border-color:${C.s1}"></span>Kharido aur rakho</span></div>
+<canvas id="c4"></canvas><div class="note">Roz poora paisa: AI upar kahe to long, neeche kahe to short. Kharcha andaaze se: disha palatne par ${(d.flipCost*100).toFixed(2)}% (${t.flips} baar palta). Leverage, margin aur tax nahi jode.</div></div>
+
+<div class="card full"><h2>7 · SAARE AANKDE</h2><div style="overflow:auto"><table>
+<tr><th></th><th class="n">TEST · AI</th><th class="n">TEST · TULNA</th><th class="n">TRAIN · AI</th></tr>
+<tr><td>Din</td><td class="n">${t.n}</td><td class="n"></td><td class="n">${q.n}</td></tr>
+<tr><td>R² bhav par</td><td class="n">${r2f(t.r2Price)}</td><td class="n">${r2f(t.r2PriceCopy)} <span class="mut">kal = aaj</span></td><td class="n">${r2f(q.r2Price)}</td></tr>
+<tr><td>Average galti: AI vs asli kal</td><td class="n">${f0(t.maeNext)} pt</td><td class="n">${f0(t.maeCopy)} pt <span class="mut">kal = aaj</span></td><td class="n">${f0(q.maeNext)} pt</td></tr>
+<tr><td>Average farak: AI vs aaj ka bhav</td><td class="n">${f0(t.maeToday)} pt</td><td class="n"></td><td class="n">${f0(q.maeToday)} pt</td></tr>
+<tr><td>R² roz ke badlav par</td><td class="n">${sg(t.r2Chg*100,2)}</td><td class="n">${sg(t.r2ChgCopy*100,2)} <span class="mut">badlav = 0</span></td><td class="n">${sg(q.r2Chg*100,2)}</td></tr>
+<tr><td>Disha sahi</td><td class="n">${pc(t.dirAI)}</td><td class="n">${pc(t.dirUp)} <span class="mut">hamesha upar</span></td><td class="n">${pc(q.dirAI)}</td></tr>
+<tr><td>Correlation: andaaza vs asli badlav</td><td class="n">${(+t.corrChg).toFixed(3)}</td><td class="n"></td><td class="n">${(+q.corrChg).toFixed(3)}</td></tr>
+<tr><td>Average size: andaaza / asli badlav</td><td class="n">${(+t.absPred).toFixed(2)}% / ${(+t.absAct).toFixed(2)}%</td><td class="n"></td><td class="n">${(+q.absPred).toFixed(2)}% / ${(+q.absAct).toFixed(2)}%</td></tr>
+<tr><td>Roz trade: kharche se pehle / baad</td><td class="n">${sg(t.retAI)} / ${sg(t.retAINet)}</td><td class="n">${sg(t.retBH)} <span class="mut">kharido aur rakho</span></td><td class="n">${sg(q.retAI)} / ${sg(q.retAINet)}</td></tr>
+</table></div><div class="note">TRAIN wale din model ne pehle hi dekh liye the, isliye wahan ke aankde hamesha behtar dikhte hain. Sirf TEST ke aankde gino.</div></div>
+
+<div class="card full"><h2>8 · SEEKH</h2><ul>
+<li><b>Bhav ka R² dhokha deta hai.</b> ${d.nm} ek din mein average ~${(+t.absAct).toFixed(1)}% hi hilta hai, isliye aaj ka bhav kal ke bhav ke bahut paas hota hai. Koi bhi model jo aaj ka bhav copy kar de, use R² ${r2f(t.r2PriceCopy)} mil jaata hai.</li>
+<li><b>Model ne bhi wahi seekha:</b> AI ka andaaza aaj ke bhav se sirf ${f0(t.maeToday)} point door hai, lekin asli kal se ${f0(t.maeNext)} point. Pichhle bhav mein kal ke badlav ki jaankari lagbhag nahi hai, isliye sabse kam galti wala jawaab "kal = aaj + thoda sa" hai.</li>
+<li><b>Asli sawaal badlav ka hai.</b> Roz ke badlav par R² ${sg(t.r2Chg*100,2)} aur disha ${pc(t.dirAI)} sahi, jabki "hamesha upar" kehne se ${pc(t.dirUp)}. Trading mein paisa badlav se banta hai, bhav ke level se nahi.</li>
+<li><b>Hamare apne tests mein bhi yahi dikha:</b> rank, churn, sector aur order block wale niyam kuch din bahut acche dikhe, lekin anjaan dinon par kharche se pehle hi lagbhag zero nikle. Isliye har strategy ko return mein, kharche ke baad, aur anjaan dinon par parakhte hain.</li></ul>
+<div class="note">Window (5/10/30/60 din), index aur test ka saal upar se badal kar khud dekho. TEST ke aankde hi gino, aur yaad rakho: pichhla nateeja aage ki guarantee nahi.</div></div>`;
+ draw();}
+
+function draw(){const d=D,S=d.series,n=S.length,i0=S.findIndex(r=>r[3]);
+ const yr=i=>i===0||S[i][0].slice(0,4)!==S[i-1][0].slice(0,4)?S[i][0].slice(0,4):null;
+ line('c1',{h:Math.min(320,Math.max(220,innerWidth*.28)),n,log:true,yf:v=>v>=1000?(v/1000)+'k':v,xt:yr,shade:i0>0?[i0,n-1]:null,
+  series:[{v:S.map(r=>r[1]),col:C.s1,lw:1.6},{v:S.map(r=>r[2]),col:C.s2,lw:1.6}],
+  tip:i=>`<b>${dt(S[i][0])}</b>${tr(C.s1,'Asli',f2(S[i][1]))}${S[i][2]!=null?tr(C.s2,'AI',f2(S[i][2]))+tr(null,'Galti',f2(S[i][2]-S[i][1])+' pt'):''}${S[i][3]?'':'<div class="mut">train ka din</div>'}`});
+ // zoom
+ const tn=n-i0;ZN=Math.min(ZN,tn);if(ZE==null||ZE>n-1)ZE=n-1;if(ZE-ZN+1<i0)ZE=i0+ZN-1;
+ seg('#zn',[[20,'20'],[40,'40'],[80,'80']].filter(z=>z[0]<=tn),ZN,v=>{ZN=+v;draw()});
+ const zs=$('#zs');zs.min=i0+ZN-1;zs.max=n-1;zs.value=ZE;zs.oninput=()=>{ZE=+zs.value;zoom()};zoom();
+ // scatter
+ scatter();
+ // equity
+ const E=d.equity;line('c4',{h:240,n:E.length,yf:v=>v+'%',zero:true,end:true,xt:i=>i===0||E[i][0].slice(0,7)!==E[i-1][0].slice(0,7)?mon[+E[i][0].slice(5,7)-1]+' '+E[i][0].slice(2,4):null,
+  series:[{v:E.map(r=>r[3]),col:C.s1,name:'Rakho'},{v:E.map(r=>r[1]),col:C.s2,name:'AI'},{v:E.map(r=>r[2]),col:C.s2,dash:[5,4],name:'AI−kharcha'}],
+  tip:i=>`<b>${dt(E[i][0])}</b>${tr(C.s2,'AI disha',sg(E[i][1]))}${tr(C.s2,'kharche ke baad',sg(E[i][2]),1)}${tr(C.s1,'Kharido aur rakho',sg(E[i][3]))}`});}
+
+function zoom(){const S=D.series,a=ZE-ZN+1,W=S.slice(a,ZE+1),prev=W.map((_,k)=>S[a+k-1]?.[1]??null);
+ $('#zl').textContent=dt(W[0][0])+' – '+dt(W[W.length-1][0]);
+ line('c2',{h:Math.min(300,Math.max(220,innerWidth*.26)),n:W.length,yf:v=>f0(v),end:true,xt:i=>i%Math.max(1,Math.round(W.length/6))===0?+W[i][0].slice(8)+' '+mon[+W[i][0].slice(5,7)-1]:null,
+  series:[{v:prev,col:C.s0,lw:1.5,dash:[5,4],name:'Pichhla din'},{v:W.map(r=>r[1]),col:C.s1,mk:1,name:'Asli'},{v:W.map(r=>r[2]),col:C.s2,mk:1,name:'AI'}],
+  tip:i=>`<b>${dt(W[i][0])}</b>${tr(C.s1,'Asli',f2(W[i][1]))}${tr(C.s2,'AI ka andaaza',f2(W[i][2]))}${tr(C.s0,'Pichhle din ka asli',f2(prev[i]),1)}${tr(null,'AI − asli',f2(W[i][2]-W[i][1])+' pt')}${tr(null,'AI − pichhla din',f2(W[i][2]-prev[i])+' pt')}`});}
+
+function scatter(){const P=D.scatter,w0=$('#c3').parentElement.clientWidth,h=Math.min(280,w0),{x,w,el}=cv('c3',h),L=44,B=24,T=8,R=10,sz=Math.min(w-L-R,h-T-B),ox=L+(w-L-R-sz)/2;
+ let m=0;for(const p of P)m=Math.max(m,Math.abs(p[0]),Math.abs(p[1]));m=Math.ceil(m*1.05*2)/2||1;const X=v=>ox+(v+m)/(2*m)*sz,Y=v=>T+sz-(v+m)/(2*m)*sz;
+ x.strokeStyle=C.ln;x.fillStyle=C.mut;x.lineWidth=1;const tk=nice(-m,m,4);x.textAlign='right';for(const v of tk){x.beginPath();x.moveTo(ox,Y(v));x.lineTo(ox+sz,Y(v));x.stroke();x.fillText(v+'%',ox-5,Y(v)+3);}
+ x.textAlign='center';for(const v of tk){x.beginPath();x.moveTo(X(v),T);x.lineTo(X(v),T+sz);x.stroke();x.fillText(v+'%',X(v),T+sz+13);}
+ x.strokeStyle='#2a3a46';x.beginPath();x.moveTo(X(0),T);x.lineTo(X(0),T+sz);x.moveTo(ox,Y(0));x.lineTo(ox+sz,Y(0));x.stroke();
+ x.strokeStyle=C.s0;x.setLineDash([5,4]);x.beginPath();x.moveTo(X(-m),Y(-m));x.lineTo(X(m),Y(m));x.stroke();x.setLineDash([]);
+ x.fillStyle='rgba(58,159,224,.55)';for(const p of P){x.beginPath();x.arc(X(p[0]),Y(p[1]),2.2,0,7);x.fill();}
+ x.fillStyle=C.mut;x.textAlign='left';x.fillText('↑ asli badlav',ox+4,T+10);x.textAlign='right';x.fillText('AI ka andaaza →',ox+sz-2,T+sz-4);
+ el._s={X,Y,P};if(!el._h){el._h=1;const mv=e=>{const s=el._s,r=el.getBoundingClientRect(),cx=(e.touches?e.touches[0].clientX:e.clientX),cy=(e.touches?e.touches[0].clientY:e.clientY),mx=cx-r.left,my=cy-r.top;let b=null,bd=144;for(const p of s.P){const dd=(s.X(p[0])-mx)**2+(s.Y(p[1])-my)**2;if(dd<bd){bd=dd;b=p;}}b?tip(`${tr(null,'AI ka andaaza',sg(b[0],2))}${tr(null,'Asli badlav',sg(b[1],2))}`,cx,cy):tip(null);};
+  el.addEventListener('mousemove',mv);el.addEventListener('touchmove',mv,{passive:true});el.addEventListener('mouseleave',()=>tip(null));el.addEventListener('touchend',()=>tip(null));}}
+
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>D&&draw(),150)});
+go();
+</script></body></html>
