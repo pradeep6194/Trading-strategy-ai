@@ -46,7 +46,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card"><h2>DEPTH · 5 LEVEL <i id="ldi" class="mut"></i></h2><table id="lad"></table><div id="book"></div></div>
  <div class="card full" id="ntf"><h2>🔔 BADA SAUDA AATE HI NOTIFICATION <i id="nti" class="mut"></i></h2>
   <div class="mut" style="font-size:11px;margin:-2px 0 8px">Ek hi bhav par ek minute mein ek taraf ka sauda, pichhle 60 minute ke aam (har minute ki sabse badi row ka median) se kitna guna. Jaise 14 Dec 12:06 NIFTY: 25,892.5 par 980 lot bikri = 82 guna.</div>
-  <div class="ctl" style="flex-wrap:wrap;gap:8px 12px"><span>kis par: <b style="color:var(--tx);font-weight:400">paanchon, hamesha</b> <span class="mut">(NIFTY, BANKNIFTY, HDFCBANK, ICICIBANK, RELIANCE)</span></span><span>kitna bada:</span><span class="tabs" id="nmu"></span>
+  <div class="ctl" style="flex-wrap:wrap;gap:8px 12px"><span>kis par: <b style="color:var(--tx);font-weight:400">aathon, hamesha</b> <span class="mut">(NIFTY, BANKNIFTY, HDFCBANK, ICICIBANK, RELIANCE · MCX: GOLD, CRUDEOIL, NATURALGAS 23:55 tak)</span></span><span>kitna bada:</span><span class="tabs" id="nmu"></span>
    <span class="tabs"><button id="non">🔔 CHALU KARO</button><button id="nts">TEST BHEJO</button><button id="nof">BAND KARO</button><button id="nch" style="display:none">↗ CHROME MEIN KHOLO</button></span></div>
   <div id="nmsg" class="mut" style="margin-top:6px;font-size:11px"></div><div id="ndg" class="mut" style="margin-top:4px;font-size:9.5px;opacity:.75"></div>
   <h2 style="margin-top:12px">AAJ KE BADE SAUDE <i id="bpi" class="mut"></i></h2><div class="scroll" style="max-height:220px"><table id="bpt"></table></div></div>
@@ -56,15 +56,15 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 <div id="tip"></div>
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SYMN={NIFTY:'NIFTY FUT',BANKNIFTY:'BANKNIFTY FUT'};
-const ALLS=['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK'],QS=new URLSearchParams(location.search).get('s');
+const SYMN={NIFTY:'NIFTY FUT',BANKNIFTY:'BANKNIFTY FUT',GOLD:'GOLD · MCX',CRUDEOIL:'CRUDE · MCX',NATURALGAS:'NAT GAS · MCX'},MCXS=['GOLD','CRUDEOIL','NATURALGAS'];
+const ALLS=['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK','GOLD','CRUDEOIL','NATURALGAS'],QS=new URLSearchParams(location.search).get('s');
 let SYM=(ALLS.includes(QS)&&QS)||localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null;
 const tm=t=>new Date(t+19800e3).toISOString().slice(11,16),tms=t=>new Date(t+19800e3).toISOString().slice(11,19);
 const nf=(x,d=0)=>x==null||!isFinite(x)?'—':(+x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pd=()=>D&&D.step<1?2:D&&D.step<10?1:0, P=x=>nf(x,Math.max(pd(),D&&D.step%1?(String(D.step).split('.')[1]||'').length:0));
 const Pq=x=>nf(x,2),L=x=>D&&D.lot?x/D.lot:x, K=x=>{x=L(x);const a=Math.abs(x);return a>=1e5?(x/1e5).toFixed(1)+'L':a>=1e4?(x/1e3).toFixed(0)+'k':a>=1e3?(x/1e3).toFixed(1)+'k':a>=10?Math.round(x)+'':a>=1?x.toFixed(1):a>0?x.toFixed(2):'0'};
 function tabs(){
- $('#syms').innerHTML=(D&&D.syms||['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK']).map(s=>`<button data-s="${s}" class="${s===SYM?'on':''}">${E(SYMN[s]||s+' FUT')}</button>`).join('');
+ $('#syms').innerHTML=(D&&D.syms||ALLS).map(s=>`<button data-s="${s}" class="${s===SYM?'on':''}">${E(SYMN[s]||s+' FUT')}</button>`).join('');
  $('#tfs').innerHTML=[1,3,5,15].map(x=>`<button data-t="${x}" class="${x===TF?'on':''}">${x}m</button>`).join('');
  $('#rms').innerHTML=[1,2,4].map(x=>`<button data-r="${x}" class="${x===RM?'on':''}">×${x}</button>`).join('');
 }
@@ -73,8 +73,8 @@ $('#tfs').onclick=e=>{const b=e.target.closest('button');if(!b)return;TF=+b.data
 $('#rms').onclick=e=>{const b=e.target.closest('button');if(!b)return;RM=+b.dataset.r;localStorage.setItem('of_rm',RM);first=true;tabs();load()};
 async function load(){
  if(busy)return;busy=true;
- try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=400`),j=await r.json();
-  if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
+ try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=900`),j=await r.json();
+  if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:MCXS.includes(SYM)?'Abhi '+SYM+' ka order flow data nahi. MCX ke din (Som–Shukra) 09:00 se 23:55 IST tak alag run record karta hai.':'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
   D=j;msg('');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false}
 }
 function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
@@ -83,7 +83,7 @@ function render(){if(!D)return;info();chart();footprint();heat();ladder();absTab
 function info(){
  const b=D.bars,last=b[b.length-1],ref=D.cp||(D.prev&&D.prev.c),ch=D.px&&ref?(D.px-ref)/ref*100:null,del=b.reduce((s,x)=>s+(x[8]?0:x[6]-x[7]),0);
  const age=D.at?(Date.now()-Date.parse(D.at))/1e3:null,today=new Date(Date.now()+19800e3).toISOString().slice(0,10),live=age!=null&&age<60&&D.date===today;
- $('#info').innerHTML=`<span class="px">${Pq(D.px)}</span><span class="${ch>=0?'g':'rr'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</span><span>Δ din <b class="${del>=0?'g':'rr'}">${del>=0?'+':''}${K(del)}</b> lots</span><span class="mut">lot ${D.lot} · row ${D.step}</span><span class="${live?'g':'or'}">${live?'● LIVE '+tms(Date.parse(D.at)):'● '+(D.date||'')+' '+(D.at?tm(Date.parse(D.at)):'')+' (purana)'}</span>`;
+ $('#info').innerHTML=`<span class="px">${Pq(D.px)}</span><span class="${ch>=0?'g':'rr'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</span><span>Δ din <b class="${del>=0?'g':'rr'}">${del>=0?'+':''}${K(del)}</b> lots</span><span class="mut">${D.mcx?'MCX · volume lot mein'+(D.ulot?' (1 lot = '+nf(D.ulot)+' unit)':''):'lot '+D.lot} · row ${D.step}</span><span class="${live?'g':'or'}">${live?'● LIVE '+tms(Date.parse(D.at)):'● '+(D.date||'')+' '+(D.at?tm(Date.parse(D.at)):'')+' (purana)'}</span>`;
 }
 // ───────── main chart ─────────
 function chart(){
@@ -276,7 +276,7 @@ const nKey=()=>String(NT.mult);
 function nUI(){const on=!!NT.sub,dirty=on&&NT.saved&&NT.saved!==nKey();
  $('#nmu').innerHTML=MULTS.map(([m,l])=>`<button data-m="${m}" class="${m===NT.mult?'on':''}">${l}</button>`).join('');
  $('#non').textContent=on?(dirty?'💾 BADLAV SAVE KARO':'🔔 CHALU HAI'):'🔔 CHALU KARO';$('#nts').style.display=$('#nof').style.display=on?'':'none';
- $('#nti').textContent=!pushOK?'is browser mein nahi chalta':on?(dirty?'chalu · badlav abhi save nahi hua':`chalu · paanchon symbol · ${NT.mult}× ya zyada`):'band'}
+ $('#nti').textContent=!pushOK?'is browser mein nahi chalta':on?(dirty?'chalu · badlav abhi save nahi hua':`chalu · aathon symbol · ${NT.mult}× ya zyada`):'band'}
 function nDiagShow(){$('#ndg').textContent=`jaanch: ${BRW} · permission ${'Notification' in window?Notification.permission:'-'} · push ${'PushManager' in window?'haan':'nahi'}`}
 async function nInit(){
  if(!pushOK){nUI();$('#non').disabled=true;nCh(true);nDiagShow();nMsg(AND?'Yeh page kisi app ke andar wale browser mein khula hai, wahan notification nahi chalta. "↗ CHROME MEIN KHOLO" dabao, phir Chrome mein CHALU KARO.':'Is browser mein push notification nahi chalta. iPhone par Safari mein Share → "Add to Home Screen" karke wahan se kholo (iOS 16.4 ya naya).',1);return}
@@ -303,7 +303,7 @@ async function nSave(){
    s=await TO(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k.pub)}),30000,'phone ki push service ne jawab nahi diya')}
   nMsg('4/4 Server par save kar raha hoon…');
   const{r,j}=await tjson('/api/push/sub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sub:s.toJSON(),syms:NT.syms,mult:NT.mult})});if(!r.ok)throw new Error(j.error||('server '+r.status));
-  NT.sub=s;NT.saved=nKey();localStorage.setItem('of_nsaved',NT.saved);nCh(false);nDiag({step:'chalu ho gaya'});nMsg(`Chalu: paanchon symbol, ${NT.mult}× ya zyada. Ab "TEST BHEJO" dabakar jaanch lo ki phone par aata hai.`)
+  NT.sub=s;NT.saved=nKey();localStorage.setItem('of_nsaved',NT.saved);nCh(false);nDiag({step:'chalu ho gaya'});nMsg(`Chalu: aathon symbol (MCX 23:55 tak), ${NT.mult}× ya zyada. Ab "TEST BHEJO" dabakar jaanch lo ki phone par aata hai.`)
  }finally{NT.busy=false;b.disabled=false;b.textContent=bt;nUI()}}
 $('#non').onclick=()=>nSave().catch(e=>{nCh(true);nDiag({step:'galti',err:String(e&&e.message||e).slice(0,160)});nMsg('Chalu nahi hua: '+e.message+'. Dobara dabao; phir bhi na ho to "↗ CHROME MEIN KHOLO" se Chrome mein try karo.',1)});
 $('#nts').onclick=async()=>{if(!NT.sub)return;nMsg('Test bhej raha hoon…');try{const{r,j}=await tjson('/api/push/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:NT.sub.endpoint})});

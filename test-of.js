@@ -106,12 +106,61 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
   const k = await O.parseFut((async function* () { for (const c of chunks) yield c; })(), ['NIFTY', 'BANKNIFTY', 'HDFCBANK'], now);
   ok(k.length === 2 && k[0].key === 'NSE_FO|A' && k[0].lot === 65 && k[1].key === 'NSE_FO|D', 'master: sabse nazdeek FUT; expiry ke din agla; option/EQ nahi');
 }
+// MCX: GOLD / CRUDEOIL / NATURALGAS (volume lot mein, row contract ke tick se chhoti nahi)
+{ ok(O.rowStep(359, 0.1) === 0.1 && O.rowStep(359) === 0.05 && O.rowStep(7191, 1) === 1 && O.rowStep(126075, 1) === 10, 'row tick se chhoti nahi (NATURALGAS 0.10, CRUDEOIL 1, GOLD 10)');
+  ok(O.OF_SYMS.length === 8 && O.OF_NSE.length === 5 && O.OF_MCX.join() === 'GOLD,CRUDEOIL,NATURALGAS' && O.OF_SYMS.slice(0, 5).join() === O.OF_NSE.join(), 'symbol: NSE ke 5 + MCX ke 3 (NSE pehle, purana kram)');
+  const now = Date.parse('2026-12-14T16:00:00Z'), e = (d) => Date.parse(d + 'T00:00:00+05:30');
+  const rows = [{ segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'CRUDEOIL', instrument_key: 'MCX_FO|576264', lot_size: 100, tick_size: 100, expiry: e('2026-12-18'), trading_symbol: 'CRUDEOIL FUT 18 DEC 26' },
+    { segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'CRUDEOIL', instrument_key: 'MCX_FO|580377', lot_size: 100, tick_size: 100, expiry: e('2027-01-19'), trading_symbol: 'CRUDEOIL FUT 19 JAN 27' },
+    { segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'NATURALGAS', instrument_key: 'MCX_FO|578249', lot_size: 1250, tick_size: 10, expiry: e('2026-12-28'), trading_symbol: 'NATURALGAS FUT 28 DEC 26' },
+    { segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'GOLD', instrument_key: 'MCX_FO|559933', lot_size: 1, tick_size: 100, expiry: e('2027-02-05'), trading_symbol: 'GOLD FUT 05 FEB 27' },
+    { segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'GOLD', instrument_key: 'MCX_FO|OLD', lot_size: 1, tick_size: 100, expiry: e('2026-12-14'), trading_symbol: 'GOLD FUT 14 DEC 26' },
+    { segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'CRUDEOILM', instrument_key: 'MCX_FO|M', lot_size: 10, tick_size: 100, expiry: e('2026-12-18') },
+    { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'NIFTY', instrument_key: 'NSE_FO|A', lot_size: 65, expiry: e('2026-12-29') }];
+  const gen = () => (async function* () { yield '[' + rows.map((r) => JSON.stringify(r)).join(',') + ']'; })();
+  const k = await O.parseFut(gen(), O.OF_MCX, now, 'MCX'), by = Object.fromEntries(k.map((x) => [x.s, x]));
+  ok(k.length === 3 && by.CRUDEOIL.key === 'MCX_FO|576264' && by.GOLD.key === 'MCX_FO|559933' && by.NATURALGAS.key === 'MCX_FO|578249', 'MCX master: sabse nazdeek FUT, aaj expire wala nahi, CRUDEOILM nahi');
+  ok(by.CRUDEOIL.lot === 1 && by.CRUDEOIL.ulot === 100 && by.CRUDEOIL.tick === 1 && by.NATURALGAS.tick === 0.1 && by.NATURALGAS.ulot === 1250 && by.GOLD.tick === 1, 'MCX: volume lot mein (book lot 1), ulot = unit, tick paise se rupaye');
+  ok((await O.parseFut(gen(), ['NIFTY', 'CRUDEOIL'], now)).map((x) => x.key).join() === 'NSE_FO|A', 'NSE master MCX ki line nahi leta');
+  const B = new O.OFBook({ s: 'NATURALGAS', key: 'MCX_FO|578249', lot: 1, minStep: 0.1, ulot: 1250, date: '2026-12-14' }), t = Date.parse('2026-12-14T14:00:00+05:30');
+  B.tick({ ltp: 359.1, vol: 100, bid: 359, ask: 359.1, t }, t); B.tick({ ltp: 359.1, vol: 112, bid: 359, ask: 359.1, t: t + 1000 }, t + 1000);
+  ok(B.step === 0.1 && B.bars[0].b === 12 && B.dayJSON(t + 2000).ulot === 1250, 'MCX book: row 0.10, kharid lot mein, ulot din ke data mein');
+  const T9 = (hm) => Date.parse('2026-12-14T' + hm + ':00+05:30'), lv = O.levels({}, 1, null, [{ t: T9('09:00'), h: 130, l: 101 }, { t: T9('09:59'), h: 131, l: 99 }, { t: T9('10:05'), h: 150, l: 90 }]);
+  ok(lv.find((x) => x.k === 'IBH')?.p === 131 && lv.find((x) => x.k === 'IBL')?.p === 99, 'MCX: pehla ghanta 09:00-10:00 (NSE jaisa 09:15 nahi)');
+  const nt = T9('23:00'), M = O.mockBooks(nt, ['CRUDEOIL'])[0], v = O.view(M.dayJSON(nt), M.liveJSON(nt), { n: 900 });
+  ok(v.mcx === true && v.lot === 1 && v.ulot === 100 && v.fp.length > 400 && v.bars[0][0] === T9('09:00') && v.step === 1 && v.syms.includes('GOLD'), 'view: MCX 09:00 se poora din (400 se zyada column), lot 1, row tick wala');
+  const nv = O.view(O.mockBooks(T9('14:30'), ['NIFTY'])[0].dayJSON(T9('14:30')), null, { n: 900 }); ok(nv.mcx === false && nv.lot === 65 && nv.bars[0][0] === T9('09:15'), 'NSE pehle jaisa (09:15, lot 65)');
+}
+// runner ex 'MCX': apni keys cache, apna "bheja", feed par MCX keys
+{ const D = '2026-12-14', now = Date.parse(D + 'T16:00:00+05:30'), got = { sel: [], up: [] }, added = [];
+  const keys = [{ s: 'GOLD', key: 'MCX_FO|559933', lot: 1, ulot: 1, tick: 1, ts: 'GOLD FUT 05 FEB 27' }, { s: 'NATURALGAS', key: 'MCX_FO|578249', lot: 1, ulot: 1250, tick: 0.1, ts: 'NG' }];
+  const sb = { select: async (t, q) => { got.sel.push(q); return /of_keys_mcx/.test(q) ? [{ v: { date: D, list: keys } }] : []; }, upsert: async (t, r) => { got.up.push(...r.map((x) => x.k)); }, patch: async () => {} };
+  const F = { upGet: async () => ({ data: { candles: [['2026-12-11T00:00:00+05:30', 1, 126500, 125000, 126000, 10, 0]] } }), candles: (r) => r.map((x) => [Date.parse(x[0]), x[1], x[2], x[3], x[4], x[5], x[6]]), bars1m: async () => [[Date.parse(D + 'T09:00:00+05:30'), 359, 360, 358.5, 359.6, 85, 0]] };
+  const feed = { add: (k) => added.push(...k), live: () => false, q: new Map() };
+  const R = await O.runner({ sb, F, feed, log: () => {}, now, ex: 'MCX' }); await R.flush();
+  ok(got.sel.some((q) => /k=eq\.of_keys_mcx/.test(q)) && !got.sel.some((q) => /k=eq\.of_keys$/.test(q)) && added.join() === 'MCX_FO|559933,MCX_FO|578249', 'MCX runner: of_keys_mcx se keys, feed par MCX keys');
+  ok(R.books.map((B) => B.s + ':' + B.lot + ':' + B.minStep).join() === 'GOLD:1:1,NATURALGAS:1:0.1' && R.books[1].step === 0.1 && R.books[0].prev?.h === 126500, 'MCX books: lot 1, tick se row, kal ka H/L');
+  ok(got.up.includes('of_day_GOLD') && got.up.includes('of_day_NATURALGAS') && got.up.includes('of_live_GOLD'), 'MCX runner: of_day_/of_live_<SYM> likhta hai');
+  await new Promise((r) => setTimeout(r, 20)); ok(got.sel.some((q) => /of_alert_sent_mcx/.test(q)) && !got.sel.some((q) => /k=eq\.of_alert_sent$/.test(q)), 'MCX ka "bheja" alag key (NSE wale ko nahi mitata)');
+}
 // runner wiring + route + page
 { const fp = fs.readFileSync('./flow_paper.js', 'utf8'), fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
   ok(/OFR\?\.onTick\(keys\)/.test(fp) && /import\('\.\/orderflow\.js'\)/.test(fp) && /OF_OFF/.test(fp) && (fp.match(/OFR\?\.flush\(\)/g) || []).length === 2, 'runner: feed tick order flow ko, fail-soft, band hone par flush');
   ok(/'\/orderflow'/.test(fl) && /'\/api\/orderflow'/.test(fl) && /of_day_/.test(fl) && /of_live_/.test(fl), 'Render: /orderflow page + API');
-  ok(/&n=400`/.test(pg) && /id="fps"/.test(pg) && /#fp\{position:sticky;left:0;top:0/.test(pg) && /data-j="start"/.test(pg) && /data-j="now"/.test(pg) && /addEventListener\('scroll'/.test(pg), 'page: footprint poore din tak khiskta hai (sticky canvas, sirf dikhne wala hissa), SHURU/ABHI button');
+  ok(/&n=900`/.test(pg) && /id="fps"/.test(pg) && /#fp\{position:sticky;left:0;top:0/.test(pg) && /data-j="start"/.test(pg) && /data-j="now"/.test(pg) && /addEventListener\('scroll'/.test(pg), 'page: footprint poore din tak khiskta hai (sticky canvas, sirf dikhne wala hissa), SHURU/ABHI button');
   ok(['#ch', '#fp', '#hm', '#lad', '#abs', '#lvs', '/api/orderflow'].every((s) => pg.includes(s.replace('#', 'id="').replace(/^id="(.*)/, 'id="$1"')) || pg.includes(s)), 'page: chart, footprint, depth, ladder, absorption, levels');
+}
+// MCX run: din mein flow_paper ke feed par, 15:32 se apna connection (Upstox ~2 connection), ticker shaam ko start
+{ const fp = fs.readFileSync('./flow_paper.js', 'utf8'), mx = fs.readFileSync('./ofmcx.js', 'utf8'), tk = fs.readFileSync('./.github/workflows/ticker.yml', 'utf8'), wf = fs.readFileSync('./.github/workflows/ofmcx.yml', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
+  ok(/OFM\.runner\(\{ sb, F, feed, log, ex: 'MCX' \}\)/.test(fp) && /OFRM\?\.onTick\(keys\)/.test(fp) && (fp.match(/OFRM\?\.flush\(\)/g) || []).length === 2 && /OF_MCX_OFF/.test(fp), 'flow_paper: MCX bhi usi feed par (alag connection nahi), band hone par flush');
+  ok(/OFM\.runner\(\{ sb, F, feed, log, ex: 'MCX' \}\)/.test(mx) && /workflows\/ofmcx\.yml\/dispatches/.test(mx) && /of_mcx_state/.test(mx) && /new Feed\(/.test(mx), 'ofmcx.js: apna feed, handoff, din ka haal');
+  ok(/node ofmcx\.js/.test(wf) && /timeout-minutes: 358/.test(wf) && /actions: write/.test(wf) && /group: ofmcx/.test(wf), 'ofmcx.yml: 6 ghante, handoff ke liye actions: write, ek samay ek run');
+  ok(/workflows\/ofmcx\.yml\/runs/.test(tk) && /"\$now" -ge 1000 \] && \[ "\$now" -lt 1820 \]/.test(tk) && /gh workflow run ofmcx\.yml/.test(tk), 'ticker: weekday 15:30-23:50 IST, koi run na ho to MCX start');
+  ok(/ALLS=\['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK','GOLD','CRUDEOIL','NATURALGAS'\]/.test(pg) && /GOLD:'GOLD · MCX'/.test(pg) && /D\.mcx\?/.test(pg), 'page: MCX ke 3 tab, volume lot mein likha');
+  const { MCX, skipReason, ist } = await import('./ofmcx.js'), at = (s) => ist(Date.parse(s));
+  ok(MCX.start === 932 && MCX.end === 1436, 'ofmcx: 15:32 se (optionbuy 15:30, flow_paper 15:20 par feed band) 23:56 tak');
+  ok(skipReason(at('2026-12-19T15:00:00+05:30'), null) === 'weekend' && skipReason(at('2026-12-14T23:58:00+05:30'), null) === 'session khatam' && skipReason(at('2026-12-14T16:00:00+05:30'), { date: '2026-12-14', done: true }) && skipReason(at('2026-12-14T19:00:00+05:30'), { date: '2026-12-14', holiday: true })
+    && skipReason(at('2026-12-15T16:00:00+05:30'), { date: '2026-12-14', holiday: true }) === null && skipReason(at('2026-12-14T16:00:00+05:30'), null) === null, 'ofmcx: weekend / session khatam / aaj poora / chhutti par turant band, warna chalo');
 }
 // phone (devicePixelRatio > 1) par har refresh mein canvas ki oonchai nahi badhni chahiye
 { const pg = fs.readFileSync('./orderflow.html', 'utf8'), src = (pg.match(/function cv\(id,h\)\{.*?return \[x,w,h\]\}/) || [''])[0];

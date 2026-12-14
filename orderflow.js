@@ -19,7 +19,12 @@ const istDate = (t) => new Date(t + 19800e3).toISOString().slice(0, 10);
 const openOf = (t) => Date.parse(istDate(t) + 'T09:15:00+05:30');
 const mFloor = (t) => t - (t % 60e3); // IST offset (5:30) minute ka gunaj hai, to UTC minute = IST minute
 
-export const OF_SYMS = ['NIFTY', 'BANKNIFTY', 'HDFCBANK', 'RELIANCE', 'ICICIBANK'];
+export const OF_NSE = ['NIFTY', 'BANKNIFTY', 'HDFCBANK', 'RELIANCE', 'ICICIBANK']; // flow_paper.js ke feed se, 09:15-15:30
+export const OF_MCX = ['GOLD', 'CRUDEOIL', 'NATURALGAS']; // ofmcx.js (alag run aur feed), 09:00-23:55 IST
+export const OF_SYMS = [...OF_NSE, ...OF_MCX];
+// MCX: feed ka volume (vtt) aur candle volume pehle se LOT mein aata hai (NSE mein quantity), isliye book lot = 1; ulot = ek lot mein kitni unit
+export const OF_EX = { NSE: { seg: 'NSE_FO', master: 'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz', syms: OF_NSE },
+  MCX: { seg: 'MCX_FO', master: 'https://assets.upstox.com/market-quote/instruments/exchange/MCX.json.gz', syms: OF_MCX, inLots: true } };
 export const OF = { depEvery: 5e3, depKeep: 10 * 60e3, bigKeep: 30 * 60e3, absMult: 2, absDelta: 0.25, absLook: 30, absMin: 10, fwdMin: 15, bigMult: 15, bigLook: 60, bigMin: 10 };
 export const OF_NOTES = [
   'Kharid/bikri ANDAAZA hai: Upstox har sauda alag nahi bhejta. Do tick ke beech ka naya volume us tick ke bhav par gina: pichhle ask par ya upar = kharid, pichhle bid par ya neeche = bikri, beech mein = bhav ki disha.',
@@ -31,12 +36,13 @@ export const OF_NOTES = [
 
 // footprint row: bhav ka ~0.01% (NIFTY 26,000 -> 2.5, BANKNIFTY -> 5, Rs 1,000 ka stock -> 0.1)
 const STEPS = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100];
-export function rowStep(px) { const w = px * 1e-4; let best = STEPS[0]; for (const s of STEPS) if (Math.abs(Math.log(s / w)) < Math.abs(Math.log(best / w))) best = s; return best; }
+// min = contract ka tick (NATURALGAS ₹0.10): row tick se chhoti ho to aadhi rows hamesha khaali rehti
+export function rowStep(px, min = 0) { const w = px * 1e-4, ok = STEPS.filter((s) => s >= min - 1e-9), S = ok.length ? ok : [STEPS[STEPS.length - 1]]; let best = S[0]; for (const s of S) if (Math.abs(Math.log(s / w)) < Math.abs(Math.log(best / w))) best = s; return best; }
 
 // ───────────────────────── collector (runner mein, feed ke har tick par) ─────────────────────────
 export class OFBook {
-  constructor({ s, key, lot = 1, step = null, date, prev = null }) {
-    Object.assign(this, { s, key, lot, step, date, prev });
+  constructor({ s, key, lot = 1, step = null, date, prev = null, minStep = 0, ulot = null }) {
+    Object.assign(this, { s, key, lot, step, date, prev, minStep, ulot }); // minStep = contract ka tick (row isse chhoti nahi)
     this.bars = []; this.dep = []; this.big = []; this.dvs = []; this.thr = 0;
     this.v0 = null; this.px = 0; this.bid = 0; this.ask = 0; this.side = 0; this.lastDep = 0; this.q = null; this.ticks = 0; this.trades = 0;
   }
@@ -49,7 +55,7 @@ export class OFBook {
   tick(r, now = Date.now()) {
     if (!(r?.ltp > 0)) return;
     this.q = r; this.ticks++;
-    if (!this.step) this.step = rowStep(r.ltp);
+    if (!this.step) this.step = rowStep(r.ltp, this.minStep);
     const t = fin(r.t) && Math.abs(r.t - now) < 120e3 ? r.t : now;
     if (r.lvl?.length && now - this.lastDep >= OF.depEvery) {
       this.lastDep = now; this.dep.push([now, r.lvl.map((l) => l.map((x) => r2(x))), r.bq || 0, r.aq || 0]);
@@ -78,7 +84,7 @@ export class OFBook {
   seed(c1m, now = Date.now()) {
     const have = new Set(this.bars.map((b) => b.t)), cut = mFloor(now), day = this.date;
     for (const c of c1m || []) { if (!(c[5] > 0) || c[0] >= cut || have.has(c[0]) || istDate(c[0]) !== day) continue;
-      if (!this.step) this.step = rowStep(c[4]);
+      if (!this.step) this.step = rowStep(c[4], this.minStep);
       this.bars.push({ t: c[0], o: c[1], h: c[2], l: c[3], c: c[4], v: c[5], b: 0, s: 0, fp: null }); }
     this.bars.sort((a, b) => a.t - b.t);
   }
@@ -86,7 +92,7 @@ export class OFBook {
     if (!d || d.date !== this.date || d.key !== this.key || !Array.isArray(d.bars)) return false;
     this.bars = d.bars.map(unpackBar).filter(Boolean); if (d.step) this.step = d.step; if (d.prev) this.prev = d.prev; return true;
   }
-  dayJSON(now = Date.now()) { return { v: 1, s: this.s, key: this.key, lot: this.lot, step: this.step, date: this.date, prev: this.prev, at: new Date(now).toISOString(), bars: this.bars.filter((b) => b.v > 0).map(packBar) }; }
+  dayJSON(now = Date.now()) { return { v: 1, s: this.s, key: this.key, lot: this.lot, ulot: this.ulot, step: this.step, date: this.date, prev: this.prev, at: new Date(now).toISOString(), bars: this.bars.filter((b) => b.v > 0).map(packBar) }; }
   liveJSON(now = Date.now()) {
     const q = this.q || {};
     return { v: 1, s: this.s, key: this.key, lot: this.lot, step: this.step, date: this.date, at: new Date(now).toISOString(), qt: q.t || null,
@@ -159,7 +165,7 @@ export function levels(P, step, prev, bars = []) {
     for (const k of pick) out.push({ k: 'HVN', p: r2(k * step), v: Math.round(tot(k)), pct: Math.round((100 * tot(k)) / pv) });
   }
   if (prev && fin(prev.h)) out.push({ k: 'PDH', p: prev.h }, { k: 'PDL', p: prev.l }, { k: 'PDC', p: prev.c });
-  if (bars.length) { const o = openOf(bars[0].t), ib = bars.filter((b) => b.t < o + 60 * 60e3);
+  if (bars.length) { const o = Math.min(openOf(bars[0].t), bars[0].t), ib = bars.filter((b) => b.t < o + 60 * 60e3);
     if (bars[bars.length - 1].t >= o + 60 * 60e3 && ib.length) out.push({ k: 'IBH', p: Math.max(...ib.map((b) => b.h)) }, { k: 'IBL', p: Math.min(...ib.map((b) => b.l)) }); }
   return out;
 }
@@ -192,13 +198,13 @@ export function absorptions(bars, step, prev, o = {}) {
 // page ke liye poora hisaab: tf = candle minute (1/3/5), rm = row guna (1/2/4), n = kitni candles ka footprint
 export function view(day, live, o = {}) {
   if (!day && !live) return { empty: true };
-  const tf = [1, 3, 5, 15].includes(+o.tf) ? +o.tf : 1, rm = [1, 2, 4, 8].includes(+o.rm) ? +o.rm : 1, n = Math.min(400, Math.max(4, +o.n || 30)); // 400 = poora din (1-min par ~375 column)
+  const tf = [1, 3, 5, 15].includes(+o.tf) ? +o.tf : 1, rm = [1, 2, 4, 8].includes(+o.rm) ? +o.rm : 1, n = Math.min(900, Math.max(4, +o.n || 30)); // 900 = poora din (1-min par NSE ~375, MCX ~895 column)
   const step0 = day?.step || live?.step || 1, step = step0 * rm, bars1 = mergeBars(day, live), prev = day?.prev || null;
   if (!bars1.length) return { empty: true, date: day?.date || live?.date || null };
   const B = aggBars(bars1, tf), P0 = profile(bars1, step0), P = regroup(P0, rm);
   const px = live?.px || bars1[bars1.length - 1]?.c || null;
   return {
-    s: day?.s || live?.s, key: day?.key || live?.key, lot: day?.lot || live?.lot || 1, date: day?.date || live?.date, tf, rm, step, step0, at: live?.at || day?.at || null, qt: live?.qt || null,
+    s: day?.s || live?.s, key: day?.key || live?.key, lot: day?.lot || live?.lot || 1, ulot: day?.ulot || null, mcx: OF_MCX.includes(day?.s || live?.s), date: day?.date || live?.date, tf, rm, step, step0, at: live?.at || day?.at || null, qt: live?.qt || null,
     px, bid: live?.bid || null, ask: live?.ask || null, cp: live?.cp || null, lvl: live?.lvl || null, bq: live?.bq || 0, aq: live?.aq || 0, prev,
     bars: B.map((b) => [b.t, r2(b.o), r2(b.h), r2(b.l), r2(b.c), Math.round(b.v), Math.round(b.b), Math.round(b.s), b.part ? 1 : 0, b.bq || 0, b.aq || 0]),
     fp: B.slice(-n).map((b) => [b.t, b.part && !Object.keys(b.fp || {}).length ? null : Object.entries(regroup(b.fp, rm) || {}).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1])]).sort((a, c) => c[0] - a[0])]),
@@ -210,13 +216,15 @@ export function view(day, live, o = {}) {
 
 // ───────────────────────── mock (FLOW_MOCK=1, page aur tests) ─────────────────────────
 export function mockBooks(now = Date.now(), syms = OF_SYMS) {
-  const date = istDate(now), o = Date.parse(date + 'T09:15:00+05:30'), end = Math.min(now, o + 375 * 60e3), out = [];
-  const base = { NIFTY: 26050, BANKNIFTY: 59200, HDFCBANK: 1005, RELIANCE: 1548, ICICIBANK: 1402 }, lots = { NIFTY: 65, BANKNIFTY: 30, HDFCBANK: 550, RELIANCE: 500, ICICIBANK: 700 };
+  const date = istDate(now), out = [];
+  const base = { NIFTY: 26050, BANKNIFTY: 59200, HDFCBANK: 1005, RELIANCE: 1548, ICICIBANK: 1402, GOLD: 126000, CRUDEOIL: 7190, NATURALGAS: 359 }, lots = { NIFTY: 65, BANKNIFTY: 30, HDFCBANK: 550, RELIANCE: 500, ICICIBANK: 700, GOLD: 1, CRUDEOIL: 1, NATURALGAS: 1 };
+  const ticks = { GOLD: 1, CRUDEOIL: 1, NATURALGAS: 0.1 };
   syms.forEach((s) => {
+    const mcx = OF_MCX.includes(s), o = Date.parse(date + (mcx ? 'T09:00:00+05:30' : 'T09:15:00+05:30')), end = Math.min(now, o + (mcx ? 895 : 375) * 60e3);
     const si = Math.max(0, OF_SYMS.indexOf(s)); let seed = 7 + si * 101; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const p0 = base[s] || 1000, tick = p0 > 5000 ? 0.1 : 0.05, B = new OFBook({ s, key: 'NSE_FO|MOCK' + s, lot: lots[s] || 100, date, prev: { h: r2(p0 * 1.004), l: r2(p0 * 0.993), c: r2(p0 * 0.999) } });
+    const p0 = base[s] || 1000, tick = ticks[s] || (p0 > 5000 ? 0.1 : 0.05), B = new OFBook({ s, key: (mcx ? 'MCX_FO|MOCK' : 'NSE_FO|MOCK') + s, lot: lots[s] || 100, minStep: mcx ? tick : 0, ulot: mcx ? { GOLD: 1, CRUDEOIL: 100, NATURALGAS: 1250 }[s] : null, date, prev: { h: r2(p0 * 1.004), l: r2(p0 * 0.993), c: r2(p0 * 0.999) } });
     const c1m = []; let px = p0, vol = 1e5;
-    for (let t = o; t < o + 20 * 60e3 && t < end; t += 60e3) { const a = px; px = Math.round((px * (1 + (rnd() - 0.5) * 0.0016)) / tick) * tick; c1m.push([t, a, Math.max(a, px) * 1.0003, Math.min(a, px) * 0.9997, px, 4000 + Math.round(rnd() * 3000), 0]); vol += 5000; }
+    for (let t = o; t < o + 20 * 60e3 && t < end; t += 60e3) { const a = px; px = Math.round((px * (1 + (rnd() - 0.5) * 0.0016)) / tick) * tick; c1m.push([t, a, Math.max(a, px) * 1.0003, Math.min(a, px) * 0.9997, px, mcx ? 20 + Math.round(rnd() * 60) : 4000 + Math.round(rnd() * 3000), 0]); vol += mcx ? 40 : 5000; }
     B.seed(c1m, o + 20 * 60e3);
     let side = 1;
     for (let t = o + 20 * 60e3; t < end; t += 1500) {
@@ -236,19 +244,21 @@ export function mockBooks(now = Date.now(), syms = OF_SYMS) {
 }
 
 // ───────────────────────── runner (flow_paper.js ke andar; fail-soft) ─────────────────────────
-const MASTER = 'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz';
-// NSE_FO futures (sabse nazdeek expiry; expiry ke din agla) — OF_SYMS ke liye
-export async function futKeys(syms = OF_SYMS, now = Date.now(), fetchFn = globalThis.fetch) {
-  const zlib = await import('node:zlib'), { Readable } = await import('node:stream');
-  const r = await fetchFn(MASTER); if (!r.ok) throw new Error('instrument master ' + r.status);
+// futures (sabse nazdeek expiry; expiry ke din agla). ex = NSE (NSE_FO) ya MCX (MCX_FO)
+export async function futKeys(syms = OF_NSE, now = Date.now(), fetchFn = globalThis.fetch, ex = 'NSE') {
+  const zlib = await import('node:zlib'), { Readable } = await import('node:stream'), E = OF_EX[ex];
+  const r = await fetchFn(E.master); if (!r.ok) throw new Error('instrument master ' + r.status);
   const gz = Readable.fromWeb(r.body).pipe(zlib.createGunzip()); gz.setEncoding('utf8');
-  return parseFut(gz, syms, now);
+  return parseFut(gz, syms, now, ex);
 }
-export async function parseFut(chunks, syms = OF_SYMS, now = Date.now()) {
-  const want = new Set(syms), t0 = Date.parse(istDate(now) + 'T00:00:00+05:30') + 864e5, best = new Map(), isFut = /"instrument_type"\s*:\s*"FUT"/;
+export async function parseFut(chunks, syms = OF_NSE, now = Date.now(), ex = 'NSE') {
+  const E = OF_EX[ex], want = new Set(syms), t0 = Date.parse(istDate(now) + 'T00:00:00+05:30') + 864e5, best = new Map(), isFut = /"instrument_type"\s*:\s*"FUT"/;
   const take = (s) => { if (!isFut.test(s)) return; let x; try { x = JSON.parse(s); } catch { return; }
-    if (x.segment !== 'NSE_FO' || !want.has(x.underlying_symbol) || !(x.expiry >= t0)) return;
-    const c = best.get(x.underlying_symbol); if (!c || x.expiry < c.exp) best.set(x.underlying_symbol, { s: x.underlying_symbol, key: x.instrument_key, lot: x.lot_size, exp: x.expiry, ts: x.trading_symbol }); };
+    if (x.segment !== E.seg || !want.has(x.underlying_symbol) || !(x.expiry >= t0)) return;
+    const c = best.get(x.underlying_symbol); if (c && x.expiry >= c.exp) return;
+    // MCX tick_size paise mein (100 = ₹1, NATURALGAS 10 = ₹0.10); volume lot mein aata hai
+    best.set(x.underlying_symbol, E.inLots ? { s: x.underlying_symbol, key: x.instrument_key, lot: 1, ulot: x.lot_size, tick: (+x.tick_size || 0) / 100, exp: x.expiry, ts: x.trading_symbol }
+      : { s: x.underlying_symbol, key: x.instrument_key, lot: x.lot_size, exp: x.expiry, ts: x.trading_symbol }); };
   let buf = '';
   for await (const ch of chunks) { buf += ch; let s = 0, i; while ((i = buf.indexOf('}', s)) >= 0) { const j = buf.lastIndexOf('{', i); if (j >= s) take(buf.slice(j, i + 1)); s = i + 1; } buf = buf.slice(s); }
   return syms.map((s) => best.get(s)).filter(Boolean);
@@ -289,9 +299,9 @@ export function alertText(x) {
     tag: x.id, url: '/orderflow?s=' + x.s };
 }
 // subscription (push_subs) har minute, VAPID key (lab_kv push_vapid) har 10 min. Fail-soft: notification na jaaye to bhi runner chalta rahe.
-export function pusher({ sb, books, date, log = console.log, W }) {
+export function pusher({ sb, books, date, log = console.log, W, sentKey = 'of_alert_sent' }) {
   const S = { keys: null, kAt: 0, subs: [], sAt: 0, sent: new Set(), ready: false };
-  const load = sb.select('lab_kv', 'select=v&k=eq.of_alert_sent').then((r) => { const v = r?.[0]?.v; if (v?.date === date) for (const id of v.ids || []) S.sent.add(id); }).catch(() => {}).finally(() => { S.ready = true; });
+  const load = sb.select('lab_kv', 'select=v&k=eq.' + sentKey).then((r) => { const v = r?.[0]?.v; if (v?.date === date) for (const id of v.ids || []) S.sent.add(id); }).catch(() => {}).finally(() => { S.ready = true; });
   async function tick(now = Date.now()) {
     if (!S.ready) await load;
     if (now - S.sAt > 60e3) { S.subs = (await sb.select('push_subs', 'select=endpoint,p256dh,auth,syms,mult&fails=lt.5')) || []; S.sAt = now; }
@@ -301,10 +311,10 @@ export function pusher({ sb, books, date, log = console.log, W }) {
     const al = books.flatMap((B) => { try { return alertsOf(B, now, S.sent); } catch (e) { log('[of] alert', B.s, e.message); return []; } });
     if (!al.length) return [];
     for (const x of al) S.sent.add(x.id); // pehle hi mark: dobara na jaaye (restart par bhi)
-    sb.upsert('lab_kv', [{ k: 'of_alert_sent', v: { date, ids: [...S.sent].slice(-500) }, updated_at: new Date().toISOString() }], 'k').catch(() => {});
+    sb.upsert('lab_kv', [{ k: sentKey, v: { date, ids: [...S.sent].slice(-500) }, updated_at: new Date().toISOString() }], 'k').catch(() => {});
     let n = 0;
     for (const x of al) { const msg = alertText(x);
-      for (const s of S.subs) { if (s.dead || x.a.x < (s.mult || OF.bigMult)) continue; // paanchon symbol sabko; sirf guna ki seema apni
+      for (const s of S.subs) { if (s.dead || x.a.x < (s.mult || OF.bigMult)) continue; // saare symbol sabko; sirf guna ki seema apni
         try { const st = await W.sendPush(s, msg, S.keys); if (st === 404 || st === 410) { s.dead = true; await sb.patch('push_subs', 'endpoint=eq.' + encodeURIComponent(s.endpoint), { fails: 99 }).catch(() => {}); } else if (st >= 400) log('[of] push', st); else n++; }
         catch (e) { log('[of] push fail', e.message); } } }
     S.subs = S.subs.filter((s) => !s.dead);
@@ -314,15 +324,16 @@ export function pusher({ sb, books, date, log = console.log, W }) {
   return { tick, S };
 }
 // sb, F (flow.js: upGet, candles, bars1m), feed (upstox_feed Feed). Lauta: { onTick(keys), flush(), books }
-export async function runner({ sb, F, feed, log = console.log, now = Date.now() }) {
-  const date = istDate(now);
+// ex: NSE (flow_paper.js, default) ya MCX (ofmcx.js). Dono ke contract aur "bheja" alag key mein, taaki ek doosre ko na mitayein.
+export async function runner({ sb, F, feed, log = console.log, now = Date.now(), ex = 'NSE' }) {
+  const date = istDate(now), E = OF_EX[ex], kk = ex === 'NSE' ? 'of_keys' : 'of_keys_' + ex.toLowerCase();
   let keys = null;
-  try { const v = (await sb.select('lab_kv', 'select=v&k=eq.of_keys'))?.[0]?.v; if (v?.date === date && v.list?.length) keys = v.list; } catch {}
-  if (!keys) { keys = await futKeys(OF_SYMS, now); if (keys.length) sb.upsert('lab_kv', [{ k: 'of_keys', v: { date, list: keys }, updated_at: new Date().toISOString() }], 'k').catch(() => {}); }
+  try { const v = (await sb.select('lab_kv', 'select=v&k=eq.' + kk))?.[0]?.v; if (v?.date === date && v.list?.length) keys = v.list; } catch {}
+  if (!keys) { keys = await futKeys(E.syms, now, globalThis.fetch, ex); if (keys.length) sb.upsert('lab_kv', [{ k: kk, v: { date, list: keys }, updated_at: new Date().toISOString() }], 'k').catch(() => {}); }
   if (!keys.length) throw new Error('futures keys nahi mile');
   const books = [], byKey = new Map(), from = new Date(Date.parse(date + 'T00:00:00+05:30') - 12 * 864e5).toISOString().slice(0, 10);
   for (const k of keys) {
-    const B = new OFBook({ s: k.s, key: k.key, lot: k.lot, date });
+    const B = new OFBook({ s: k.s, key: k.key, lot: k.lot, date, minStep: k.tick || 0, ulot: k.ulot || null });
     try { const d = F.candles((await F.upGet(`/v3/historical-candle/${encodeURIComponent(k.key)}/days/1/${date}/${from}`)).data?.candles).filter((c) => istDate(c[0]) < date).sort((a, b) => a[0] - b[0]).pop();
       if (d) B.prev = { h: d[2], l: d[3], c: d[4] }; } catch (e) { log('[of] kal ka H/L', k.s, e.message); }
     try { B.restore((await sb.select('lab_kv', 'select=v&k=eq.of_day_' + k.s))?.[0]?.v); } catch {}
@@ -340,7 +351,7 @@ export async function runner({ sb, F, feed, log = console.log, now = Date.now() 
   tl.unref?.(); td.unref?.(); pubDay();
   // har minute band hone ke ~2 sec baad: naye gole par notification
   let P = null, busyA = false, lastM = 0;
-  try { P = pusher({ sb, books, date, log, W: await import('./webpush.js') }); } catch (e) { log('[of] push band', e.message); }
+  try { P = pusher({ sb, books, date, log, W: await import('./webpush.js'), sentKey: ex === 'NSE' ? 'of_alert_sent' : 'of_alert_sent_' + ex.toLowerCase() }); } catch (e) { log('[of] push band', e.message); }
   const ta = setInterval(() => { const t = Date.now(), m = Math.floor(t / 60e3); if (!P || busyA || m === lastM || t % 60e3 < 2000) return; lastM = m; busyA = true;
     P.tick(t).catch((e) => log('[of] push', e.message)).finally(() => { busyA = false; }); }, 1000);
   ta.unref?.();
