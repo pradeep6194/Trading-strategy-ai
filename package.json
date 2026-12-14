@@ -8,6 +8,6 @@
     "start": "node server.js",
     "research": "node workers/research.js",
     "paper": "node workers/paper.js",
-    "test": "node test.js && node test-discovery.js && node test-options.js && node test-power.js && node test-factors.js && node test-live.js && node ob_test.js && node test-obreplay.js && node test-flow.js && node test-feed.js && node test-of.js && node test-ofsig.js && node test-predict.js && node test-absorb.js"
+    "test": "node test.js && node test-discovery.js && node test-options.js && node test-power.js && node test-factors.js && node test-live.js && node ob_test.js && node test-obreplay.js && node test-flow.js && node test-feed.js && node test-of.js && node test-ofsig.js && node test-predict.js && node test-absorb.js && node test-push.js"
   }
 }

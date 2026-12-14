@@ -20,7 +20,7 @@ const openOf = (t) => Date.parse(istDate(t) + 'T09:15:00+05:30');
 const mFloor = (t) => t - (t % 60e3); // IST offset (5:30) minute ka gunaj hai, to UTC minute = IST minute
 
 export const OF_SYMS = ['NIFTY', 'BANKNIFTY', 'HDFCBANK', 'RELIANCE', 'ICICIBANK'];
-export const OF = { depEvery: 5e3, depKeep: 10 * 60e3, bigKeep: 30 * 60e3, absMult: 2, absDelta: 0.25, absLook: 30, absMin: 10, fwdMin: 15 };
+export const OF = { depEvery: 5e3, depKeep: 10 * 60e3, bigKeep: 30 * 60e3, absMult: 2, absDelta: 0.25, absLook: 30, absMin: 10, fwdMin: 15, bigMult: 15, bigLook: 60, bigMin: 10 };
 export const OF_NOTES = [
   'Kharid/bikri ANDAAZA hai: Upstox har sauda alag nahi bhejta. Do tick ke beech ka naya volume us tick ke bhav par gina: pichhle ask par ya upar = kharid, pichhle bid par ya neeche = bikri, beech mein = bhav ki disha.',
   'Depth sirf 5 level ki hai (Upstox full mode). Heatmap poora order book nahi, bhav ke aas-paas ki patli patti hai.',
@@ -203,7 +203,7 @@ export function view(day, live, o = {}) {
     bars: B.map((b) => [b.t, r2(b.o), r2(b.h), r2(b.l), r2(b.c), Math.round(b.v), Math.round(b.b), Math.round(b.s), b.part ? 1 : 0, b.bq || 0, b.aq || 0]),
     fp: B.slice(-n).map((b) => [b.t, b.part && !Object.keys(b.fp || {}).length ? null : Object.entries(regroup(b.fp, rm) || {}).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1])]).sort((a, c) => c[0] - a[0])]),
     prof: Object.entries(P).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1]), Math.round(x[2])]).sort((a, c) => a[0] - c[0]),
-    lv: levels(P0, step0, prev, bars1), abs: absorptions(bars1, step0, prev), big: live?.big || [], dep: live?.dep || [],
+    lv: levels(P0, step0, prev, bars1), abs: absorptions(bars1, step0, prev), bp: bigPrints(bars1, step0, { lot: day?.lot || live?.lot || 1 }), big: live?.big || [], dep: live?.dep || [],
     stat: { bars: bars1.length, fpBars: bars1.filter((b) => b.fp).length, ticks: live?.ticks || 0, trades: live?.trades || 0 }, notes: OF_NOTES, syms: OF_SYMS,
   };
 }
@@ -253,6 +253,66 @@ export async function parseFut(chunks, syms = OF_SYMS, now = Date.now()) {
   for await (const ch of chunks) { buf += ch; let s = 0, i; while ((i = buf.indexOf('}', s)) >= 0) { const j = buf.lastIndexOf('{', i); if (j >= s) take(buf.slice(j, i + 1)); s = i + 1; } buf = buf.slice(s); }
   return syms.map((s) => best.get(s)).filter(Boolean);
 }
+// ───────────────────────── bada sauda (ek bhav par ek minute mein bahut zyada) ─────────────────────────
+// Footprint ki ek row (ek bhav, ek minute) mein ek taraf (aggressive kharid ya bikri) ka volume, pichhle 60 minute ke
+// "har minute ki sabse badi row" ke median ka kitna guna. Jaise 14 Dec 12:06 NIFTY: 25,892.5 par 980 lot bikri = 82 guna.
+// Sirf 1-min footprint wale minute (REST minute mein kharid/bikri ka bantwara nahi). Har minute ki sirf sabse badi row.
+// side: buy/sell = ek taraf; both = saamne wali taraf bhi kam se kam ek-tihaai (dono taraf bada sauda).
+export function bigPrints(bars, step, o = {}) {
+  const look = o.look ?? OF.bigLook, minN = o.min ?? OF.bigMin, kmin = o.mult ?? OF.bigMult, lot = o.lot || 1, out = [], mc = [];
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i]; let best = null;
+    if (b.fp) for (const [k, x] of Object.entries(b.fp)) { const q = Math.max(x[0], x[1]); if (!best || q > best.q) best = { k: +k, q, buy: x[0] >= x[1], o: Math.min(x[0], x[1]) }; }
+    mc.push(best ? best.q : null);
+    if (!best) continue;
+    const pr = mc.slice(Math.max(0, i - look), i).filter((x) => x != null); if (pr.length < minN) continue;
+    const m = Math.max(median(pr), lot), x = best.q / m; if (x < kmin) continue;
+    out.push({ t: b.t, side: best.o * 3 >= best.q ? 'both' : best.buy ? 'buy' : 'sell', p: r2(best.k * step), q: Math.round(best.q), o: Math.round(best.o), x: r2(x), med: Math.round(m), vol: Math.round(b.v), d: Math.round(b.b - b.s), c: r2(b.c) });
+  }
+  return out;
+}
+// ───────────────────────── notification: bada sauda hote hi ─────────────────────────
+// Sirf poore ho chuke minute, pichhle 5 minute ke, jo pehle na bheje hon. Wahi bigPrints() jo page ki "aaj ke bade saude" list banata hai.
+export function alertsOf(B, now, sent = new Set()) {
+  const bars = mergeBars(B.dayJSON(now), null);
+  return bigPrints(bars, B.step, { lot: B.lot }).map((a) => ({ id: B.s + '|' + a.t + '|big', s: B.s, lot: B.lot, a }))
+    .filter((x) => x.a.t + 60e3 <= now && x.a.t >= now - 5 * 60e3 && !sent.has(x.id));
+}
+const hm = (t) => new Date(t + 19800e3).toISOString().slice(11, 16);
+const lotsOf = (q, lot) => { const l = q / (lot || 1); return l >= 10 ? Math.round(l) : +l.toFixed(1); };
+const inr = (v) => Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+export function alertText(x) {
+  const a = x.a, L = (q) => inr(lotsOf(q, x.lot)), sg = (v) => (v >= 0 ? '+' : '−') + L(Math.abs(v));
+  const [em, nm] = a.side === 'buy' ? ['🟢', 'kharid'] : a.side === 'sell' ? ['🔴', 'bikri'] : ['🟡', 'dono taraf'];
+  return { title: `${em} ${x.s} FUT · BADA SAUDA (${nm}) · ${hm(a.t)}`,
+    body: `${L(a.q)} lot ek hi bhav ${inr(a.p)} par ${a.side === 'both' ? 'aggressive sauda (saamne bhi ' + L(a.o) + ')' : 'aggressive ' + nm + ' (saamne ' + L(a.o) + ')'} · aam se ${Math.round(a.x)} guna (pichhle 60 min ka median ${L(a.med)} lot) · minute volume ${L(a.vol)} lot, delta ${sg(a.d)}, close ${inr(a.c)}. Sirf jaankari, trade signal nahi.`,
+    tag: x.id, url: '/orderflow?s=' + x.s };
+}
+// subscription (push_subs) har minute, VAPID key (lab_kv push_vapid) har 10 min. Fail-soft: notification na jaaye to bhi runner chalta rahe.
+export function pusher({ sb, books, date, log = console.log, W }) {
+  const S = { keys: null, kAt: 0, subs: [], sAt: 0, sent: new Set(), ready: false };
+  const load = sb.select('lab_kv', 'select=v&k=eq.of_alert_sent').then((r) => { const v = r?.[0]?.v; if (v?.date === date) for (const id of v.ids || []) S.sent.add(id); }).catch(() => {}).finally(() => { S.ready = true; });
+  async function tick(now = Date.now()) {
+    if (!S.ready) await load;
+    if (now - S.sAt > 60e3) { S.subs = (await sb.select('push_subs', 'select=endpoint,p256dh,auth,syms,mult&fails=lt.5')) || []; S.sAt = now; }
+    if (!S.subs.length) return [];
+    if (!S.keys || now - S.kAt > 600e3) { S.keys = (await sb.select('lab_kv', 'select=v&k=eq.push_vapid'))?.[0]?.v || null; S.kAt = now; }
+    if (!S.keys?.pub) return [];
+    const al = books.flatMap((B) => { try { return alertsOf(B, now, S.sent); } catch (e) { log('[of] alert', B.s, e.message); return []; } });
+    if (!al.length) return [];
+    for (const x of al) S.sent.add(x.id); // pehle hi mark: dobara na jaaye (restart par bhi)
+    sb.upsert('lab_kv', [{ k: 'of_alert_sent', v: { date, ids: [...S.sent].slice(-500) }, updated_at: new Date().toISOString() }], 'k').catch(() => {});
+    let n = 0;
+    for (const x of al) { const msg = alertText(x);
+      for (const s of S.subs) { if (s.dead || !(s.syms || []).includes(x.s) || x.a.x < (s.mult || OF.bigMult)) continue;
+        try { const st = await W.sendPush(s, msg, S.keys); if (st === 404 || st === 410) { s.dead = true; await sb.patch('push_subs', 'endpoint=eq.' + encodeURIComponent(s.endpoint), { fails: 99 }).catch(() => {}); } else if (st >= 400) log('[of] push', st); else n++; }
+        catch (e) { log('[of] push fail', e.message); } } }
+    S.subs = S.subs.filter((s) => !s.dead);
+    log('[of] notification:', al.map((x) => x.id).join(', '), '·', n, 'bheje');
+    return al;
+  }
+  return { tick, S };
+}
 // sb, F (flow.js: upGet, candles, bars1m), feed (upstox_feed Feed). Lauta: { onTick(keys), flush(), books }
 export async function runner({ sb, F, feed, log = console.log, now = Date.now() }) {
   const date = istDate(now);
@@ -278,9 +338,15 @@ export async function runner({ sb, F, feed, log = console.log, now = Date.now() 
   const tl = setInterval(() => { if (busyL || !feed.live()) return; busyL = true; pubLive().finally(() => { busyL = false; }); }, 5e3);
   const td = setInterval(() => { if (busyD) return; busyD = true; pubDay().finally(() => { busyD = false; }); }, 60e3);
   tl.unref?.(); td.unref?.(); pubDay();
+  // har minute band hone ke ~2 sec baad: naye gole par notification
+  let P = null, busyA = false, lastM = 0;
+  try { P = pusher({ sb, books, date, log, W: await import('./webpush.js') }); } catch (e) { log('[of] push band', e.message); }
+  const ta = setInterval(() => { const t = Date.now(), m = Math.floor(t / 60e3); if (!P || busyA || m === lastM || t % 60e3 < 2000) return; lastM = m; busyA = true;
+    P.tick(t).catch((e) => log('[of] push', e.message)).finally(() => { busyA = false; }); }, 1000);
+  ta.unref?.();
   return {
     books,
     onTick(ks) { const t = Date.now(); for (const k of ks) { const B = byKey.get(k); if (B) B.tick(feed.q.get(k), t); } },
-    async flush() { clearInterval(tl); clearInterval(td); await pubDay(); await pubLive(); },
+    async flush() { clearInterval(tl); clearInterval(td); clearInterval(ta); await pubDay(); await pubLive(); },
   };
 }
