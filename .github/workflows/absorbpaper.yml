@@ -1,0 +1,32 @@
+name: absorb-paper
+
+# PAPER ONLY. /absorb page: "absorption + context" (FULL) niyam NIFTY aur BANKNIFTY front futures par (absorb.js).
+# Har minute Upstox se aaj ke 1-min bars, wahi niyam jo backtest mein chala. Table absorb_trades, report lab_kv absorb_paper. Koi order nahi.
+# Start: ticker.yml (weekday 08:40 IST se) — koi run active na ho aur aaj success se khatam na hua ho. 15:31 IST par band.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: absorbpaper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # 6 ghante ki limit: ~5h45m par khud naya run dispatch (handoff); naya run din ke bars se wahi trades dobara bana leta hai
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node absorb.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

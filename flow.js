@@ -296,7 +296,7 @@ function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, id
 
 // ───────────────────────── http ─────────────────────────
 const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url)), RANKS_PAGE = fs.readFileSync(new URL('./ranks.html', import.meta.url)), OF_PAGE = fs.readFileSync(new URL('./orderflow.html', import.meta.url));
-const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url));
+const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url)), ABSORB_PAGE = fs.readFileSync(new URL('./absorb.html', import.meta.url));
 const PRC = new Map(); // /predict: index -> { at, rows, p } (roz ke close, 6 ghante cache; sirf page khulne par Upstox se)
 async function predRows(PM, s) {
   const c = PRC.get(s), now = Date.now(); if (c?.rows && now - c.at < 6 * 36e5) return c.rows; if (c?.p) return c.p;
@@ -325,6 +325,10 @@ export async function handleFlow(req, res) {
       send(req, res, { ...OFM.view(c.day, c.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') }), s, syms: OFM.OF_SYMS });
     } catch (e) { send(req, res, { error: e.message }, 502); }
     return true; }
+  if (p === '/absorb') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(ABSORB_PAGE); return true; }
+  if (p === '/api/absorb') { // absorption + context (FULL) paper record: runner (absorb.js, absorbpaper.yml) ka likha lab_kv absorb_paper
+    let v = null; try { if (MOCK) v = (await import('./absorb.js')).mockAbsorb(+new URLSearchParams((req.url || '').split('?')[1] || '').get('t') || Date.now()); else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.absorb_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+    send(req, res, v || { empty: true }); return true; }
   if (p === '/predict') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PREDICT_PAGE); return true; }
   if (p === '/api/predict') { // "AI kal ka bhav batata hai" ki jaanch: roz ke close + model ka hisaab (predict.js)
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
