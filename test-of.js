@@ -110,4 +110,11 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
   ok(/'\/orderflow'/.test(fl) && /'\/api\/orderflow'/.test(fl) && /of_day_/.test(fl) && /of_live_/.test(fl), 'Render: /orderflow page + API');
   ok(['#ch', '#fp', '#hm', '#lad', '#abs', '#lvs', '/api/orderflow'].every((s) => pg.includes(s.replace('#', 'id="').replace(/^id="(.*)/, 'id="$1"')) || pg.includes(s)), 'page: chart, footprint, depth, ladder, absorption, levels');
 }
+// phone (devicePixelRatio > 1) par har refresh mein canvas ki oonchai nahi badhni chahiye
+{ const pg = fs.readFileSync('./orderflow.html', 'utf8'), src = (pg.match(/function cv\(id,h\)\{.*?return \[x,w,h\]\}/) || [''])[0];
+  const el = { attrs: { height: '480' }, dataset: {}, style: {}, clientWidth: 374, width: 0, _h: 0, getAttribute(k) { return this.attrs[k]; }, getContext() { return { setTransform() {}, font: '' }; } };
+  Object.defineProperty(el, 'height', { get() { return this._h; }, set(v) { this._h = v; this.attrs.height = String(v); } });
+  const cvf = src ? new Function('$', 'window', src + ';return cv;')(() => el, { devicePixelRatio: 2.625 }) : null, hs = cvf ? [1, 2, 3, 4].map(() => cvf('#ch')[2]) : [];
+  ok(hs.length === 4 && hs.every((h) => h === 480) && el.style.height === '480px' && el.height === 1260, 'page: dpr 2.6 par 4 refresh ke baad bhi chart 480px (pehle har refresh guna hota tha)');
+}
 console.log(`test-of: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
