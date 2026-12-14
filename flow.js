@@ -315,6 +315,7 @@ function send(req, res, obj, status = 200) {
 // ───────── notification (Web Push): /sw.js + /api/push/* — order flow mein ek bhav par bada sauda (bigPrints) ─────────
 const readJSON = (req, max = 8e3) => new Promise((ok, no) => { let s = ''; req.on('data', (c) => { s += c; if (s.length > max) { no(new Error('body bahut bada')); req.destroy(); } });
   req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { no(e); } }); req.on('error', no); });
+const PLOG = { t: 0, n: 0 }; // /api/push/log: minute mein 60 se zyada nahi
 let VAP = null; // VAPID key pair (lab_kv push_vapid, sirf service role padh sakta hai); pehli baar yahin banta hai
 async function vapid(W) { if (VAP) return VAP; let v = (await sb.select('lab_kv', 'select=v&k=eq.push_vapid'))?.[0]?.v;
   if (!v?.pub) { v = W.vapidKeys(); await sb.upsert('lab_kv', [{ k: 'push_vapid', v, updated_at: new Date().toISOString() }], 'k'); v = (await sb.select('lab_kv', 'select=v&k=eq.push_vapid'))?.[0]?.v || v; }
@@ -323,7 +324,11 @@ async function pushApi(req, res, p) {
   if (MOCK || !SB()) { send(req, res, { error: 'notification ke liye database chahiye' }, 503); return true; }
   try {
     const W = await import('./webpush.js'), m = req.method, now = new Date().toISOString();
-    if (p === '/api/push/key' && m === 'GET') { send(req, res, { pub: (await vapid(W)).pub }); return true; }
+    if (p === '/api/push/log' && m === 'POST') { // phone se: CHALU ka kaunsa kadam kahan atka (sirf browser naam, permission, kadam, galti)
+      const b = await readJSON(req, 2e3), t = Date.now(); PLOG.n = t - PLOG.t > 60e3 ? 0 : PLOG.n; if (PLOG.n === 0) PLOG.t = t;
+      if (++PLOG.n <= 60) console.log('[push-ui] ' + JSON.stringify(Object.fromEntries(Object.entries(b).slice(0, 12).map(([k, v]) => [String(k).slice(0, 20), typeof v === 'string' ? v.slice(0, 200) : v]))));
+      send(req, res, { ok: true }); return true; }
+    if (p === '/api/push/key' && m === 'GET') { send(req, res, { pub: (await vapid(W)).pub }); console.log('[push] key diya'); return true; }
     const b = await readJSON(req), sub = b.sub || {}, ep = String(sub.endpoint || b.endpoint || ''), q = 'endpoint=eq.' + encodeURIComponent(ep);
     if (!W.okEndpoint(ep)) { send(req, res, { error: 'yeh push endpoint nahi chalega' }, 400); return true; }
     if (p === '/api/push/sub' && m === 'POST') {
@@ -331,7 +336,7 @@ async function pushApi(req, res, p) {
       if (!sub.keys?.p256dh || !sub.keys?.auth || !syms.length) { send(req, res, { error: 'subscription ya symbol nahi' }, 400); return true; }
       const mult = [15, 25, 50].includes(+b.mult) ? +b.mult : 15;
       await sb.upsert('push_subs', [{ endpoint: ep, p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100), syms, mult, fails: 0, updated_at: now }], 'endpoint');
-      send(req, res, { ok: true, syms, mult }); return true; }
+      console.log('[push] chalu: ' + syms.join(',') + ' ' + mult + 'x · ' + new URL(ep).host); send(req, res, { ok: true, syms, mult }); return true; }
     if (p === '/api/push/sub' && m === 'DELETE') { await sb.patch('push_subs', q, { fails: 99, updated_at: now }); send(req, res, { ok: true }); return true; }
     if (p === '/api/push/test' && m === 'POST') {
       const s = (await sb.select('push_subs', 'select=endpoint,p256dh,auth&fails=lt.5&' + q))?.[0]; if (!s) { send(req, res, { error: 'yeh phone chalu list mein nahi' }, 404); return true; }
@@ -339,7 +344,7 @@ async function pushApi(req, res, p) {
       if (st === 404 || st === 410) await sb.patch('push_subs', q, { fails: 99, updated_at: now }).catch(() => {});
       send(req, res, { ok: st < 300, status: st, ...(st === 404 || st === 410 ? { error: 'is phone ka subscription khatam ho gaya; BAND KARO, phir CHALU KARO' } : st >= 300 ? { error: 'push service ne mana kiya (' + st + ')' } : {}) }, st < 300 ? 200 : 502); return true; }
     send(req, res, { error: 'nahi mila' }, 404);
-  } catch (e) { send(req, res, { error: e.message }, 502); }
+  } catch (e) { console.log('[push] galti ' + p + ': ' + e.message); send(req, res, { error: e.message }, 502); }
   return true;
 }
 export async function handleFlow(req, res) {
