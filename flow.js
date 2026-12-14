@@ -332,8 +332,8 @@ async function pushApi(req, res, p) {
     const b = await readJSON(req), sub = b.sub || {}, ep = String(sub.endpoint || b.endpoint || ''), q = 'endpoint=eq.' + encodeURIComponent(ep);
     if (!W.okEndpoint(ep)) { send(req, res, { error: 'yeh push endpoint nahi chalega' }, 400); return true; }
     if (p === '/api/push/sub' && m === 'POST') {
-      const { OF_SYMS } = await import('./orderflow.js'), syms = [...new Set((b.syms || []).filter((s) => OF_SYMS.includes(s)))];
-      if (!sub.keys?.p256dh || !sub.keys?.auth || !syms.length) { send(req, res, { error: 'subscription ya symbol nahi' }, 400); return true; }
+      const { OF_SYMS } = await import('./orderflow.js'), syms = OF_SYMS.slice(); // paanchon symbol hamesha (user ki maang)
+      if (!sub.keys?.p256dh || !sub.keys?.auth) { send(req, res, { error: 'subscription nahi' }, 400); return true; }
       const mult = [15, 25, 50].includes(+b.mult) ? +b.mult : 15;
       await sb.upsert('push_subs', [{ endpoint: ep, p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100), syms, mult, fails: 0, updated_at: now }], 'endpoint');
       console.log('[push] chalu: ' + syms.join(',') + ' ' + mult + 'x · ' + new URL(ep).host); send(req, res, { ok: true, syms, mult }); return true; }

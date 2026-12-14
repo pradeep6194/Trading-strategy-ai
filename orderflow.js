@@ -304,7 +304,7 @@ export function pusher({ sb, books, date, log = console.log, W }) {
     sb.upsert('lab_kv', [{ k: 'of_alert_sent', v: { date, ids: [...S.sent].slice(-500) }, updated_at: new Date().toISOString() }], 'k').catch(() => {});
     let n = 0;
     for (const x of al) { const msg = alertText(x);
-      for (const s of S.subs) { if (s.dead || !(s.syms || []).includes(x.s) || x.a.x < (s.mult || OF.bigMult)) continue;
+      for (const s of S.subs) { if (s.dead || x.a.x < (s.mult || OF.bigMult)) continue; // paanchon symbol sabko; sirf guna ki seema apni
         try { const st = await W.sendPush(s, msg, S.keys); if (st === 404 || st === 410) { s.dead = true; await sb.patch('push_subs', 'endpoint=eq.' + encodeURIComponent(s.endpoint), { fails: 99 }).catch(() => {}); } else if (st >= 400) log('[of] push', st); else n++; }
         catch (e) { log('[of] push fail', e.message); } } }
     S.subs = S.subs.filter((s) => !s.dead);
