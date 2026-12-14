@@ -92,6 +92,8 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
   ok(v.bars.some((b) => b[8] === 1) && v.fp.every((c) => c[1] === null || Array.isArray(c[1])), 'REST minute part = 1, footprint null');
   ok(O.view(null, null).empty === true && O.view({ date: D, bars: [] }, null).empty === true, 'data nahi = empty');
   ok(O.view(B.dayJSON(now), null, { tf: 7, rm: 3 }).tf === 1, 'galat tf/rm = default');
+  const all = O.view(B.dayJSON(now), B.liveJSON(now), { tf: 1, n: 400 });
+  ok(all.fp.length === all.bars.length && all.fp.length > 300 && all.fp[0][0] === all.bars[0][0] && O.view(B.dayJSON(now), null, { n: 9999 }).fp.length <= 400, 'footprint: poora din (09:15 se), seema 400 column');
 }
 // master parse
 { const now = T('10:00'), e = (d) => Date.parse(d + 'T15:30:00+05:30');
@@ -108,6 +110,7 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
 { const fp = fs.readFileSync('./flow_paper.js', 'utf8'), fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
   ok(/OFR\?\.onTick\(keys\)/.test(fp) && /import\('\.\/orderflow\.js'\)/.test(fp) && /OF_OFF/.test(fp) && (fp.match(/OFR\?\.flush\(\)/g) || []).length === 2, 'runner: feed tick order flow ko, fail-soft, band hone par flush');
   ok(/'\/orderflow'/.test(fl) && /'\/api\/orderflow'/.test(fl) && /of_day_/.test(fl) && /of_live_/.test(fl), 'Render: /orderflow page + API');
+  ok(/&n=400`/.test(pg) && /id="fps"/.test(pg) && /#fp\{position:sticky;left:0;top:0/.test(pg) && /data-j="start"/.test(pg) && /data-j="now"/.test(pg) && /addEventListener\('scroll'/.test(pg), 'page: footprint poore din tak khiskta hai (sticky canvas, sirf dikhne wala hissa), SHURU/ABHI button');
   ok(['#ch', '#fp', '#hm', '#lad', '#abs', '#lvs', '/api/orderflow'].every((s) => pg.includes(s.replace('#', 'id="').replace(/^id="(.*)/, 'id="$1"')) || pg.includes(s)), 'page: chart, footprint, depth, ladder, absorption, levels');
 }
 // phone (devicePixelRatio > 1) par har refresh mein canvas ki oonchai nahi badhni chahiye

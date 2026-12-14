@@ -16,7 +16,7 @@ main{max-width:1400px;margin:0 auto;padding:12px;display:grid;gap:12px;grid-temp
 .full{grid-column:1/-1}
 h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}h2 i{font-style:normal;font-weight:400;letter-spacing:.02em}
 canvas{display:block;width:100%}
-#fpw{max-height:560px;overflow:auto;border:1px solid #0b141a;border-radius:4px}
+#fpw{max-height:560px;overflow:auto;border:1px solid #0b141a;border-radius:4px;-webkit-overflow-scrolling:touch}#fps{position:relative}#fp{position:sticky;left:0;top:0;width:auto}
 table{width:100%;border-collapse:collapse;font-size:11px}th{color:var(--mut);font-weight:400;text-align:left;padding:4px 6px;border-bottom:1px solid var(--ln);white-space:nowrap}
 td{padding:4px 6px;border-bottom:1px solid #0b141a;white-space:nowrap}td.n,th.n{text-align:right}
 .scroll{overflow:auto;max-height:360px}
@@ -40,7 +40,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 <main>
  <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="480"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div></div>
- <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div id="fpw"><canvas id="fp"></canvas></div></div>
+ <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="start">⇤ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: din ki shuruaat tak · upar-neeche: saare bhav</span></div></div>
  <div class="card"><h2>DEPTH · 10 MIN <i class="mut">upar: bhav + bade sauda (gol) · neeche: 5 level khade order, A = bechne wale, B = kharidar</i></h2><canvas id="hm" height="300"></canvas>
   <div class="lg"><span><b style="background:linear-gradient(90deg,#0b2a4a,#1f7fb3,#ffe14d,#ff8a1f,#fff)"></b>kam → zyada liquidity</span><span><b style="background:#3dff8f"></b>bada kharid</span><span><b style="background:#ff2e63"></b>badi bikri</span></div></div>
  <div class="card"><h2>DEPTH · 5 LEVEL <i id="ldi" class="mut"></i></h2><table id="lad"></table><div id="book"></div></div>
@@ -62,12 +62,11 @@ function tabs(){
  $('#rms').innerHTML=[1,2,4].map(x=>`<button data-r="${x}" class="${x===RM?'on':''}">×${x}</button>`).join('');
 }
 $('#syms').onclick=e=>{const b=e.target.closest('button');if(!b)return;SYM=b.dataset.s;localStorage.setItem('of_sym',SYM);first=true;D=null;tabs();load()};
-$('#tfs').onclick=e=>{const b=e.target.closest('button');if(!b)return;TF=+b.dataset.t;localStorage.setItem('of_tf',TF);tabs();load()};
-$('#rms').onclick=e=>{const b=e.target.closest('button');if(!b)return;RM=+b.dataset.r;localStorage.setItem('of_rm',RM);tabs();load()};
-function nFp(){const w=$('#fpw').clientWidth||600;return Math.max(4,Math.min(30,Math.floor((w-58)/64)))}
+$('#tfs').onclick=e=>{const b=e.target.closest('button');if(!b)return;TF=+b.dataset.t;localStorage.setItem('of_tf',TF);first=true;tabs();load()};
+$('#rms').onclick=e=>{const b=e.target.closest('button');if(!b)return;RM=+b.dataset.r;localStorage.setItem('of_rm',RM);first=true;tabs();load()};
 async function load(){
  if(busy)return;busy=true;
- try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=${nFp()}`),j=await r.json();
+ try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=400`),j=await r.json();
   if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
   D=j;msg('');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false}
 }
@@ -132,29 +131,72 @@ $('#ch').addEventListener('mousemove',e=>{if(!CH||!D)return;const rc=e.target.ge
  tp.style.display='block';tp.style.left=Math.min(innerWidth-tp.offsetWidth-8,e.clientX+12)+'px';tp.style.top=(e.clientY+14)+'px'});
 $('#ch').addEventListener('mouseleave',()=>$('#tip').style.display='none');
 // ───────── footprint ─────────
+// Poore din ke column; canvas sirf dikhne wala hissa banata hai (sticky), isliye 375 column bhi halke.
+// Samay (upar), Δ/volume (neeche) aur bhav (daayein) khiskane par bhi dikhte rehte hain.
+let FP=null,fpRaf=0;
 function footprint(){
- const cols=D.fp,c=$('#fp'),wrap=$('#fpw');if(!cols.length){c.height=0;return}
- const st=D.step,ps=new Set();let hi=-Infinity,lo=Infinity;for(const [,rows] of cols)if(rows)for(const r of rows){hi=Math.max(hi,r[0]);lo=Math.min(lo,r[0])}
- if(!isFinite(hi)){const b=D.bars.slice(-cols.length);hi=Math.max(...b.map(z=>z[2]));lo=Math.min(...b.map(z=>z[3]))}
- hi=Math.ceil(hi/st)*st;lo=Math.floor(lo/st)*st;const nr=Math.min(400,Math.round((hi-lo)/st)+1),RH=15,HD=16,FT=30,H=HD+nr*RH+FT;
- const [x,W]=cv('#fp',H),AX=58,cw=(W-AX)/cols.length,Y=p=>HD+Math.round((hi-p)/st)*RH;
- x.fillStyle='#020406';x.fillRect(0,0,W,H);x.textAlign='right';x.fillStyle='#7d8a96';
- for(let i=0;i<nr;i++){const p=hi-i*st,y=HD+i*RH;if(i%2===0){x.fillStyle='#04090c';x.fillRect(0,y,W-AX,RH)}x.fillStyle=Math.abs(p-D.px)<st/2?'#e6fff1':'#7d8a96';x.fillText(P(p),W-4,y+11)}
- const bmap=new Map(D.bars.map(b=>[b[0],b]));
- cols.forEach(([t,rows],ci)=>{const x0=ci*cw,b=bmap.get(t);x.fillStyle='#7d8a96';x.textAlign='center';x.fillText(tm(t),x0+cw/2,11);
-  x.strokeStyle='#0d171e';x.beginPath();x.moveTo(x0,HD);x.lineTo(x0,H-FT);x.stroke();
-  if(b){const up=b[4]>=b[1];x.fillStyle=b[8]?'#5a6978':up?'#3dff8f':'#ff2e63';const ya=Y(Math.round(Math.max(b[1],b[4])/st)*st),yb=Y(Math.round(Math.min(b[1],b[4])/st)*st);x.fillRect(x0+2,ya+2,3,yb-ya+RH-4);x.globalAlpha=.5;x.fillRect(x0+3,Y(Math.round(b[2]/st)*st)+2,1,Y(Math.round(b[3]/st)*st)-Y(Math.round(b[2]/st)*st)+RH-4);x.globalAlpha=1}
-  if(!rows){x.fillStyle='#3a4652';x.textAlign='center';x.fillText('REST',x0+cw/2,HD+nr*RH/2);x.fillText('bantwara',x0+cw/2,HD+nr*RH/2+12);x.fillText('nahi',x0+cw/2,HD+nr*RH/2+24)}
-  else{const mx=Math.max(1,...rows.map(r=>r[1]+r[2]));let poc=rows[0];for(const r of rows)if(r[1]+r[2]>poc[1]+poc[2])poc=r;
-   for(const r of rows){const y=Y(r[0]),tot=r[1]+r[2];x.fillStyle=`rgba(61,123,255,${.06+.42*tot/mx})`;x.fillRect(x0+7,y+1,cw-9,RH-2);
-    const bd=r[1]>=3*Math.max(r[2],1)&&r[1]>0,sd=r[2]>=3*Math.max(r[1],1)&&r[2]>0;x.font=(bd||sd?'bold ':'')+'10px JetBrains Mono,ui-monospace,monospace';
-    x.textAlign='right';x.fillStyle=sd?'#ff2e63':'#c8d2da';x.fillText(K(r[2]),x0+7+(cw-9)/2-5,y+11);x.fillStyle='#55616c';x.textAlign='center';x.fillText('×',x0+7+(cw-9)/2,y+11);
-    x.textAlign='left';x.fillStyle=bd?'#3dff8f':'#c8d2da';x.fillText(K(r[1]),x0+7+(cw-9)/2+5,y+11)}
-   x.font='10px JetBrains Mono,ui-monospace,monospace';x.strokeStyle='#ffb020';x.strokeRect(x0+7.5,Y(poc[0])+.5,cw-10,RH-1);
-   const d=rows.reduce((s,r)=>s+r[1]-r[2],0),v=rows.reduce((s,r)=>s+r[1]+r[2],0);x.textAlign='center';x.fillStyle=d>=0?'#3dff8f':'#ff2e63';x.fillText('Δ'+(d>=0?'+':'')+K(d),x0+cw/2,H-FT+12);x.fillStyle='#7d8a96';x.fillText('v '+K(v),x0+cw/2,H-FT+25)}});
- if(D.px){const y=Y(Math.round(D.px/st)*st);x.strokeStyle='rgba(230,255,241,.5)';x.strokeRect(.5,y+.5,W-1,RH-1)}
- if(first){first=false;const y=Y(Math.round((D.px||hi)/st)*st);wrap.scrollTop=Math.max(0,y-wrap.clientHeight/2);wrap.scrollLeft=wrap.scrollWidth}
+ const cols=D.fp,wrap=$('#fpw'),sp=$('#fps'),c=$('#fp');
+ if(!cols.length){FP=null;sp.style.width=sp.style.height='0px';c.width=c.height=0;c.style.height='0px';$('#fpi').textContent='';return}
+ const st=D.step;let hi=-Infinity,lo=Infinity;for(const [,rows] of cols)if(rows)for(const r of rows){hi=Math.max(hi,r[0]);lo=Math.min(lo,r[0])}
+ const bmap=new Map(D.bars.map(b=>[b[0],b]));for(const [t] of cols){const b=bmap.get(t);if(b){hi=Math.max(hi,b[2]);lo=Math.min(lo,b[3])}}
+ if(!isFinite(hi))return;
+ hi=Math.ceil(hi/st)*st;lo=Math.floor(lo/st)*st;const nr=Math.min(3000,Math.round((hi-lo)/st)+1),RH=15,HD=16,FT=30,AX=58,H=HD+nr*RH+FT;
+ const VW=wrap.clientWidth||600,cw=Math.max(64,(VW-AX)/cols.length),TW=Math.ceil(cols.length*cw+AX);
+ const P0=FP,atEnd=!P0||wrap.scrollLeft+wrap.clientWidth>=wrap.scrollWidth-P0.cw/2;
+ sp.style.width=TW+'px';sp.style.height=H+'px';
+ FP={cols,st,hi,nr,RH,HD,FT,AX,H,cw,TW,bmap};
+ if(first){first=false;wrap.scrollLeft=wrap.scrollWidth;fpSL=wrap.scrollLeft;fpCenter(D.px||hi)}
+ else{if(P0&&P0.st===st&&P0.hi!==hi)wrap.scrollTop+=Math.round((hi-P0.hi)/st)*RH; // naya high: dikh raha bhav wahin rahe
+  if(atEnd)wrap.scrollLeft=wrap.scrollWidth} // aakhri column dekh rahe the to naya column aane par saath chalo
+ fpDraw();
 }
+function fpDraw(){
+ fpRaf=0;const F=FP,wrap=$('#fpw'),c=$('#fp');if(!F||!D)return;
+ const dpr=window.devicePixelRatio||1,VW=wrap.clientWidth||600,VH=Math.max(F.HD+F.FT+F.RH,Math.min(F.H,wrap.clientHeight||F.H));
+ c.width=VW*dpr;c.height=VH*dpr;c.style.width=VW+'px';c.style.height=VH+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);
+ const F10='10px JetBrains Mono,ui-monospace,monospace';x.font=F10;
+ const {cols,st,hi,nr,RH,HD,FT,AX,cw,bmap}=F,sl=wrap.scrollLeft,stp=wrap.scrollTop,CWv=VW-AX,BOT=VH-FT;
+ const Y=p=>HD+Math.round((hi-p)/st)*RH-stp,i0=Math.max(0,Math.floor(stp/RH)),i1=Math.min(nr-1,Math.ceil((stp+VH)/RH));
+ const c0=Math.max(0,Math.floor(sl/cw)),c1=Math.min(cols.length-1,Math.floor((sl+CWv)/cw));
+ x.fillStyle='#020406';x.fillRect(0,0,VW,VH);
+ x.save();x.beginPath();x.rect(0,HD,CWv,BOT-HD);x.clip();
+ for(let i=i0;i<=i1;i++)if(i%2===0){x.fillStyle='#04090c';x.fillRect(0,HD+i*RH-stp,CWv,RH)}
+ for(let ci=c0;ci<=c1;ci++){const [t,rows]=cols[ci],x0=ci*cw-sl,b=bmap.get(t);
+  x.strokeStyle='#0d171e';x.beginPath();x.moveTo(x0+.5,HD);x.lineTo(x0+.5,BOT);x.stroke();
+  if(b){const up=b[4]>=b[1];x.fillStyle=b[8]?'#5a6978':up?'#3dff8f':'#ff2e63';const ya=Y(Math.round(Math.max(b[1],b[4])/st)*st),yb=Y(Math.round(Math.min(b[1],b[4])/st)*st);x.fillRect(x0+2,ya+2,3,yb-ya+RH-4);x.globalAlpha=.5;x.fillRect(x0+3,Y(Math.round(b[2]/st)*st)+2,1,Y(Math.round(b[3]/st)*st)-Y(Math.round(b[2]/st)*st)+RH-4);x.globalAlpha=1}
+  if(!rows){x.fillStyle='#3a4652';x.textAlign='center';const ym=b?(Y(Math.round(b[2]/st)*st)+Y(Math.round(b[3]/st)*st))/2:(HD+BOT)/2;x.fillText('REST',x0+cw/2,ym);x.fillText('bantwara',x0+cw/2,ym+12);x.fillText('nahi',x0+cw/2,ym+24);continue}
+  const mx=Math.max(1,...rows.map(r=>r[1]+r[2]));let poc=rows[0];for(const r of rows)if(r[1]+r[2]>poc[1]+poc[2])poc=r;
+  for(const r of rows){const y=Y(r[0]);if(y+RH<HD||y>BOT)continue;const tot=r[1]+r[2];x.fillStyle=`rgba(61,123,255,${.06+.42*tot/mx})`;x.fillRect(x0+7,y+1,cw-9,RH-2);
+   const bd=r[1]>=3*Math.max(r[2],1)&&r[1]>0,sd=r[2]>=3*Math.max(r[1],1)&&r[2]>0;x.font=(bd||sd?'bold ':'')+F10;
+   x.textAlign='right';x.fillStyle=sd?'#ff2e63':'#c8d2da';x.fillText(K(r[2]),x0+7+(cw-9)/2-5,y+11);x.fillStyle='#55616c';x.textAlign='center';x.fillText('×',x0+7+(cw-9)/2,y+11);
+   x.textAlign='left';x.fillStyle=bd?'#3dff8f':'#c8d2da';x.fillText(K(r[1]),x0+7+(cw-9)/2+5,y+11)}
+  x.font=F10;x.strokeStyle='#ffb020';x.strokeRect(x0+7.5,Y(poc[0])+.5,cw-10,RH-1)}
+ x.restore();
+ // daayein bhav (khiskane par bhi wahin)
+ x.fillStyle='#020406';x.fillRect(CWv,HD,AX,BOT-HD);x.save();x.beginPath();x.rect(CWv,HD,AX,BOT-HD);x.clip();x.textAlign='right';
+ for(let i=i0;i<=i1;i++){const p=hi-i*st,y=HD+i*RH-stp;x.fillStyle=D.px&&Math.abs(p-D.px)<st/2?'#e6fff1':'#7d8a96';x.fillText(P(p),VW-4,y+11)}x.restore();
+ if(D.px){const y=Y(Math.round(D.px/st)*st);if(y+RH>HD&&y<BOT){x.strokeStyle='rgba(230,255,241,.5)';x.strokeRect(.5,y+.5,VW-1,RH-1)}}
+ // upar samay, neeche Δ / volume
+ x.fillStyle='#020406';x.fillRect(0,0,VW,HD);x.fillRect(0,BOT,VW,FT);x.strokeStyle='#13212b';x.beginPath();x.moveTo(0,HD-.5);x.lineTo(CWv,HD-.5);x.moveTo(0,BOT+.5);x.lineTo(CWv,BOT+.5);x.stroke();
+ x.save();x.beginPath();x.rect(0,0,CWv,VH);x.clip();x.textAlign='center';
+ for(let ci=c0;ci<=c1;ci++){const [t,rows]=cols[ci],xm=ci*cw-sl+cw/2;x.fillStyle='#7d8a96';x.fillText(tm(t),xm,11);
+  if(rows){const d=rows.reduce((s,r)=>s+r[1]-r[2],0),v=rows.reduce((s,r)=>s+r[1]+r[2],0);x.fillStyle=d>=0?'#3dff8f':'#ff2e63';x.fillText('Δ'+(d>=0?'+':'')+K(d),xm,BOT+12);x.fillStyle='#7d8a96';x.fillText('v '+K(v),xm,BOT+25)}}
+ x.restore();
+ $('#fpi').textContent=`dikh raha ${tm(cols[c0][0])}–${tm(cols[c1][0])} · din ${tm(cols[0][0])}–${tm(cols[cols.length-1][0])} (${cols.length} candle)`;
+}
+// dikh rahe column ka bhav (high/low) aur use beech mein laana
+function fpSeen(){const F=FP,w=$('#fpw');if(!F)return null;const CWv=(w.clientWidth||600)-F.AX,c0=Math.max(0,Math.floor(w.scrollLeft/F.cw)),c1=Math.min(F.cols.length-1,Math.floor((w.scrollLeft+CWv)/F.cw));
+ let h=-Infinity,l=Infinity;for(let i=c0;i<=c1;i++){const [t,rows]=F.cols[i],b=F.bmap.get(t);if(b){h=Math.max(h,b[2]);l=Math.min(l,b[3])}if(rows)for(const r of rows){h=Math.max(h,r[0]);l=Math.min(l,r[0])}}return isFinite(h)?[h,l]:null}
+function fpRowY(p){const F=FP;return F.HD+Math.round((F.hi-Math.round(p/F.st)*F.st)/F.st)*F.RH}
+function fpCenter(p){const w=$('#fpw');if(!FP)return;if(p==null){const s=fpSeen();if(!s)return;p=(s[0]+s[1])/2}w.scrollTop=Math.max(0,fpRowY(p)+FP.RH/2-w.clientHeight/2)}
+// haath se daayein-baayein khiskaya aur us samay ka bhav screen ke bahar hai, to upar-neeche khud le aao
+let fpSL=0,fpT=0;
+$('#fpw').addEventListener('scroll',()=>{if(!fpRaf)fpRaf=requestAnimationFrame(fpDraw);const w=$('#fpw');if(w.scrollLeft===fpSL)return;fpSL=w.scrollLeft;clearTimeout(fpT);
+ fpT=setTimeout(()=>{const s=fpSeen(),F=FP;if(!s||!F)return;const top=F.hi-(w.scrollTop/F.RH)*F.st,bot=F.hi-((w.scrollTop+w.clientHeight-F.HD-F.FT)/F.RH)*F.st;if(s[1]>top||s[0]<bot)fpCenter()},220)},{passive:true});
+$('#fpnav').onclick=e=>{const b=e.target.closest('button'),w=$('#fpw');if(!b||!FP)return;const j=b.dataset.j,stepX=FP.cw*Math.max(1,Math.round(30/TF));
+ if(j==='now'){w.scrollLeft=w.scrollWidth;fpCenter(D&&D.px)}
+ else{w.scrollLeft=j==='start'?0:w.scrollLeft+(j==='back'?-stepX:stepX);fpCenter()}
+ fpSL=w.scrollLeft};
 // ───────── depth: upar bhav + bade sauda, neeche 5 level kitaab samay ke saath ─────────
 function heat(){
  const [x,W,H]=cv('#hm'),dep=D.dep||[],AX=W>700?62:50,CW=W-AX,BT=14,PH=Math.round((H-BT)*.5),G=8,DT=PH+G,DH=H-BT-DT;x.fillStyle='#020406';x.fillRect(0,0,W,H);
