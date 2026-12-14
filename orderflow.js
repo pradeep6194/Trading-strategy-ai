@@ -192,7 +192,7 @@ export function absorptions(bars, step, prev, o = {}) {
 // page ke liye poora hisaab: tf = candle minute (1/3/5), rm = row guna (1/2/4), n = kitni candles ka footprint
 export function view(day, live, o = {}) {
   if (!day && !live) return { empty: true };
-  const tf = [1, 3, 5, 15].includes(+o.tf) ? +o.tf : 1, rm = [1, 2, 4, 8].includes(+o.rm) ? +o.rm : 1, n = Math.min(60, Math.max(4, +o.n || 30));
+  const tf = [1, 3, 5, 15].includes(+o.tf) ? +o.tf : 1, rm = [1, 2, 4, 8].includes(+o.rm) ? +o.rm : 1, n = Math.min(400, Math.max(4, +o.n || 30)); // 400 = poora din (1-min par ~375 column)
   const step0 = day?.step || live?.step || 1, step = step0 * rm, bars1 = mergeBars(day, live), prev = day?.prev || null;
   if (!bars1.length) return { empty: true, date: day?.date || live?.date || null };
   const B = aggBars(bars1, tf), P0 = profile(bars1, step0), P = regroup(P0, rm);
