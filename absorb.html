@@ -1,0 +1,121 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Absorption · FULL · Paper</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;
+ --cL:#14b45f;--cS:#e0245a;--cW:#d98a10;--cV:#3a9fe0;--px:#c9d3dc}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.4 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--g);text-shadow:0 0 8px rgba(61,255,143,.6);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto;flex-wrap:wrap}
+main{max-width:1100px;margin:0 auto;padding:12px;display:grid;gap:12px}
+main>*,#ins>*{min-width:0}#ins{display:grid;gap:12px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.tile .k{font-size:10px;color:var(--mut);letter-spacing:.06em}.tile .v{font-size:20px;font-weight:800;margin-top:2px}.tile .s{font-size:10px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}.chip{border:1px solid var(--ln);border-radius:4px;padding:3px 8px;font-size:11px;background:#0b141a}
+.chip.ok{border-color:#1d5a3a;color:var(--g)}.chip.no{border-color:#5a1d2c;color:var(--r)}
+.ihead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}.ihead b{font-size:15px;letter-spacing:.06em}
+.cv{position:relative}canvas{width:100%;height:300px;display:block;touch-action:pan-y}
+.tip{position:absolute;pointer-events:none;background:#0b141aee;border:1px solid var(--ln);border-radius:4px;padding:6px 8px;font-size:11px;display:none;white-space:nowrap;z-index:3}
+.tip b{font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:11px}th{color:var(--mut);font-weight:400;text-align:left;padding:4px 6px;border-bottom:1px solid var(--ln);white-space:nowrap}
+td{padding:4px 6px;border-bottom:1px solid #0b141a;white-space:nowrap}td.n,th.n{text-align:right}
+tr.rp td{opacity:.45}
+.scroll{overflow:auto;max-height:340px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.rules{font-size:11px;color:var(--mut)}.rules li{margin:3px 0}
+.note{font-size:10px;color:var(--mut);margin-top:6px}
+@media(max-width:760px){main{padding:8px}nav{margin-left:0}.two{grid-template-columns:1fr}canvas{height:240px}}
+</style></head><body>
+<header><div class="brand">◢ ABSORPTION · FULL<small>LEVEL + BHAARI ORDER + BHAV NAHI HILA + CONTEXT (VALUE AREA, GAMMA) · NIFTY / BANKNIFTY FUT · PAPER</small></div>
+<nav><a href="/flow">MARKET FLOW</a><a href="/orderflow">ORDER FLOW</a><a href="/churn">CHURN</a><a href="/ranks">RANK #1-20</a><span id="upd" class="mut">…</span></nav></header>
+<main>
+<section class="card"><div class="tiles" id="tiles"></div><div class="note" id="phase"></div></section>
+<div id="ins"></div>
+<section class="card"><h2>DIN-WISE RECORD (sirf live trades)</h2><div class="scroll"><table id="hist"></table></div></section>
+<section class="card rules"><h2>NIYAM (backtest wala FULL, koi badlav nahi)</h2><ol>
+<li><b>Level</b> (din shuru se pehle): pichhle din ka POC aur 3 bade volume node, pichhle din ka high/low, value area (VAH/VAL, volume ka 70%), call wall aur put wall (pichhle din ke close par sabse zyada OI, basis jod kar), aur aaj ka VWAP.</li>
+<li><b>Bhaari order</b>: 1-min candle ka volume pichhle 30 candle ke median ka 3 guna ya zyada, aur candle kisi level ko chhue. Close upar = kharid hua, neeche = bikri.</li>
+<li><b>Context</b>: pichhle din ke close par option chain ka net gamma plus ho (range din). Bhaari candle ka extreme value area ke andar ho to noise, trade nahi.</li>
+<li><b>Bhav nahi hila</b>: agli 3 candle mein bhaari candle ka high (kharid) / low (bikri) nahi tuta, to 3rd candle ke close par ulta trade: kharid ke baad SHORT, bikri ke baad LONG.</li>
+<li><b>Stop</b> bhaari candle ke paar. <b>Target</b> sabse nazdeek level jo kam se kam 1R door ho, warna 3R. 15:15 par sab band. Entry 09:30–14:30, ek instrument ka ek waqt ek trade, din mein max 6. 1 lot, poora kharcha shamil.</li>
+</ol><div class="note">Bhaari order yahan volume se andaaza hai (backtest jaisa), asli order size nahi. Backtest (13 Nov–11 Dec, 20 din): 52 trade, kharche se pehle +₹45,557, kharche ke baad −₹9,744. "Replay" trade = runner shuru hone se pehle ke, P&L mein nahi gine.</div></section>
+</main>
+<script>
+const $=(s)=>document.querySelector(s),esc=(s)=>String(s??'').replace(/[&<>"']/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=(v)=>v==null||isNaN(v)?'—':(v<0?'−':'')+'₹'+Math.abs(Math.round(v)).toLocaleString('en-IN'),sg=(v)=>v>0?'g':v<0?'rr':'mut';
+const IST=(t)=>new Date(t+5.5*36e5).toISOString().slice(11,16);
+const ST={entry:'TRADE',tuta:'bhav aage gaya',gamma:'gamma − (chhoda)',value:'value ke andar (chhoda)',wait:'3 candle ka intezaar',chhoda:'doosra trade laga',der:'14:30 ke baad',max6:'din ke 6 ho gaye',risk:'risk galat'};
+const WHY={target:'target',stop:'stop',eod:'15:15 band'};
+let D=null,CH=[];
+function tiles(d){const t=d.today||{n:0,w:0,net:0},h=d.hist||{all:{n:0,net:0},days:[],pos:0},open=(d.ins||[]).filter(x=>x.open&&!x.open.replay);
+ const onet=open.reduce((s,x)=>s+x.open.net,0),cum=(h.all.net||0)+(t.net||0)+onet;
+ const T=[['AAJ KA P&L',inr(t.net+onet),sg(t.net+onet),`${t.n} band · ${open.length} khula${open.length?' ('+inr(onet)+')':''}`],
+  ['AAJ JEETE',t.n?`${t.w}/${t.n}`:'—','',t.n?`kharcha ${inr(t.cost)}`:'abhi koi band trade nahi'],
+  ['KUL P&L (live se)',inr(cum),sg(cum),`${(h.all.n||0)+t.n+open.length} trades`],
+  ['PROFIT WALE DIN',h.days.length?`${h.pos}/${h.days.length}`:'—','',h.days.length?'pichhle din':'pehla din']];
+ $('#tiles').innerHTML=T.map(([k,v,c,s])=>`<div class="tile"><div class="k">${k}</div><div class="v ${c}">${esc(v)}</div><div class="s">${esc(s)}</div></div>`).join('');
+ const ph={wait:'Market khulne ka intezaar (09:12 IST se context banega).',live:'LIVE · har minute naye 1-min bars par niyam chalta hai.',done:'Aaj ka din khatam.',closed:'Aaj market band (bars nahi aaye).',error:'Context nahi bana: '+(d.ins||[]).map(x=>x.s+': '+x.err).join(' · ')}[d.phase]||'';
+ $('#phase').textContent=ph+(d.mock?' (NAKLI DATA)':'')+(d.liveFrom?` · live record ${IST(d.liveFrom)} IST se`:'');}
+function insCard(x,k){
+ if(x.err)return `<section class="card"><div class="ihead"><b>${esc(x.s)}</b><span class="rr">${esc(x.err)}</span></div></section>`;
+ const pf=x.pf||{},ch=x.ch||{},ltp=x.ltp,where=ltp==null?'':ltp>pf.VAH?'value ke UPAR':ltp<pf.VAL?'value ke NEECHE':'value ke ANDAR';
+ const g=ch.gpos?`<span class="chip ok">GAMMA + · range din, fade chalega</span>`:`<span class="chip no">GAMMA − · aaj is par trade nahi</span>`;
+ const lv=(x.L||[]).map(l=>`<span class="chip"><span class="mut">${esc(l.t)}</span> ${(+l.p).toFixed(1)}${l.st?` <span class="mut">(${l.st})</span>`:''}</span>`).join('')+(x.vwap!=null?`<span class="chip"><span class="mut">VWAP</span> ${x.vwap}</span>`:'');
+ const tr=[...(x.trades||[]),...(x.open?[{...x.open,isOpen:1}]:[])];
+ const trs=tr.length?`<table><tr><th>Entry</th><th>Side</th><th>Level</th><th class="n">Entry</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Exit</th><th>Kyun</th><th class="n">R</th><th class="n">Net</th></tr>${tr.map(t=>`<tr class="${t.replay?'rp':''}"><td>${esc(t.at)}${t.replay?' <span class="mut">replay</span>':''}</td><td class="${t.side==='long'?'g':'rr'}">${t.side==='long'?'▲ LONG':'▼ SHORT'}</td><td>${esc(t.lvl)} ${t.lvlP}</td><td class="n">${t.entry}</td><td class="n">${t.stop}</td><td class="n">${t.tgt} <span class="mut">${esc(t.tgtT)}</span></td><td class="n">${t.isOpen?'<span class="or">'+t.ltp+'</span>':t.exit}</td><td>${t.isOpen?'<span class="or">KHULA</span>':esc(WHY[t.why]||t.why)}${t.x?' '+esc(t.x):''}</td><td class="n ${sg(t.R)}">${t.R}</td><td class="n ${sg(t.net)}">${inr(t.net)}</td></tr>`).join('')}</table>`:'<div class="mut">Aaj abhi koi trade nahi.</div>';
+ const evs=(x.ev||[]).slice().reverse(),evt=evs.length?`<table><tr><th>Samay</th><th>Bhaari</th><th>Level</th><th class="n">Volume</th><th>Kya hua</th></tr>${evs.map(e=>`<tr><td>${esc(e.at)}</td><td class="${e.dir<0?'g':'rr'}">${e.dir<0?'kharid':'bikri'}</td><td>${esc(e.lvl)} ${e.lvlP}</td><td class="n">${e.hv}×</td><td class="${e.st==='entry'?'or':'mut'}">${esc(ST[e.st]||e.st)}</td></tr>`).join('')}</table>`:'<div class="mut">Abhi kisi level par bhaari candle nahi dikhi.</div>';
+ return `<section class="card"><div class="ihead"><b>${esc(x.s)}</b><span class="mut">${esc(x.fut||'')} · lot ${x.lot??'—'}</span><span>LTP <b>${ltp??'—'}</b> <span class="mut">${x.last?esc(x.last)+' IST':''}</span></span><span class="mut">${where}</span></div>
+ <div class="chips">${g}<span class="chip"><span class="mut">GEX</span> ${ch.gex??'—'} <span class="mut">(${ch.ng??0} strikes${x.optExp?', expiry '+esc(x.optExp):''})</span></span><span class="chip"><span class="mut">VALUE AREA</span> ${pf.VAL??'—'} – ${pf.VAH??'—'}</span><span class="chip"><span class="mut">PICHHLA DIN</span> ${esc(x.pd||'')}</span></div>
+ <div class="cv"><canvas id="cv${k}" aria-label="${esc(x.s)} 1-min bhav, level aur trades"></canvas><div class="tip" id="tip${k}"></div></div>
+ <div class="chips">${lv}</div>
+ <h2>AAJ KE TRADES</h2><div class="scroll">${trs}</div>
+ <div class="two"><div><h2>LEVEL PAR BHAARI CANDLE (nayi upar)</h2><div class="scroll">${evt}</div></div>
+ <div><h2>AAJ ${esc(x.s)}</h2><div class="mut">Band trades: ${(x.trades||[]).filter(t=>!t.replay).length} · net <span class="${sg((x.trades||[]).filter(t=>!t.replay).reduce((s,t)=>s+t.net,0))}">${inr((x.trades||[]).filter(t=>!t.replay).reduce((s,t)=>s+t.net,0))}</span>${x.open?` · khula ${x.open.side} ${inr(x.open.net)}`:''}</div>
+ <div class="note">Chart: safed line = 1-min close, neeli dashed = VWAP, halki patti = value area, narangi = call/put wall, ▲ long / ▼ short entry, ○ exit. Chart ke bahar wale level kinare par ↑/↓ se dikhte hain.</div></div></div></section>`;}
+function hist(d){const h=d.hist||{days:[]};if(!h.days.length){$('#hist').innerHTML='<tr><td class="mut">Abhi pichhle din ka record nahi. Pehla din aaj.</td></tr>';return;}
+ $('#hist').innerHTML='<tr><th>Din</th><th class="n">Trades</th><th class="n">Jeete</th><th class="n">NIFTY</th><th class="n">BANKNIFTY</th><th class="n">Kharcha</th><th class="n">Net</th><th class="n">Kul</th></tr>'+h.days.slice().reverse().map(x=>`<tr><td>${esc(x.d)}</td><td class="n">${x.n}</td><td class="n">${x.w}</td><td class="n ${sg(x.N)}">${inr(x.N)}</td><td class="n ${sg(x.B)}">${inr(x.B)}</td><td class="n mut">${inr(x.cost)}</td><td class="n ${sg(x.net)}">${inr(x.net)}</td><td class="n ${sg(x.cum)}">${inr(x.cum)}</td></tr>`).join('');}
+function draw(k,x){const cv=$('#cv'+k);if(!cv)return;const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+ const B=x.bars||[];c.font='10px JetBrains Mono,ui-monospace,monospace';
+ if(!B.length){c.fillStyle='#7d8a96';c.fillText('Aaj ke bars abhi nahi (09:16 IST ke baad).',12,24);CH[k]=null;return;}
+ const pad={l:8,r:92,t:14,b:20},t0=Date.parse(new Date(B[0][0]+5.5*36e5).toISOString().slice(0,10)+'T09:15:00+05:30'),t1=t0+375*60e3;
+ let lo=Math.min(...B.map(b=>b[3])),hi=Math.max(...B.map(b=>b[2]));const sp=Math.max(hi-lo,1);
+ const L=[...(x.L||[])];const near=L.filter(l=>l.p>=lo-sp*.35&&l.p<=hi+sp*.35);for(const l of near){lo=Math.min(lo,l.p);hi=Math.max(hi,l.p);}
+ const m=(hi-lo)*.06;lo-=m;hi+=m;const X=(t)=>pad.l+(t-t0)/(t1-t0)*(W-pad.l-pad.r),Y=(p)=>pad.t+(hi-p)/(hi-lo)*(H-pad.t-pad.b);
+ // value area patti
+ const pf=x.pf||{};if(pf.VAH!=null){const a=Math.max(pad.t,Y(Math.min(pf.VAH,hi))),b=Math.min(H-pad.b,Y(Math.max(pf.VAL,lo)));if(b>a){c.fillStyle='rgba(125,138,150,.10)';c.fillRect(pad.l,a,W-pad.l-pad.r,b-a);}}
+ // grid: ghante
+ c.strokeStyle='#0f1a21';c.lineWidth=1;c.fillStyle='#4d5a66';for(let h=10;h<=15;h++){const xx=X(Date.parse(new Date(t0+5.5*36e5).toISOString().slice(0,10)+`T${String(h).padStart(2,'0')}:00:00+05:30`));c.beginPath();c.moveTo(xx,pad.t);c.lineTo(xx,H-pad.b);c.stroke();c.fillText(h+':00',xx-14,H-6);}
+ // level lines + labels (dahine), bahar wale kinare par
+ const lab=[],up=[],dn=[];for(const l of L){const wall=/WALL/.test(l.t);if(l.p>hi){up.push(l);continue}if(l.p<lo){dn.push(l);continue}const y=Y(l.p);c.strokeStyle=wall?'#d98a10':'#3a4652';c.setLineDash(wall?[]:[3,3]);c.lineWidth=1;c.beginPath();c.moveTo(pad.l,y);c.lineTo(W-pad.r,y);c.stroke();c.setLineDash([]);lab.push({y,t:l.t+' '+Math.round(l.p),w:wall});}
+ if(x.vwap!=null&&x.vwap>=lo&&x.vwap<=hi){/* VWAP line niche bars ke saath */}
+ lab.sort((a,b)=>a.y-b.y);let ly=-99;for(const q of lab){const y=Math.max(q.y,ly+11);c.fillStyle=q.w?'#d98a10':'#7d8a96';c.fillText(q.t,W-pad.r+4,y+3);ly=y;}
+ c.fillStyle='#7d8a96';if(up.length)c.fillText('↑ '+up.map(l=>l.t).join(' '),pad.l+2,pad.t-3);if(dn.length)c.fillText('↓ '+dn.map(l=>l.t).join(' '),pad.l+2,H-pad.b-4);
+ // VWAP (chalta)
+ let pv=0,vv=0;c.strokeStyle='#3a9fe0';c.lineWidth=1.5;c.setLineDash([5,3]);c.beginPath();B.forEach((b,i)=>{pv+=(b[2]+b[3]+b[4])/3*b[5];vv+=b[5];const v=vv?pv/vv:b[4],xx=X(b[0]+30e3),yy=Y(v);i?c.lineTo(xx,yy):c.moveTo(xx,yy);});c.stroke();c.setLineDash([]);
+ // bhav
+ c.strokeStyle='#c9d3dc';c.lineWidth=2;c.lineJoin='round';c.beginPath();B.forEach((b,i)=>{const xx=X(b[0]+30e3),yy=Y(b[4]);i?c.lineTo(xx,yy):c.moveTo(xx,yy);});c.stroke();
+ // trades
+ const T=[...(x.trades||[]),...(x.open?[{...x.open,isOpen:1}]:[])];
+ for(const t of T){const col=t.side==='long'?'#14b45f':'#e0245a',xe=X(t.atMs+30e3),ye=Y(t.entry);c.globalAlpha=t.replay?.4:1;
+  if(t.isOpen){c.strokeStyle=col;c.setLineDash([2,3]);for(const [p,nm] of [[t.stop,'SL'],[t.tgt,'TGT']]){if(p<lo||p>hi)continue;const yy=Y(p);c.beginPath();c.moveTo(xe,yy);c.lineTo(W-pad.r,yy);c.stroke();c.fillStyle=col;c.fillText(nm,xe+2,yy-3);}c.setLineDash([]);}
+  if(t.xMs){const xx=X(t.xMs+30e3),yy=Y(t.exit);c.strokeStyle=col;c.setLineDash([2,2]);c.beginPath();c.moveTo(xe,ye);c.lineTo(xx,yy);c.stroke();c.setLineDash([]);c.beginPath();c.arc(xx,yy,4,0,7);c.fillStyle='#060c10';c.fill();c.lineWidth=2;c.stroke();}
+  c.beginPath();if(t.side==='long'){c.moveTo(xe,ye-6);c.lineTo(xe-6,ye+5);c.lineTo(xe+6,ye+5);}else{c.moveTo(xe,ye+6);c.lineTo(xe-6,ye-5);c.lineTo(xe+6,ye-5);}c.closePath();c.fillStyle=col;c.fill();c.strokeStyle='#060c10';c.lineWidth=2;c.stroke();c.globalAlpha=1;}
+ CH[k]={B,X,Y,pad,W,H,T,lo,hi};}
+function hover(k,ev){const s=CH[k],tip=$('#tip'+k);if(!s){tip.style.display='none';return}const r=$('#cv'+k).getBoundingClientRect(),mx=ev.clientX-r.left;
+ let best=0,bd=1e9;s.B.forEach((b,i)=>{const d=Math.abs(s.X(b[0]+30e3)-mx);if(d<bd){bd=d;best=i}});const b=s.B[best];draw(k,D.ins[k]);const c=$('#cv'+k).getContext('2d'),xx=s.X(b[0]+30e3);
+ c.strokeStyle='#7d8a96';c.lineWidth=1;c.beginPath();c.moveTo(xx,s.pad.t);c.lineTo(xx,s.H-s.pad.b);c.stroke();c.beginPath();c.arc(xx,s.Y(b[4]),4,0,7);c.fillStyle='#c9d3dc';c.fill();
+ let pv=0,vv=0;for(let i=0;i<=best;i++){const q=s.B[i];pv+=(q[2]+q[3]+q[4])/3*q[5];vv+=q[5];}
+ const tt=s.T.filter(t=>t.at===IST(b[0])||t.x===IST(b[0]));tip.innerHTML='';const add=(h)=>{const d=document.createElement('div');d.innerHTML=h;tip.appendChild(d)};
+ add(`<b>${b[4]}</b> <span class="mut">${IST(b[0])} IST</span>`);add(`<span class="mut">O</span> ${b[1]} <span class="mut">H</span> ${b[2]} <span class="mut">L</span> ${b[3]}`);add(`<span class="mut">Vol</span> ${Math.round(b[5]).toLocaleString('en-IN')} <span class="mut">VWAP</span> ${vv?(pv/vv).toFixed(1):'—'}`);
+ for(const t of tt)add(`<span class="${t.side==='long'?'g':'rr'}">${t.at===IST(b[0])?(t.side==='long'?'▲ LONG entry':'▼ SHORT entry'):'○ exit '+esc(WHY[t.why]||t.why||'')}</span> ${esc(t.lvl)} · ${inr(t.net)}`);
+ tip.style.display='block';const tw=tip.offsetWidth;tip.style.left=Math.min(Math.max(0,xx+12),r.width-tw-4)+'px';tip.style.top='8px';}
+function render(){if(!D)return;tiles(D);$('#ins').innerHTML=(D.ins||[]).map(insCard).join('')||'<section class="card mut">Abhi data nahi.</section>';hist(D);
+ (D.ins||[]).forEach((x,k)=>{draw(k,x);const cv=$('#cv'+k);if(!cv)return;cv.onpointermove=(e)=>hover(k,e);cv.onpointerleave=()=>{$('#tip'+k).style.display='none';draw(k,x)};});}
+async function load(){try{const r=await fetch('/api/absorb'+location.search,{cache:'no-store'}),j=await r.json();if(j.error)throw new Error(j.error);if(j.empty){$('#phase').textContent='Abhi data nahi. Runner (absorbpaper.yml) market ke din 09:12 IST se context banata hai.';$('#upd').textContent='';return}
+ D=j;render();$('#upd').textContent='update '+IST(j.at)+' IST';}catch(e){$('#upd').textContent='error: '+e.message}}
+load();setInterval(load,15000);addEventListener('resize',()=>D&&(D.ins||[]).forEach((x,k)=>draw(k,x)));
+</script></body></html>

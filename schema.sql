@@ -29,3 +29,7 @@ alter table flow_churn_opt_trades enable row level security;
 create table if not exists flow_rank_risers(id text primary key,d date not null,t timestamptz not null,sd text not null,sym text not null,from_rk int,to_rk int,secs int,ltp numeric,pct numeric,score numeric,created_at timestamptz default now());
 create index if not exists flow_rank_risers_d on flow_rank_risers(d);
 alter table flow_rank_risers enable row level security;
+-- /absorb: absorption + context (FULL) niyam ka paper record, NIFTY/BANKNIFTY futures (absorb.js, absorbpaper.yml)
+create table if not exists absorb_trades(id text primary key,d date not null,s text not null,side text not null,lvl text,lvl_p numeric,ext numeric,hv numeric,hv_at text,entry_at timestamptz,entry numeric,stop numeric,tgt numeric,tgt_t text,risk numeric,lot int,exit_at timestamptz,exit numeric,reason text,r numeric,gross numeric,cost numeric,net numeric,status text not null default 'open',replay boolean not null default false,ctx jsonb,updated_at timestamptz not null default now());
+create index if not exists absorb_trades_d on absorb_trades(d);
+alter table absorb_trades enable row level security;

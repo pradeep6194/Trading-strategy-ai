@@ -187,3 +187,16 @@ Checks the claim "AI can predict tomorrow's price from past prices" on real NSE 
   - Table with every number for test and train.
 - **Lesson:** R² on the price level is misleading. The test that matters is the daily change, where R² is about 0 and direction accuracy is about the same as saying "always up".
 - **API:** `/api/predict?s=NIFTY|BANKNIFTY&w=5|10|30|60&y=2019..2024`. `FLOW_MOCK=1` uses a seeded random walk. Tests: `test-predict.js`.
+
+## Absorption + context paper record (`/absorb`, `absorb.js` + `absorb.html`)
+
+Do videos ka tareeka ("6 for 6" absorption, aur "har absorption pe entry = noise?") NIFTY aur BANKNIFTY front futures par, sirf paper. Niyam bilkul wahi hai jo 13 Nov – 11 Dec ke backtest ki book **FULL** mein chala (52 trade, kharche se pehle +₹45,557, kharche ke baad −₹9,744):
+
+- **Level** (din shuru se pehle): pichhle din ka POC aur 3 bade volume node, high/low, value area (volume ka 70%), call wall aur put wall (pichhle din ke close par sabse zyada OI, basis jod kar), aur aaj ka chalta VWAP.
+- **Bhaari order** (proxy): 1-min volume pichhle 30 candle ke median ka 3 guna ya zyada, aur candle kisi level ko chhue.
+- **Context**: pichhle din ke close par net gamma plus ho (option bhav se IV, Black-Scholes gamma × OI, 10+ strikes), aur bhaari candle ka extreme value area ke bahar ya kinare par ho.
+- **Bhav nahi hila**: agli 3 candle mein bhaari candle ka extreme nahi tuta, to ulta trade. Stop extreme ke paar, target agla level (≥1R) warna 3R, 15:15 par band. 09:30–14:30, din mein max 6, 1 lot, poora kharcha.
+- **Runner** (`absorbpaper.yml`, ticker weekday 08:40 IST se start karta hai): 09:12 par context banata hai (Upstox: instrument master, pichhle din ke 1-min bars, option contracts ka pichhle din ka close + OI), phir har minute aaj ke 1-min bars lekar poora din `simDay` se dobara chalata hai. Isliye restart/handoff par bhi wahi trades bante hain. Runner shuru hone se pehle ke trade `replay` mark hote hain aur P&L mein nahi gine jaate.
+- **Data**: table `absorb_trades`, report `lab_kv` `absorb_paper`. Page `/absorb` har 15 sec padhta hai: chart (bhav, level, value area, VWAP, entry/exit), aaj ke trades, level par dikhi bhaari candles aur unka kya hua, din-wise record.
+- `simDay` backtest wale code se 600 nakli dinon par mila kar dekha gaya (239 trades, 0 farak). Tests: `test-absorb.js`.
+
