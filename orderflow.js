@@ -253,6 +253,46 @@ export async function parseFut(chunks, syms = OF_SYMS, now = Date.now()) {
   for await (const ch of chunks) { buf += ch; let s = 0, i; while ((i = buf.indexOf('}', s)) >= 0) { const j = buf.lastIndexOf('{', i); if (j >= s) take(buf.slice(j, i + 1)); s = i + 1; } buf = buf.slice(s); }
   return syms.map((s) => best.get(s)).filter(Boolean);
 }
+// ───────────────────────── notification: naya gola (absorption) aate hi ─────────────────────────
+// Sirf poore ho chuke minute (gola minute band hone par hi pakka hota hai), pichhle 5 minute ke, jo pehle na bheje hon.
+// Wahi absorptions() jo page ka gola banata hai, wahi data (book ka din) — isliye notification aur gola ek hi.
+export function alertsOf(B, now, sent = new Set()) {
+  const bars = mergeBars(B.dayJSON(now), null);
+  return absorptions(bars, B.step, B.prev).map((a) => ({ id: B.s + '|' + a.t + '|' + a.side, s: B.s, lot: B.lot, a }))
+    .filter((x) => x.a.t + 60e3 <= now && x.a.t >= now - 5 * 60e3 && !sent.has(x.id));
+}
+const hm = (t) => new Date(t + 19800e3).toISOString().slice(11, 16);
+export function alertText(x) {
+  const a = x.a, buy = a.side === 'buy', l = a.v / (x.lot || 1), lots = l >= 10 ? Math.round(l) : +l.toFixed(1);
+  return { title: `${buy ? '🟢' : '🔴'} ${x.s} FUT · ${buy ? 'BUY' : 'SELL'} absorption · ${hm(a.t)}`,
+    body: `${lots} lot ${buy ? 'bikri neeche' : 'kharid upar'} sokhi @ ${a.p}` + (a.lvl ? ` · ${a.lvl} ${a.lp} ke paas` : ' · kisi key level ke paas nahi') + ` · ${a.xv}× volume. Sirf dekhne ke liye, signal parkha nahi gaya.`,
+    tag: x.id, url: '/orderflow?s=' + x.s };
+}
+// subscription (push_subs) har minute, VAPID key (lab_kv push_vapid) har 10 min. Fail-soft: notification na jaaye to bhi runner chalta rahe.
+export function pusher({ sb, books, date, log = console.log, W }) {
+  const S = { keys: null, kAt: 0, subs: [], sAt: 0, sent: new Set(), ready: false };
+  const load = sb.select('lab_kv', 'select=v&k=eq.of_alert_sent').then((r) => { const v = r?.[0]?.v; if (v?.date === date) for (const id of v.ids || []) S.sent.add(id); }).catch(() => {}).finally(() => { S.ready = true; });
+  async function tick(now = Date.now()) {
+    if (!S.ready) await load;
+    if (now - S.sAt > 60e3) { S.subs = (await sb.select('push_subs', 'select=endpoint,p256dh,auth,syms,lvl&fails=lt.5')) || []; S.sAt = now; }
+    if (!S.subs.length) return [];
+    if (!S.keys || now - S.kAt > 600e3) { S.keys = (await sb.select('lab_kv', 'select=v&k=eq.push_vapid'))?.[0]?.v || null; S.kAt = now; }
+    if (!S.keys?.pub) return [];
+    const al = books.flatMap((B) => { try { return alertsOf(B, now, S.sent); } catch (e) { log('[of] alert', B.s, e.message); return []; } });
+    if (!al.length) return [];
+    for (const x of al) S.sent.add(x.id); // pehle hi mark: dobara na jaaye (restart par bhi)
+    sb.upsert('lab_kv', [{ k: 'of_alert_sent', v: { date, ids: [...S.sent].slice(-500) }, updated_at: new Date().toISOString() }], 'k').catch(() => {});
+    let n = 0;
+    for (const x of al) { const msg = alertText(x);
+      for (const s of S.subs) { if (s.dead || !(s.syms || []).includes(x.s) || (s.lvl && !x.a.lvl)) continue;
+        try { const st = await W.sendPush(s, msg, S.keys); if (st === 404 || st === 410) { s.dead = true; await sb.patch('push_subs', 'endpoint=eq.' + encodeURIComponent(s.endpoint), { fails: 99 }).catch(() => {}); } else if (st >= 400) log('[of] push', st); else n++; }
+        catch (e) { log('[of] push fail', e.message); } } }
+    S.subs = S.subs.filter((s) => !s.dead);
+    log('[of] notification:', al.map((x) => x.id).join(', '), '·', n, 'bheje');
+    return al;
+  }
+  return { tick, S };
+}
 // sb, F (flow.js: upGet, candles, bars1m), feed (upstox_feed Feed). Lauta: { onTick(keys), flush(), books }
 export async function runner({ sb, F, feed, log = console.log, now = Date.now() }) {
   const date = istDate(now);
@@ -278,9 +318,15 @@ export async function runner({ sb, F, feed, log = console.log, now = Date.now() 
   const tl = setInterval(() => { if (busyL || !feed.live()) return; busyL = true; pubLive().finally(() => { busyL = false; }); }, 5e3);
   const td = setInterval(() => { if (busyD) return; busyD = true; pubDay().finally(() => { busyD = false; }); }, 60e3);
   tl.unref?.(); td.unref?.(); pubDay();
+  // har minute band hone ke ~2 sec baad: naye gole par notification
+  let P = null, busyA = false, lastM = 0;
+  try { P = pusher({ sb, books, date, log, W: await import('./webpush.js') }); } catch (e) { log('[of] push band', e.message); }
+  const ta = setInterval(() => { const t = Date.now(), m = Math.floor(t / 60e3); if (!P || busyA || m === lastM || t % 60e3 < 2000) return; lastM = m; busyA = true;
+    P.tick(t).catch((e) => log('[of] push', e.message)).finally(() => { busyA = false; }); }, 1000);
+  ta.unref?.();
   return {
     books,
     onTick(ks) { const t = Date.now(); for (const k of ks) { const B = byKey.get(k); if (B) B.tick(feed.q.get(k), t); } },
-    async flush() { clearInterval(tl); clearInterval(td); await pubDay(); await pubLive(); },
+    async flush() { clearInterval(tl); clearInterval(td); clearInterval(ta); await pubDay(); await pubLive(); },
   };
 }

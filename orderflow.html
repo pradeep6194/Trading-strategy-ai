@@ -44,6 +44,10 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card"><h2>DEPTH · 10 MIN <i class="mut">upar: bhav + bade sauda (gol) · neeche: 5 level khade order, A = bechne wale, B = kharidar</i></h2><canvas id="hm" height="300"></canvas>
   <div class="lg"><span><b style="background:linear-gradient(90deg,#0b2a4a,#1f7fb3,#ffe14d,#ff8a1f,#fff)"></b>kam → zyada liquidity</span><span><b style="background:#3dff8f"></b>bada kharid</span><span><b style="background:#ff2e63"></b>badi bikri</span></div></div>
  <div class="card"><h2>DEPTH · 5 LEVEL <i id="ldi" class="mut"></i></h2><table id="lad"></table><div id="book"></div></div>
+ <div class="card full" id="ntf"><h2>🔔 GOLA AATE HI NOTIFICATION <i id="nti" class="mut"></i></h2>
+  <div class="ctl" style="flex-wrap:wrap;gap:8px 12px"><span>kis par:</span><span class="tabs" id="nsy"></span><label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="nlv">sirf key level ke paas wale gole</label>
+   <span class="tabs"><button id="non">🔔 CHALU KARO</button><button id="nts">TEST BHEJO</button><button id="nof">BAND KARO</button></span></div>
+  <div id="nmsg" class="mut" style="margin-top:6px;font-size:11px"></div></div>
  <div class="card full"><h2>ABSORPTION · AAJ <i id="abi" class="mut"></i></h2><div class="scroll"><table id="abs"></table></div></div>
  <div class="card full"><h2>KEY LEVELS</h2><div id="lvs" class="mut"></div><h2 style="margin-top:12px">SEEMAYEIN</h2><ul class="notes" id="notes"></ul></div>
 </main>
@@ -51,7 +55,8 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const SYMN={NIFTY:'NIFTY FUT',BANKNIFTY:'BANKNIFTY FUT'};
-let SYM=localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null;
+const ALLS=['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK'],QS=new URLSearchParams(location.search).get('s');
+let SYM=(ALLS.includes(QS)&&QS)||localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null;
 const tm=t=>new Date(t+19800e3).toISOString().slice(11,16),tms=t=>new Date(t+19800e3).toISOString().slice(11,19);
 const nf=(x,d=0)=>x==null||!isFinite(x)?'—':(+x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pd=()=>D&&D.step<1?2:D&&D.step<10?1:0, P=x=>nf(x,Math.max(pd(),D&&D.step%1?(String(D.step).split('.')[1]||'').length:0));
@@ -241,5 +246,34 @@ function levelsBox(){
  $('#lvs').innerHTML=D.lv.length?D.lv.slice().sort((a,b)=>b.p-a.p).map(l=>`<div><b style="color:var(--tx)">${P(l.p)}</b> · ${E(N[l.k]||l.k)}${l.v?` · ${K(l.v)} lots`:''}${l.pct&&l.k!=='POC'?` · POC ka ${l.pct}%`:''}${D.px?` <span class="${l.p>=D.px?'rr':'g'}">(${l.p>=D.px?'upar':'neeche'} ${P(Math.abs(l.p-D.px))})</span>`:''}</div>`).join(''):'—';
  $('#notes').innerHTML=(D.notes||[]).map(n=>`<li>${E(n)}</li>`).join('')+`<li>Data: ${D.stat.fpBars}/${D.stat.bars} minute mein footprint hai · aaj ${nf(D.stat.trades)} volume-badlav gine.</li>`;
 }
+// ───────── notification: phone par naya gola (Web Push, page band ho tab bhi) ─────────
+const NT={syms:JSON.parse(localStorage.getItem('of_nsyms')||'null')||[SYM],lvl:localStorage.getItem('of_nlv')==='1',sub:null,saved:''};
+const pushOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&window.isSecureContext;
+const u8=b=>{const s=atob(b.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((b.length+3)%4));return Uint8Array.from(s,c=>c.charCodeAt(0))};
+const nMsg=s=>{$('#nmsg').textContent=s};
+const nKey=()=>NT.syms.slice().sort().join(',')+'|'+NT.lvl;
+function nUI(){const on=!!NT.sub,dirty=on&&NT.saved&&NT.saved!==nKey();
+ $('#nsy').innerHTML=ALLS.map(s=>`<button data-n="${s}" class="${NT.syms.includes(s)?'on':''}">${E(s)}</button>`).join('');$('#nlv').checked=NT.lvl;
+ $('#non').textContent=on?(dirty?'💾 BADLAV SAVE KARO':'🔔 CHALU HAI'):'🔔 CHALU KARO';$('#nts').style.display=$('#nof').style.display=on?'':'none';
+ $('#nti').textContent=!pushOK?'is browser mein nahi chalta':on?(dirty?'chalu · badlav abhi save nahi hua':`chalu · ${NT.syms.join(', ')}${NT.lvl?' · sirf key level':''}`):'band'}
+async function nInit(){
+ if(!pushOK){nUI();$('#non').disabled=true;nMsg('Is browser mein push notification nahi chalta. Android par Chrome se kholo. iPhone par Safari mein Share → "Add to Home Screen" karke wahan se kholo (iOS 16.4 ya naya).');return}
+ try{const r=await navigator.serviceWorker.getRegistration('/');NT.sub=r?await r.pushManager.getSubscription():null;if(NT.sub)NT.saved=localStorage.getItem('of_nsaved')||nKey()}catch{}
+ nUI();if(!NT.sub)nMsg('Market ke samay jaise hi chune hue symbol par naya gola bane (minute band hone ke ~2 second baad), phone par notification aayega, page band ho tab bhi. Gola sirf dekhne ke liye hai, trade signal nahi.')}
+async function nSave(){
+ if(!NT.syms.length)return nMsg('Kam se kam ek symbol chuno.');
+ const perm=await Notification.requestPermission();if(perm!=='granted')return nMsg('Notification ki permission nahi mili. Browser ki site settings mein is site ke liye Notifications "Allow" karo, phir dobara dabao.');
+ const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;let s=await reg.pushManager.getSubscription();
+ if(!s){const k=await(await fetch('/api/push/key')).json();if(!k.pub)throw new Error(k.error||'key nahi mili');s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k.pub)})}
+ const r=await fetch('/api/push/sub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sub:s.toJSON(),syms:NT.syms,lvl:NT.lvl})}),j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
+ NT.sub=s;NT.saved=nKey();localStorage.setItem('of_nsaved',NT.saved);nUI();nMsg(`Chalu: ${NT.syms.join(', ')}${NT.lvl?' (sirf key level ke paas)':''}. "TEST BHEJO" dabakar abhi jaanch lo ki phone par aata hai.`)}
+$('#non').onclick=()=>nSave().catch(e=>nMsg('Chalu nahi hua: '+e.message));
+$('#nts').onclick=async()=>{if(!NT.sub)return;nMsg('Test bhej raha hoon…');try{const r=await fetch('/api/push/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:NT.sub.endpoint})}),j=await r.json();
+ nMsg(r.ok?'Test bheja. Kuch second mein phone par "🔔 Order flow notification chalu" aana chahiye. Na aaye to phone ki settings mein browser ke notification aur battery saver dekho.':'Test nahi gaya: '+(j.error||j.status))}catch(e){nMsg('Test nahi gaya: '+e.message)}};
+$('#nof').onclick=async()=>{const s=NT.sub;if(!s)return;try{await fetch('/api/push/sub',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:s.endpoint})});await s.unsubscribe()}catch{}
+ NT.sub=null;NT.saved='';localStorage.removeItem('of_nsaved');nUI();nMsg('Band. Ab is phone par notification nahi aayega.')};
+$('#nsy').onclick=e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset.n;NT.syms=NT.syms.includes(s)?NT.syms.filter(x=>x!==s):[...NT.syms,s];localStorage.setItem('of_nsyms',JSON.stringify(NT.syms));nUI()};
+$('#nlv').onchange=e=>{NT.lvl=e.target.checked;localStorage.setItem('of_nlv',NT.lvl?'1':'0');nUI()};
+nInit();
 tabs();load();setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
 </script></body></html>
