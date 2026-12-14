@@ -48,6 +48,12 @@ jobs:
               ab=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/absorbpaper.yml/runs?per_page=10" --jq "[.workflow_runs[]|select(.status!=\"completed\" or (.conclusion==\"success\" and (.created_at|startswith(\"$(date -u +%F)\"))))]|length" || echo 1)
               if [ "$ab" = "0" ]; then gh workflow run absorbpaper.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "absorbpaper start"; fi
             fi
+            # MCX order flow shaam (ofmcx.yml): GOLD/CRUDEOIL/NATURALGAS 15:32-23:55 IST, apne feed se (din mein flowpaper ke feed par).
+            # Weekday 10:00-18:20 UTC (15:30-23:50 IST), koi run chal/qatar mein na ho to start. Din khatam / chhutti par run khud turant band (lab_kv of_mcx_state).
+            if [ "$(date -u +%u)" -le 5 ] && [ "$now" -ge 1000 ] && [ "$now" -lt 1820 ]; then
+              mx=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ofmcx.yml/runs?per_page=10" --jq '[.workflow_runs[]|select(.status!="completed")]|length' || echo 1)
+              if [ "$mx" = "0" ]; then gh workflow run ofmcx.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "ofmcx start"; fi
+            fi
             [ $(( $(date +%s) + 20*60 )) -ge $end ] && break
             sleep 1200
           done

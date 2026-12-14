@@ -1,0 +1,34 @@
+name: of-mcx
+
+# SIRF DEKHNE KE LIYE. MCX futures (GOLD, CRUDEOIL, NATURALGAS) ka order flow (/orderflow) + bada sauda notification (ofmcx.js).
+# lab_kv: of_day_/of_live_<SYM>, of_keys_mcx, of_alert_sent_mcx, of_mcx_state. Koi order nahi lagta.
+# 15:32-23:55 IST apne feed se (din mein flowpaper.yml ka run apne feed par MCX bhi sunta hai; Upstox ~2 connection deta hai).
+# Start: ticker.yml (weekday 15:30-23:50 IST, har 20 min) — koi run chal/qatar mein na ho to. Din khatam / chhutti par run turant band.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ofmcx
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    # 6 ghante ki limit: ~5h45m par khud naya run dispatch (handoff), isliye actions: write
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node ofmcx.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          FLOW_GAP_MS: '250'
