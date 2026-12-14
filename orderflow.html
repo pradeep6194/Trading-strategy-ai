@@ -47,7 +47,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card full" id="ntf"><h2>🔔 BADA SAUDA AATE HI NOTIFICATION <i id="nti" class="mut"></i></h2>
   <div class="mut" style="font-size:11px;margin:-2px 0 8px">Ek hi bhav par ek minute mein ek taraf ka sauda, pichhle 60 minute ke aam (har minute ki sabse badi row ka median) se kitna guna. Jaise 14 Dec 12:06 NIFTY: 25,892.5 par 980 lot bikri = 82 guna.</div>
   <div class="ctl" style="flex-wrap:wrap;gap:8px 12px"><span>kis par:</span><span class="tabs" id="nsy"></span><span>kitna bada:</span><span class="tabs" id="nmu"></span>
-   <span class="tabs"><button id="non">🔔 CHALU KARO</button><button id="nts">TEST BHEJO</button><button id="nof">BAND KARO</button></span></div>
+   <span class="tabs"><button id="non">🔔 CHALU KARO</button><button id="nts">TEST BHEJO</button><button id="nof">BAND KARO</button><button id="nch" style="display:none">↗ CHROME MEIN KHOLO</button></span></div>
   <div id="nmsg" class="mut" style="margin-top:6px;font-size:11px"></div>
   <h2 style="margin-top:12px">AAJ KE BADE SAUDE <i id="bpi" class="mut"></i></h2><div class="scroll" style="max-height:220px"><table id="bpt"></table></div></div>
  <div class="card full"><h2>ABSORPTION · AAJ <i id="abi" class="mut"></i></h2><div class="scroll"><table id="abs"></table></div></div>
@@ -257,26 +257,49 @@ const MULTS=[[15,'15× (zyada)'],[25,'25×'],[50,'50× (sirf bahut bade)']];
 const NT={syms:JSON.parse(localStorage.getItem('of_nsyms')||'null')||[SYM],mult:+localStorage.getItem('of_nmu')||15,sub:null,saved:''};
 const pushOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&window.isSecureContext;
 const u8=b=>{const s=atob(b.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((b.length+3)%4));return Uint8Array.from(s,c=>c.charCodeAt(0))};
-const nMsg=s=>{$('#nmsg').textContent=s};
+const nMsg=(s,warn)=>{const m=$('#nmsg');m.textContent=s;m.style.color=warn?'var(--or)':''};
+// Android: app (Claude, WhatsApp…) ke andar wala browser (Custom Tab / WebView) aksar permission popup nahi dikhata.
+// Yeh link page ko poore Chrome app mein kholta hai, wahan push chalta hai.
+const AND=/Android/i.test(navigator.userAgent);
+const nCh=on=>{$('#nch').style.display=AND&&on?'':'none'};
+$('#nch').onclick=()=>{location.href=`intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=com.android.chrome;end`};
+const TO=(p,ms,why)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error(why)),ms))]);
+const tjson=async(u,o={},ms=70000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+ try{const r=await fetch(u,{...o,signal:c.signal});let j={};try{j=await r.json()}catch{}return{r,j}}
+ catch(e){throw new Error(e.name==='AbortError'?'server ne jawab nahi diya (internet ya server dekho)':'server tak nahi pahuncha: '+e.message)}finally{clearTimeout(t)}};
 const nKey=()=>NT.syms.slice().sort().join(',')+'|'+NT.mult;
 function nUI(){const on=!!NT.sub,dirty=on&&NT.saved&&NT.saved!==nKey();
  $('#nsy').innerHTML=ALLS.map(s=>`<button data-n="${s}" class="${NT.syms.includes(s)?'on':''}">${E(s)}</button>`).join('');$('#nmu').innerHTML=MULTS.map(([m,l])=>`<button data-m="${m}" class="${m===NT.mult?'on':''}">${l}</button>`).join('');
  $('#non').textContent=on?(dirty?'💾 BADLAV SAVE KARO':'🔔 CHALU HAI'):'🔔 CHALU KARO';$('#nts').style.display=$('#nof').style.display=on?'':'none';
  $('#nti').textContent=!pushOK?'is browser mein nahi chalta':on?(dirty?'chalu · badlav abhi save nahi hua':`chalu · ${NT.syms.join(', ')} · ${NT.mult}× ya zyada`):'band'}
 async function nInit(){
- if(!pushOK){nUI();$('#non').disabled=true;nMsg('Is browser mein push notification nahi chalta. Android par Chrome se kholo. iPhone par Safari mein Share → "Add to Home Screen" karke wahan se kholo (iOS 16.4 ya naya).');return}
- try{const r=await navigator.serviceWorker.getRegistration('/');NT.sub=r?await r.pushManager.getSubscription():null;if(NT.sub)NT.saved=localStorage.getItem('of_nsaved')||nKey()}catch{}
- nUI();if(!NT.sub)nMsg('Market ke samay chune hue symbol par aisa bada sauda hote hi (minute band hone ke ~2 second baad) phone par notification aayega, page band ho tab bhi. Sirf jaankari hai, trade signal nahi.')}
+ if(!pushOK){nUI();$('#non').disabled=true;nCh(true);nMsg(AND?'Yeh page kisi app ke andar wale browser mein khula hai, wahan notification nahi chalta. "↗ CHROME MEIN KHOLO" dabao, phir Chrome mein CHALU KARO.':'Is browser mein push notification nahi chalta. iPhone par Safari mein Share → "Add to Home Screen" karke wahan se kholo (iOS 16.4 ya naya).',1);return}
+ try{const r=await TO(navigator.serviceWorker.getRegistration('/'),8000,'sw');NT.sub=r?await TO(r.pushManager.getSubscription(),8000,'sub'):null;if(NT.sub)NT.saved=localStorage.getItem('of_nsaved')||nKey()}catch{}
+ nUI();nCh(!NT.sub);if(!NT.sub)nMsg('Market ke samay chune hue symbol par aisa bada sauda hote hi (minute band hone ke ~2 second baad) phone par notification aayega, page band ho tab bhi. Sirf jaankari hai, trade signal nahi.')}
 async function nSave(){
- if(!NT.syms.length)return nMsg('Kam se kam ek symbol chuno.');
- const perm=await Notification.requestPermission();if(perm!=='granted')return nMsg('Notification ki permission nahi mili. Browser ki site settings mein is site ke liye Notifications "Allow" karo, phir dobara dabao.');
- const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;let s=await reg.pushManager.getSubscription();
- if(!s){const k=await(await fetch('/api/push/key')).json();if(!k.pub)throw new Error(k.error||'key nahi mili');s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k.pub)})}
- const r=await fetch('/api/push/sub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sub:s.toJSON(),syms:NT.syms,mult:NT.mult})}),j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
- NT.sub=s;NT.saved=nKey();localStorage.setItem('of_nsaved',NT.saved);nUI();nMsg(`Chalu: ${NT.syms.join(', ')}, ${NT.mult}× ya zyada. "TEST BHEJO" dabakar abhi jaanch lo ki phone par aata hai.`)}
-$('#non').onclick=()=>nSave().catch(e=>nMsg('Chalu nahi hua: '+e.message));
-$('#nts').onclick=async()=>{if(!NT.sub)return;nMsg('Test bhej raha hoon…');try{const r=await fetch('/api/push/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:NT.sub.endpoint})}),j=await r.json();
- nMsg(r.ok?'Test bheja. Kuch second mein phone par "🔔 Order flow notification chalu" aana chahiye. Na aaye to phone ki settings mein browser ke notification aur battery saver dekho.':'Test nahi gaya: '+(j.error||j.status))}catch(e){nMsg('Test nahi gaya: '+e.message)}};
+ if(NT.busy)return;if(!NT.syms.length)return nMsg('Kam se kam ek symbol chuno.',1);
+ const b=$('#non'),bt=b.textContent;NT.busy=true;b.disabled=true;b.textContent='⏳ …';
+ try{
+  // permission: click ke turant baad maangna zaroori hai (beech mein koi await nahi)
+  let perm=Notification.permission;
+  if(perm!=='granted'){nMsg('1/4 Permission maang raha hoon. Screen par "Allow" popup aaye to Allow dabao.');
+   const slow=setTimeout(()=>{nCh(true);nMsg('1/4 Allow popup nahi dikha? Agar yeh page Claude/WhatsApp jaise app se khula hai, to wahan popup nahi aata. "↗ CHROME MEIN KHOLO" dabao aur Chrome mein dobara CHALU KARO.',1)},8000);
+   try{perm=await Notification.requestPermission()}finally{clearTimeout(slow)}}
+  if(perm!=='granted'){nCh(true);return nMsg(perm==='denied'?'Notification ki permission band hai. Chrome mein address bar ke paas 🔒 (ya ⋮ → ⓘ) → Permissions → Notifications → Allow. Phone Settings → Apps → Chrome → Notifications bhi On karo. Phir dobara CHALU KARO.':'Permission ka jawab nahi mila. "↗ CHROME MEIN KHOLO" dabakar Chrome mein dobara CHALU KARO.',1)}
+  nMsg('2/4 Service worker laga raha hoon…');
+  const reg=await TO(navigator.serviceWorker.register('/sw.js'),20000,'service worker register nahi hua');
+  await TO(navigator.serviceWorker.ready,20000,'service worker chalu nahi hua');
+  let s=await reg.pushManager.getSubscription();
+  if(!s){nMsg('3/4 Server se key le raha hoon aur phone ko push ke liye register kar raha hoon…');
+   const{j:k}=await tjson('/api/push/key');if(!k.pub)throw new Error(k.error||'server se key nahi mili');
+   s=await TO(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k.pub)}),30000,'phone ki push service ne jawab nahi diya')}
+  nMsg('4/4 Server par save kar raha hoon…');
+  const{r,j}=await tjson('/api/push/sub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sub:s.toJSON(),syms:NT.syms,mult:NT.mult})});if(!r.ok)throw new Error(j.error||('server '+r.status));
+  NT.sub=s;NT.saved=nKey();localStorage.setItem('of_nsaved',NT.saved);nCh(false);nMsg(`Chalu: ${NT.syms.join(', ')}, ${NT.mult}× ya zyada. Ab "TEST BHEJO" dabakar jaanch lo ki phone par aata hai.`)
+ }finally{NT.busy=false;b.disabled=false;b.textContent=bt;nUI()}}
+$('#non').onclick=()=>nSave().catch(e=>{nCh(true);nMsg('Chalu nahi hua: '+e.message+'. Dobara dabao; phir bhi na ho to "↗ CHROME MEIN KHOLO" se Chrome mein try karo.',1)});
+$('#nts').onclick=async()=>{if(!NT.sub)return;nMsg('Test bhej raha hoon…');try{const{r,j}=await tjson('/api/push/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:NT.sub.endpoint})});
+ nMsg(r.ok?'Test bheja. Kuch second mein phone par "🔔 Order flow notification chalu" aana chahiye. Na aaye to phone ki settings mein browser ke notification aur battery saver dekho.':'Test nahi gaya: '+(j.error||j.status||r.status),!r.ok)}catch(e){nMsg('Test nahi gaya: '+e.message,1)}};
 $('#nof').onclick=async()=>{const s=NT.sub;if(!s)return;try{await fetch('/api/push/sub',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:s.endpoint})});await s.unsubscribe()}catch{}
  NT.sub=null;NT.saved='';localStorage.removeItem('of_nsaved');nUI();nMsg('Band. Ab is phone par notification nahi aayega.')};
 $('#nsy').onclick=e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset.n;NT.syms=NT.syms.includes(s)?NT.syms.filter(x=>x!==s):[...NT.syms,s];localStorage.setItem('of_nsyms',JSON.stringify(NT.syms));nUI()};
