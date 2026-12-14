@@ -323,6 +323,11 @@ export function pusher({ sb, books, date, log = console.log, W, sentKey = 'of_al
   }
   return { tick, S };
 }
+// ───────────────────────── purane din (of_days: har symbol ka har din) ─────────────────────────
+// lab_kv of_day_<SYM> mein sirf aaj ka din rehta hai. Runner shuru hote hi pichhle din ka (naya din likhne se pehle) aur
+// band hote waqt aaj ka of_days mein copy karta hai. /orderflow?d=YYYY-MM-DD wahi padhta hai.
+export const archiveDay = (sb, v) => (v?.s && /^\d{4}-\d{2}-\d{2}$/.test(v.date || '') && v.bars?.length
+  ? sb.upsert('of_days', [{ s: v.s, d: v.date, v, updated_at: new Date().toISOString() }], 's,d') : Promise.resolve());
 // sb, F (flow.js: upGet, candles, bars1m), feed (upstox_feed Feed). Lauta: { onTick(keys), flush(), books }
 // ex: NSE (flow_paper.js, default) ya MCX (ofmcx.js). Dono ke contract aur "bheja" alag key mein, taaki ek doosre ko na mitayein.
 export async function runner({ sb, F, feed, log = console.log, now = Date.now(), ex = 'NSE' }) {
@@ -336,7 +341,8 @@ export async function runner({ sb, F, feed, log = console.log, now = Date.now(),
     const B = new OFBook({ s: k.s, key: k.key, lot: k.lot, date, minStep: k.tick || 0, ulot: k.ulot || null });
     try { const d = F.candles((await F.upGet(`/v3/historical-candle/${encodeURIComponent(k.key)}/days/1/${date}/${from}`)).data?.candles).filter((c) => istDate(c[0]) < date).sort((a, b) => a[0] - b[0]).pop();
       if (d) B.prev = { h: d[2], l: d[3], c: d[4] }; } catch (e) { log('[of] kal ka H/L', k.s, e.message); }
-    try { B.restore((await sb.select('lab_kv', 'select=v&k=eq.of_day_' + k.s))?.[0]?.v); } catch {}
+    try { const d0 = (await sb.select('lab_kv', 'select=v&k=eq.of_day_' + k.s))?.[0]?.v; // pichhla din ho to pehle of_days mein (aaj ka usi key par likhega)
+      if (d0?.date && d0.date < date) await archiveDay(sb, d0).catch((e) => log('[of] purana din save', k.s, e.message)); B.restore(d0); } catch {}
     try { B.seed(await F.bars1m(k.key), Date.now()); } catch (e) { log('[of] 1m', k.s, e.message); }
     books.push(B); byKey.set(k.key, B);
   }
@@ -358,6 +364,7 @@ export async function runner({ sb, F, feed, log = console.log, now = Date.now(),
   return {
     books,
     onTick(ks) { const t = Date.now(); for (const k of ks) { const B = byKey.get(k); if (B) B.tick(feed.q.get(k), t); } },
-    async flush() { clearInterval(tl); clearInterval(td); clearInterval(ta); await pubDay(); await pubLive(); },
+    async flush() { clearInterval(tl); clearInterval(td); clearInterval(ta); await pubDay(); await pubLive();
+      await Promise.all(books.map((B) => archiveDay(sb, B.dayJSON(Date.now())).catch((e) => log('[of] din save', B.s, e.message)))); },
   };
 }

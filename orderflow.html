@@ -9,6 +9,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 
 .brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
 nav{display:flex;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
 .tabs{display:flex;flex-wrap:wrap;gap:5px}.tabs button{background:#0b141a;border:1px solid var(--ln);color:var(--mut);font:inherit;font-size:10px;padding:3px 8px;border-radius:4px;cursor:pointer}.tabs button.on{color:var(--tx);border-color:#9fd3ff;background:rgba(80,160,255,.14)}
+#dsel{background:#0b141a;border:1px solid var(--ln);color:var(--tx);font:inherit;font-size:10px;padding:3px 6px;border-radius:4px;cursor:pointer;color-scheme:dark}#dsel:focus{outline:1px solid #9fd3ff}
 .ctl{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--mut)}
 #info{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}#info .px{font-size:18px;font-weight:800}
 main{max-width:1400px;margin:0 auto;padding:12px;display:grid;gap:12px;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
@@ -33,6 +34,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="tabs" id="syms"></div>
  <div class="ctl">TF <span class="tabs" id="tfs"></span></div>
  <div class="ctl">ROW <span class="tabs" id="rms"></span></div>
+ <div class="ctl">DIN <select id="dsel" title="purana din chuno"><option value="">AAJ · LIVE</option></select></div>
  <div id="info"></div>
  <nav><a href="/flow">MARKET FLOW ⇄</a><a href="/ranks">RANK #1-20</a><a href="/churn">CHURN</a><a href="/absorb">ABSORPTION</a></nav>
 </header>
@@ -57,8 +59,8 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const SYMN={NIFTY:'NIFTY FUT',BANKNIFTY:'BANKNIFTY FUT',GOLD:'GOLD · MCX',CRUDEOIL:'CRUDE · MCX',NATURALGAS:'NAT GAS · MCX'},MCXS=['GOLD','CRUDEOIL','NATURALGAS'];
-const ALLS=['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK','GOLD','CRUDEOIL','NATURALGAS'],QS=new URLSearchParams(location.search).get('s');
-let SYM=(ALLS.includes(QS)&&QS)||localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null;
+const ALLS=['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK','GOLD','CRUDEOIL','NATURALGAS'],QS=new URLSearchParams(location.search).get('s'),QD=new URLSearchParams(location.search).get('d');
+let SYM=(ALLS.includes(QS)&&QS)||localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null,DAY=/^\d{4}-\d{2}-\d{2}$/.test(QD||'')?QD:'',DAYS=[],DKEY='';
 const tm=t=>new Date(t+19800e3).toISOString().slice(11,16),tms=t=>new Date(t+19800e3).toISOString().slice(11,19);
 const nf=(x,d=0)=>x==null||!isFinite(x)?'—':(+x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pd=()=>D&&D.step<1?2:D&&D.step<10?1:0, P=x=>nf(x,Math.max(pd(),D&&D.step%1?(String(D.step).split('.')[1]||'').length:0));
@@ -68,14 +70,21 @@ function tabs(){
  $('#tfs').innerHTML=[1,3,5,15].map(x=>`<button data-t="${x}" class="${x===TF?'on':''}">${x}m</button>`).join('');
  $('#rms').innerHTML=[1,2,4].map(x=>`<button data-r="${x}" class="${x===RM?'on':''}">×${x}</button>`).join('');
 }
-$('#syms').onclick=e=>{const b=e.target.closest('button');if(!b)return;SYM=b.dataset.s;localStorage.setItem('of_sym',SYM);first=true;D=null;tabs();load()};
+$('#syms').onclick=e=>{const b=e.target.closest('button');if(!b)return;SYM=b.dataset.s;localStorage.setItem('of_sym',SYM);first=true;D=null;DKEY='';tabs();days();load()};
+// purane din: of_days mein jo save hai (roz runner band hote/shuru hote waqt)
+const WD=['Ravi','Som','Mangal','Budh','Guru','Shukra','Shani'],dname=d=>{const t=new Date(d+'T12:00:00Z');return t.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})+' · '+WD[t.getUTCDay()]};
+async function days(){try{const j=await (await fetch('/api/orderflow/days?s='+encodeURIComponent(SYM))).json();DAYS=j.days||[]}catch{DAYS=[]}
+ const opt=[''].concat(DAYS,DAY&&!DAYS.includes(DAY)?[DAY]:[]);
+ $('#dsel').innerHTML=opt.map(d=>`<option value="${d}"${d===DAY?' selected':''}>${d?E(dname(d)):'AAJ · LIVE'}</option>`).join('')}
+$('#dsel').onchange=e=>{DAY=e.target.value;first=true;D=null;DKEY='';const u=new URL(location.href);if(DAY)u.searchParams.set('d',DAY);else u.searchParams.delete('d');history.replaceState(null,'',u);load()};
 $('#tfs').onclick=e=>{const b=e.target.closest('button');if(!b)return;TF=+b.dataset.t;localStorage.setItem('of_tf',TF);first=true;tabs();load()};
 $('#rms').onclick=e=>{const b=e.target.closest('button');if(!b)return;RM=+b.dataset.r;localStorage.setItem('of_rm',RM);first=true;tabs();load()};
 async function load(){
  if(busy)return;busy=true;
- try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=900`),j=await r.json();
-  if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:MCXS.includes(SYM)?'Abhi '+SYM+' ka order flow data nahi. MCX ke din (Som–Shukra) 09:00 se 23:55 IST tak alag run record karta hai.':'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
-  D=j;msg('');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false}
+ const key=[SYM,TF,RM,DAY].join('|');if(DAY&&D&&DKEY===key){busy=false;return} // purana din badalta nahi: dobara mat mango
+ try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=900${DAY?'&d='+DAY:''}`),j=await r.json();
+  if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:DAY?(dname(DAY)+' ka '+(SYMN[SYM]||SYM+' FUT')+' footprint save nahi hai. Roz ka footprint 14 Dec 2026 se save ho raha hai; MCX us din 21:07 se, aur pehle ke minute bina kharid/bikri ke.'):MCXS.includes(SYM)?'Abhi '+SYM+' ka order flow data nahi. MCX ke din (Som–Shukra) 09:00 se 23:55 IST tak alag run record karta hai.':'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
+  D=j;DKEY=key;msg('');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false}
 }
 function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
 function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+(c.dataset.h||(c.dataset.h=c.getAttribute('height')));c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
@@ -83,7 +92,7 @@ function render(){if(!D)return;info();chart();footprint();heat();ladder();absTab
 function info(){
  const b=D.bars,last=b[b.length-1],ref=D.cp||(D.prev&&D.prev.c),ch=D.px&&ref?(D.px-ref)/ref*100:null,del=b.reduce((s,x)=>s+(x[8]?0:x[6]-x[7]),0);
  const age=D.at?(Date.now()-Date.parse(D.at))/1e3:null,today=new Date(Date.now()+19800e3).toISOString().slice(0,10),live=age!=null&&age<60&&D.date===today;
- $('#info').innerHTML=`<span class="px">${Pq(D.px)}</span><span class="${ch>=0?'g':'rr'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</span><span>Δ din <b class="${del>=0?'g':'rr'}">${del>=0?'+':''}${K(del)}</b> lots</span><span class="mut">${D.mcx?'MCX · volume lot mein'+(D.ulot?' (1 lot = '+nf(D.ulot)+' unit)':''):'lot '+D.lot} · row ${D.step}</span><span class="${live?'g':'or'}">${live?'● LIVE '+tms(Date.parse(D.at)):'● '+(D.date||'')+' '+(D.at?tm(Date.parse(D.at)):'')+' (purana)'}</span>`;
+ $('#info').innerHTML=`<span class="px">${Pq(D.px)}</span><span class="${ch>=0?'g':'rr'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</span><span>Δ din <b class="${del>=0?'g':'rr'}">${del>=0?'+':''}${K(del)}</b> lots</span><span class="mut">${D.mcx?'MCX · volume lot mein'+(D.ulot?' (1 lot = '+nf(D.ulot)+' unit)':''):'lot '+D.lot} · row ${D.step}</span><span class="${live?'g':'or'}">${D.past?'📅 '+dname(D.date)+' · purana din':live?'● LIVE '+tms(Date.parse(D.at)):'● '+(D.date||'')+' '+(D.at?tm(Date.parse(D.at)):'')+' (purana)'}</span>`;
 }
 // ───────── main chart ─────────
 function chart(){
@@ -230,7 +239,7 @@ function heat(){
 }
 // ───────── ladder ─────────
 function ladder(){
- const lv=D.lvl;if(!lv||!lv.length){$('#lad').innerHTML='<tr><td class="mut">Abhi depth nahi (feed band / market band).</td></tr>';$('#book').innerHTML='';$('#ldi').textContent='';return}
+ const lv=D.lvl;if(!lv||!lv.length){$('#lad').innerHTML='<tr><td class="mut">'+(D.past?'Purane din ki depth save nahi hoti (sirf footprint, candles, levels aur bade saude).':'Abhi depth nahi (feed band / market band).')+'</td></tr>';$('#book').innerHTML='';$('#ldi').textContent='';return}
  const mx=Math.max(1,...lv.flatMap(l=>[l[1],l[3]]));let h='<tr><th class="n">kharidar (lots)</th><th class="n">bhav</th><th>bechne wale (lots)</th></tr>';
  for(const l of [...lv].reverse())h+=`<tr><td></td><td class="n rr">${Pq(l[2])}</td><td><span class="q" style="left:0;width:${l[3]/mx*100}%;background:#ff2e63"></span>${K(l[3])}</td></tr>`;
  for(const l of lv)h+=`<tr><td class="n"><span class="q" style="right:0;width:${l[1]/mx*100}%;background:#3dff8f"></span>${K(l[1])}</td><td class="n g">${Pq(l[0])}</td><td></td></tr>`;
@@ -320,5 +329,5 @@ function bpTable(){const A=(D&&D.bp)||[],m=NT.mult,F=A.filter(a=>a.x>=m),lot=D&&
 $('#bpt').onclick=e=>{const r=e.target.closest('tr[data-t]');if(!r||!FP)return;const t=+r.dataset.t,p=+r.dataset.p,w=$('#fpw');let ci=0;FP.cols.forEach(([ct],i)=>{if(ct<=t)ci=i});
  w.scrollLeft=Math.max(0,ci*FP.cw-((w.clientWidth||600)-FP.AX)/2+FP.cw/2);fpSL=w.scrollLeft;fpCenter(p);w.closest('.card').scrollIntoView({behavior:'smooth',block:'start'})};
 nInit();
-tabs();load();setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
+tabs();days();load();setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
 </script></body></html>
