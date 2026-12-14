@@ -72,7 +72,7 @@ async function load(){
   D=j;msg('');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false}
 }
 function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
-function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+c.getAttribute('height');c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
+function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+(c.dataset.h||(c.dataset.h=c.getAttribute('height')));c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
 function render(){if(!D)return;info();chart();footprint();heat();ladder();absTable();levelsBox()}
 function info(){
  const b=D.bars,last=b[b.length-1],ref=D.cp||(D.prev&&D.prev.c),ch=D.px&&ref?(D.px-ref)/ref*100:null,del=b.reduce((s,x)=>s+(x[8]?0:x[6]-x[7]),0);
