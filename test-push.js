@@ -1,4 +1,4 @@
-// test-push.js — webpush.js (RFC 8291 encryption, VAPID JWT), orderflow.js notification (alertsOf, alertText, pusher), routes + page.
+// test-push.js — webpush.js (RFC 8291 encryption, VAPID JWT), orderflow.js bada sauda + notification (bigPrints, alertsOf, alertText, pusher), routes + page.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import * as W from './webpush.js';
@@ -31,44 +31,55 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(JSON.parse(W.decrypt(seen.o.body, ua.priv, auth)).title === 't', 'phone par payload khulta hai');
   ok(await W.sendPush({ endpoint: 'https://evil.com/x', p256dh: ua.pub, auth }, {}, k, { fetchFn: () => { throw new Error('nahi bulana tha'); } }) === 400, 'galat endpoint par fetch hi nahi');
 }
-// alertsOf: wahi gola jo page dikhata hai; sirf poore minute, pichhle 5 min ke, ek baar
-{ const D = '2026-12-11', T = (hm) => Date.parse(`${D}T${hm}:00+05:30`), now = T('14:30') + 2500, B = O.mockBooks(now, ['NIFTY'])[0];
-  const page = O.view(B.dayJSON(now), B.liveJSON(now), { tf: 1 }).abs, all = O.absorptions(O.mergeBars(B.dayJSON(now), null), B.step, B.prev);
-  ok(all.length > 3 && page.length === all.length && page.every((a, i) => a.t === all[i].t && a.side === all[i].side), 'notification aur page ka gola ek hi hisaab');
-  const last = all[all.length - 1], at = last.t + 62e3, al = O.alertsOf(B, at);
-  ok(al.length === 1 && al[0].id === `NIFTY|${last.t}|${last.side}` && al[0].lot === B.lot, 'minute band hote hi naya gola = 1 alert');
-  ok(O.alertsOf(B, last.t + 30e3).length === 0, 'minute abhi chal raha = alert nahi');
-  ok(O.alertsOf(B, last.t + 7 * 60e3).every((x) => x.a.t !== last.t), '5 min se purana = nahi (restart par baarish nahi)');
+// bigPrints: ek bhav par ek minute mein ek taraf ka sauda, pichhle 60 min ke "har minute ki sabse badi row" ke median ka guna
+{ const D = '2026-12-14', T = (hm) => Date.parse(`${D}T${hm}:00+05:30`), lot = 65, step = 2.5;
+  const mk = (i, fp, extra = {}) => ({ t: T('09:16') + i * 60e3, o: 100, h: 101, l: 99, c: 100.5, v: 50 * lot, b: 25 * lot, s: 25 * lot, fp, part: !fp, ...extra });
+  const bars = []; for (let i = 0; i < 40; i++) bars.push(mk(i, { 10356: [10 * lot + (i % 3) * lot, 2 * lot], 10357: [3 * lot, 12 * lot] })); // aam: sabse badi row ~10-12 lot
+  bars.push(mk(40, { 10357: [0, 980 * lot], 10358: [5 * lot, 2 * lot] }, { b: 5 * lot, s: 1036 * lot, v: 1232 * lot }));
+  bars.push(mk(41, { 10356: [200 * lot, 190 * lot] })); bars.push(mk(42, null));
+  const bp = O.bigPrints(bars, step, { lot }), a = bp.find((x) => x.t === bars[40].t);
+  ok(a && a.side === 'sell' && a.p === 25892.5 && a.q === 980 * lot && a.o === 0 && a.x > 50 && a.med === 12 * lot && a.d === -1031 * lot, '980 lot bikri ek bhav par = bada sauda (bhav, side, guna, median)');
+  ok(bp.find((x) => x.t === bars[41].t)?.side === 'both', 'dono taraf bada (200 × 190) = "dono taraf"');
+  ok(bp.length === 2 && !bp.some((x) => x.t < bars[40].t), 'aam minute nahi; REST minute (footprint nahi) nahi');
+  ok(O.bigPrints(bars.slice(0, 5).concat([bars[40]]), step, { lot }).length === 0, '10 minute se kam pichhla data = nahi');
+  ok(O.bigPrints(bars, step, { lot, mult: 100 }).length === 0 && O.bigPrints(bars, step, { lot, mult: 50 }).length === 1, 'guna ki seema');
+  // runner ki tarah: book se, minute band hone ke baad, ek baar
+  const day = { v: 1, s: 'NIFTY', key: 'K', lot, step, date: D, prev: null, at: '', bars: bars.map(O.packBar) };
+  const B = { s: 'NIFTY', lot, step, prev: null, dayJSON: () => day }, at = bars[40].t + 62e3, al = O.alertsOf(B, at);
+  ok(al.length === 1 && al[0].id === `NIFTY|${bars[40].t}|big` && al[0].lot === lot, 'minute band hote hi = 1 alert');
+  ok(O.alertsOf(B, bars[40].t + 30e3).length === 0, 'minute abhi chal raha = alert nahi');
+  ok(O.alertsOf(B, bars[40].t + 7 * 60e3).every((x) => x.a.t !== bars[40].t), '5 min se purana = nahi (restart par baarish nahi)');
   ok(O.alertsOf(B, at, new Set([al[0].id])).length === 0, 'bhej diya = dobara nahi');
   const tx = O.alertText(al[0]);
-  ok(tx.title.includes('NIFTY FUT') && tx.title.includes(last.side === 'buy' ? 'BUY absorption' : 'SELL absorption') && /\d\d:\d\d$/.test(tx.title) && tx.url === '/orderflow?s=NIFTY' && tx.tag === al[0].id, 'title: symbol, prakar, samay; click par wahi symbol');
-  ok(tx.body.includes(String(last.p)) && tx.body.includes('Sirf dekhne ke liye') && tx.body.includes(Math.round(last.v / B.lot) + ' lot'), 'body: bhav, lots, chetavni');
-  // pusher: subscription ke symbol/level ke hisaab se, 410 = hatao, dobara nahi
-  const rows = { 'lab_kv:of_alert_sent': [], 'lab_kv:push_vapid': [{ v: W.vapidKeys() }] }, patched = [], upserts = [], sent = [];
-  const subs = [{ endpoint: 'https://fcm.googleapis.com/a', p256dh: 'x', auth: 'y', syms: ['NIFTY'], lvl: false }, { endpoint: 'https://fcm.googleapis.com/b', p256dh: 'x', auth: 'y', syms: ['BANKNIFTY'], lvl: false },
-    { endpoint: 'https://fcm.googleapis.com/c', p256dh: 'x', auth: 'y', syms: ['NIFTY'], lvl: true }, { endpoint: 'https://fcm.googleapis.com/gone', p256dh: 'x', auth: 'y', syms: ['NIFTY'], lvl: false }];
-  const sb = { select: async (t, q) => t === 'push_subs' ? subs.map((s) => ({ ...s })) : rows['lab_kv:' + (q.match(/k=eq\.(\w+)/) || [])[1]] || [], upsert: async (t, r) => { upserts.push(r[0]); }, patch: async (t, q, r) => { patched.push([q, r]); } };
+  ok(tx.title === '🔴 NIFTY FUT · BADA SAUDA (bikri) · 09:56' && tx.url === '/orderflow?s=NIFTY' && tx.tag === al[0].id, 'title: symbol, bikri, samay; click par wahi symbol');
+  ok(tx.body.startsWith('980 lot ek hi bhav 25,892.5 par aggressive bikri (saamne 0)') && /aam se \d+ guna/.test(tx.body) && tx.body.includes('median 12 lot') && tx.body.includes('delta −1,031') && tx.body.includes('trade signal nahi'), 'body: lot, bhav, guna, delta, chetavni');
+  ok(O.alertText({ ...al[0], a: bp[1] }).title.includes('🟡') && O.alertText({ ...al[0], a: { ...a, side: 'buy' } }).title.includes('🟢 NIFTY FUT · BADA SAUDA (kharid)'), 'kharid 🟢, dono taraf 🟡');
+  const v = O.view(day, null, { tf: 1 }); ok(Array.isArray(v.bp) && v.bp.length === 2 && v.bp[0].t === bars[40].t, 'page ko bhi wahi list (view.bp)');
+  // pusher: symbol aur guna ki seema subscription ke hisaab se, 410 = hatao, dobara nahi
+  const rows = { of_alert_sent: [], push_vapid: [{ v: W.vapidKeys() }] }, patched = [], upserts = [], sent = [];
+  const subs = [{ endpoint: 'https://fcm.googleapis.com/a', p256dh: 'x', auth: 'y', syms: ['NIFTY'], mult: 15 }, { endpoint: 'https://fcm.googleapis.com/b', p256dh: 'x', auth: 'y', syms: ['BANKNIFTY'], mult: 15 },
+    { endpoint: 'https://fcm.googleapis.com/c', p256dh: 'x', auth: 'y', syms: ['NIFTY'], mult: 50 }, { endpoint: 'https://fcm.googleapis.com/d', p256dh: 'x', auth: 'y', syms: ['NIFTY'], mult: 9999 },
+    { endpoint: 'https://fcm.googleapis.com/gone', p256dh: 'x', auth: 'y', syms: ['NIFTY'], mult: 15 }];
+  const sb = { select: async (t, q) => t === 'push_subs' ? subs.map((s) => ({ ...s })) : rows[(q.match(/k=eq\.(\w+)/) || [])[1]] || [], upsert: async (t, r) => { upserts.push(r[0]); }, patch: async (t, q, r) => { patched.push([q, r]); } };
   const Wf = { sendPush: async (s, msg) => { sent.push([s.endpoint, msg.tag]); return s.endpoint.endsWith('/gone') ? 410 : 201; } };
-  const P = O.pusher({ sb, books: [B], date: D, log: () => {}, W: Wf }), r1 = await P.tick(at);
-  const toC = !!last.lvl;
-  ok(r1.length === 1 && sent.some((x) => x[0].endsWith('/a')) && !sent.some((x) => x[0].endsWith('/b')) && sent.some((x) => x[0].endsWith('/c')) === toC, 'sirf us symbol wale ko; "sirf key level" wale ko tabhi jab gola level par');
+  const P = O.pusher({ sb, books: [B], date: D, log: () => {}, W: Wf }), r1 = await P.tick(at), to = (e) => sent.some((x) => x[0].endsWith(e));
+  ok(r1.length === 1 && to('/a') && !to('/b') && to('/c') && !to('/d'), 'sirf us symbol wale ko, aur jinki guna-seema paar hui');
   ok(patched.length === 1 && patched[0][0].includes(encodeURIComponent('https://fcm.googleapis.com/gone')) && patched[0][1].fails === 99, '410 (phone ne band kiya) = subscription hatao');
-  ok(upserts.some((u) => u.k === 'of_alert_sent' && u.v.date === D && u.v.ids.includes(al[0].id)), 'bheje gole yaad (restart par dobara nahi)');
-  const n1 = sent.length, r2 = await P.tick(at + 1000);
-  ok(r2.length === 0 && sent.length === n1, 'agli tick par wahi gola dobara nahi');
+  ok(upserts.some((u) => u.k === 'of_alert_sent' && u.v.date === D && u.v.ids.includes(al[0].id)), 'bheje saude yaad (restart par dobara nahi)');
+  const n1 = sent.length; ok((await P.tick(at + 1000)).length === 0 && sent.length === n1, 'agli tick par wahi dobara nahi');
   const sb2 = { ...sb, select: async (t, q) => t === 'push_subs' ? [] : sb.select(t, q) }, P2 = O.pusher({ sb: sb2, books: [B], date: D, log: () => {}, W: { sendPush: async () => { throw new Error('nahi'); } } });
-  ok((await P2.tick(at)).length === 0, 'koi subscription nahi = kuch nahi (hisaab bhi nahi)');
+  ok((await P2.tick(at)).length === 0, 'koi subscription nahi = kuch nahi');
   const sb3 = { ...sb, select: async (t, q) => /of_alert_sent/.test(q) ? [{ v: { date: D, ids: [al[0].id] } }] : sb.select(t, q) }, sent3 = [];
   const P3 = O.pusher({ sb: sb3, books: [B], date: D, log: () => {}, W: { sendPush: async (s) => { sent3.push(s); return 201; } } });
-  ok((await P3.tick(at)).length === 0 && sent3.length === 0, 'runner restart: pehle bheja gola dobara nahi');
+  ok((await P3.tick(at)).length === 0 && sent3.length === 0, 'runner restart: pehle bheja dobara nahi');
 }
 // wiring: runner, routes, page, sw
 { const of = fs.readFileSync('./orderflow.js', 'utf8'), fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8'), sw = fs.readFileSync('./sw.js', 'utf8'), sch = fs.readFileSync('./schema.sql', 'utf8');
   ok(/pusher\(\{ sb, books, date, log, W: await import\('\.\/webpush\.js'\) \}\)/.test(of) && /clearInterval\(ta\)/.test(of) && /t % 60e3 < 2000/.test(of), 'runner: har minute band hone ke baad, flush par band');
-  ok(/'\/sw\.js'/.test(fl) && /'\/api\/push\/key'/.test(fl) && /'\/api\/push\/sub' && m === 'POST'/.test(fl) && /'\/api\/push\/sub' && m === 'DELETE'/.test(fl) && /'\/api\/push\/test'/.test(fl) && /okEndpoint\(ep\)/.test(fl), 'Render: sw.js + push key/sub/test, endpoint jaanch');
-  ok(/serviceWorker\.register\('\/sw\.js'\)/.test(pg) && /pushManager\.subscribe\(\{userVisibleOnly:true,applicationServerKey:u8\(k\.pub\)\}\)/.test(pg) && /id="nsy"/.test(pg) && /id="nlv"/.test(pg) && /get\('s'\)/.test(pg), 'page: 🔔 button, symbol chunna, sirf level, ?s= se khulna');
+  ok(/'\/sw\.js'/.test(fl) && /'\/api\/push\/key'/.test(fl) && /'\/api\/push\/sub' && m === 'POST'/.test(fl) && /'\/api\/push\/sub' && m === 'DELETE'/.test(fl) && /'\/api\/push\/test'/.test(fl) && /okEndpoint\(ep\)/.test(fl) && /\[15, 25, 50\]\.includes\(\+b\.mult\)/.test(fl), 'Render: sw.js + push key/sub/test, endpoint jaanch');
+  ok(/serviceWorker\.register\('\/sw\.js'\)/.test(pg) && /pushManager\.subscribe\(\{userVisibleOnly:true,applicationServerKey:u8\(k\.pub\)\}\)/.test(pg) && /id="nsy"/.test(pg) && /id="nmu"/.test(pg) && /mult:NT\.mult/.test(pg) && /id="bpt"/.test(pg) && /D\.bp/.test(pg) && /get\('s'\)/.test(pg), 'page: 🔔 button, symbol aur guna chunna, aaj ke bade saude, footprint mein dabba, ?s= se khulna');
   ok(/addEventListener\('push'/.test(sw) && /showNotification/.test(sw) && /notificationclick/.test(sw) && /openWindow/.test(sw), 'sw: notification dikhao, click par page');
-  ok(/create table if not exists push_subs/.test(sch) && /alter table push_subs enable row level security/.test(sch), 'schema: push_subs (RLS)');
+  ok(/create table if not exists push_subs\(.*mult integer not null default 15/.test(sch) && !/push_subs\(.*lvl/.test(sch) && /alter table push_subs enable row level security/.test(sch), 'schema: push_subs (RLS)');
   const u8 = (b) => { const s = atob(b.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b.length + 3) % 4)); return Uint8Array.from(s, (c) => c.charCodeAt(0)); }, k = W.vapidKeys();
   ok(Buffer.from(u8(k.pub)).equals(W.unb64u(k.pub)) && u8(k.pub).length === 65, 'page ka base64url -> bytes (applicationServerKey 65 byte)');
 }

@@ -1,4 +1,4 @@
-// Order flow: naye gole (absorption) ka notification dikhane wala service worker. Payload server par encrypt hota hai;
+// Order flow: "bada sauda" (ek bhav par bahut zyada volume) ka notification dikhane wala service worker. Payload server par encrypt hota hai;
 // phone yahin kholkar dikha deta hai, Render (free plan, so jaata hai) se kuch nahi maangta.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));

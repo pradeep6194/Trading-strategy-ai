@@ -40,14 +40,16 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 <main>
  <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="480"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div></div>
- <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="start">⇤ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: din ki shuruaat tak · upar-neeche: saare bhav</span></div></div>
+ <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="start">⇤ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: din ki shuruaat tak · upar-neeche: saare bhav</span><span><b style="background:none;border:2px solid #fff"></b>bada sauda (ek bhav par aam se 15× ya zyada)</span></div></div>
  <div class="card"><h2>DEPTH · 10 MIN <i class="mut">upar: bhav + bade sauda (gol) · neeche: 5 level khade order, A = bechne wale, B = kharidar</i></h2><canvas id="hm" height="300"></canvas>
   <div class="lg"><span><b style="background:linear-gradient(90deg,#0b2a4a,#1f7fb3,#ffe14d,#ff8a1f,#fff)"></b>kam → zyada liquidity</span><span><b style="background:#3dff8f"></b>bada kharid</span><span><b style="background:#ff2e63"></b>badi bikri</span></div></div>
  <div class="card"><h2>DEPTH · 5 LEVEL <i id="ldi" class="mut"></i></h2><table id="lad"></table><div id="book"></div></div>
- <div class="card full" id="ntf"><h2>🔔 GOLA AATE HI NOTIFICATION <i id="nti" class="mut"></i></h2>
-  <div class="ctl" style="flex-wrap:wrap;gap:8px 12px"><span>kis par:</span><span class="tabs" id="nsy"></span><label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="nlv">sirf key level ke paas wale gole</label>
+ <div class="card full" id="ntf"><h2>🔔 BADA SAUDA AATE HI NOTIFICATION <i id="nti" class="mut"></i></h2>
+  <div class="mut" style="font-size:11px;margin:-2px 0 8px">Ek hi bhav par ek minute mein ek taraf ka sauda, pichhle 60 minute ke aam (har minute ki sabse badi row ka median) se kitna guna. Jaise 14 Dec 12:06 NIFTY: 25,892.5 par 980 lot bikri = 82 guna.</div>
+  <div class="ctl" style="flex-wrap:wrap;gap:8px 12px"><span>kis par:</span><span class="tabs" id="nsy"></span><span>kitna bada:</span><span class="tabs" id="nmu"></span>
    <span class="tabs"><button id="non">🔔 CHALU KARO</button><button id="nts">TEST BHEJO</button><button id="nof">BAND KARO</button></span></div>
-  <div id="nmsg" class="mut" style="margin-top:6px;font-size:11px"></div></div>
+  <div id="nmsg" class="mut" style="margin-top:6px;font-size:11px"></div>
+  <h2 style="margin-top:12px">AAJ KE BADE SAUDE <i id="bpi" class="mut"></i></h2><div class="scroll" style="max-height:220px"><table id="bpt"></table></div></div>
  <div class="card full"><h2>ABSORPTION · AAJ <i id="abi" class="mut"></i></h2><div class="scroll"><table id="abs"></table></div></div>
  <div class="card full"><h2>KEY LEVELS</h2><div id="lvs" class="mut"></div><h2 style="margin-top:12px">SEEMAYEIN</h2><ul class="notes" id="notes"></ul></div>
 </main>
@@ -77,7 +79,7 @@ async function load(){
 }
 function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
 function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+(c.dataset.h||(c.dataset.h=c.getAttribute('height')));c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
-function render(){if(!D)return;info();chart();footprint();heat();ladder();absTable();levelsBox()}
+function render(){if(!D)return;info();chart();footprint();heat();ladder();absTable();levelsBox();bpTable()}
 function info(){
  const b=D.bars,last=b[b.length-1],ref=D.cp||(D.prev&&D.prev.c),ch=D.px&&ref?(D.px-ref)/ref*100:null,del=b.reduce((s,x)=>s+(x[8]?0:x[6]-x[7]),0);
  const age=D.at?(Date.now()-Date.parse(D.at))/1e3:null,today=new Date(Date.now()+19800e3).toISOString().slice(0,10),live=age!=null&&age<60&&D.date===today;
@@ -176,6 +178,10 @@ function fpDraw(){
    x.textAlign='right';x.fillStyle=sd?'#ff2e63':'#c8d2da';x.fillText(K(r[2]),x0+7+(cw-9)/2-5,y+11);x.fillStyle='#55616c';x.textAlign='center';x.fillText('×',x0+7+(cw-9)/2,y+11);
    x.textAlign='left';x.fillStyle=bd?'#3dff8f':'#c8d2da';x.fillText(K(r[1]),x0+7+(cw-9)/2+5,y+11)}
   x.font=F10;x.strokeStyle='#ffb020';x.strokeRect(x0+7.5,Y(poc[0])+.5,cw-10,RH-1)}
+ // bada sauda: safed dabba + "82×"
+ for(const a of (D.bp||[])){let ci=-1;for(let i=c0;i<=c1;i++)if(cols[i][0]<=a.t&&a.t<cols[i][0]+TF*60e3)ci=i;if(ci<0)continue;
+  const y=Y(Math.floor(Math.round(a.p/(D.step0||st))/RM)*st),x0=ci*cw-sl;if(y+RH<HD||y>BOT)continue;
+  x.lineWidth=2;x.strokeStyle='#ffffff';x.strokeRect(x0+5,y-1,cw-6,RH+2);x.lineWidth=1;x.font='bold 9px JetBrains Mono,ui-monospace,monospace';x.fillStyle='#ffffff';x.textAlign='right';x.fillText(Math.round(a.x)+'×',x0+cw-2,y-3);x.font=F10}
  x.restore();
  // daayein bhav (khiskane par bhi wahin)
  x.fillStyle='#020406';x.fillRect(CWv,HD,AX,BOT-HD);x.save();x.beginPath();x.rect(CWv,HD,AX,BOT-HD);x.clip();x.textAlign='right';
@@ -247,33 +253,42 @@ function levelsBox(){
  $('#notes').innerHTML=(D.notes||[]).map(n=>`<li>${E(n)}</li>`).join('')+`<li>Data: ${D.stat.fpBars}/${D.stat.bars} minute mein footprint hai · aaj ${nf(D.stat.trades)} volume-badlav gine.</li>`;
 }
 // ───────── notification: phone par naya gola (Web Push, page band ho tab bhi) ─────────
-const NT={syms:JSON.parse(localStorage.getItem('of_nsyms')||'null')||[SYM],lvl:localStorage.getItem('of_nlv')==='1',sub:null,saved:''};
+const MULTS=[[15,'15× (zyada)'],[25,'25×'],[50,'50× (sirf bahut bade)']];
+const NT={syms:JSON.parse(localStorage.getItem('of_nsyms')||'null')||[SYM],mult:+localStorage.getItem('of_nmu')||15,sub:null,saved:''};
 const pushOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&window.isSecureContext;
 const u8=b=>{const s=atob(b.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((b.length+3)%4));return Uint8Array.from(s,c=>c.charCodeAt(0))};
 const nMsg=s=>{$('#nmsg').textContent=s};
-const nKey=()=>NT.syms.slice().sort().join(',')+'|'+NT.lvl;
+const nKey=()=>NT.syms.slice().sort().join(',')+'|'+NT.mult;
 function nUI(){const on=!!NT.sub,dirty=on&&NT.saved&&NT.saved!==nKey();
- $('#nsy').innerHTML=ALLS.map(s=>`<button data-n="${s}" class="${NT.syms.includes(s)?'on':''}">${E(s)}</button>`).join('');$('#nlv').checked=NT.lvl;
+ $('#nsy').innerHTML=ALLS.map(s=>`<button data-n="${s}" class="${NT.syms.includes(s)?'on':''}">${E(s)}</button>`).join('');$('#nmu').innerHTML=MULTS.map(([m,l])=>`<button data-m="${m}" class="${m===NT.mult?'on':''}">${l}</button>`).join('');
  $('#non').textContent=on?(dirty?'💾 BADLAV SAVE KARO':'🔔 CHALU HAI'):'🔔 CHALU KARO';$('#nts').style.display=$('#nof').style.display=on?'':'none';
- $('#nti').textContent=!pushOK?'is browser mein nahi chalta':on?(dirty?'chalu · badlav abhi save nahi hua':`chalu · ${NT.syms.join(', ')}${NT.lvl?' · sirf key level':''}`):'band'}
+ $('#nti').textContent=!pushOK?'is browser mein nahi chalta':on?(dirty?'chalu · badlav abhi save nahi hua':`chalu · ${NT.syms.join(', ')} · ${NT.mult}× ya zyada`):'band'}
 async function nInit(){
  if(!pushOK){nUI();$('#non').disabled=true;nMsg('Is browser mein push notification nahi chalta. Android par Chrome se kholo. iPhone par Safari mein Share → "Add to Home Screen" karke wahan se kholo (iOS 16.4 ya naya).');return}
  try{const r=await navigator.serviceWorker.getRegistration('/');NT.sub=r?await r.pushManager.getSubscription():null;if(NT.sub)NT.saved=localStorage.getItem('of_nsaved')||nKey()}catch{}
- nUI();if(!NT.sub)nMsg('Market ke samay jaise hi chune hue symbol par naya gola bane (minute band hone ke ~2 second baad), phone par notification aayega, page band ho tab bhi. Gola sirf dekhne ke liye hai, trade signal nahi.')}
+ nUI();if(!NT.sub)nMsg('Market ke samay chune hue symbol par aisa bada sauda hote hi (minute band hone ke ~2 second baad) phone par notification aayega, page band ho tab bhi. Sirf jaankari hai, trade signal nahi.')}
 async function nSave(){
  if(!NT.syms.length)return nMsg('Kam se kam ek symbol chuno.');
  const perm=await Notification.requestPermission();if(perm!=='granted')return nMsg('Notification ki permission nahi mili. Browser ki site settings mein is site ke liye Notifications "Allow" karo, phir dobara dabao.');
  const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;let s=await reg.pushManager.getSubscription();
  if(!s){const k=await(await fetch('/api/push/key')).json();if(!k.pub)throw new Error(k.error||'key nahi mili');s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(k.pub)})}
- const r=await fetch('/api/push/sub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sub:s.toJSON(),syms:NT.syms,lvl:NT.lvl})}),j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
- NT.sub=s;NT.saved=nKey();localStorage.setItem('of_nsaved',NT.saved);nUI();nMsg(`Chalu: ${NT.syms.join(', ')}${NT.lvl?' (sirf key level ke paas)':''}. "TEST BHEJO" dabakar abhi jaanch lo ki phone par aata hai.`)}
+ const r=await fetch('/api/push/sub',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sub:s.toJSON(),syms:NT.syms,mult:NT.mult})}),j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
+ NT.sub=s;NT.saved=nKey();localStorage.setItem('of_nsaved',NT.saved);nUI();nMsg(`Chalu: ${NT.syms.join(', ')}, ${NT.mult}× ya zyada. "TEST BHEJO" dabakar abhi jaanch lo ki phone par aata hai.`)}
 $('#non').onclick=()=>nSave().catch(e=>nMsg('Chalu nahi hua: '+e.message));
 $('#nts').onclick=async()=>{if(!NT.sub)return;nMsg('Test bhej raha hoon…');try{const r=await fetch('/api/push/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:NT.sub.endpoint})}),j=await r.json();
  nMsg(r.ok?'Test bheja. Kuch second mein phone par "🔔 Order flow notification chalu" aana chahiye. Na aaye to phone ki settings mein browser ke notification aur battery saver dekho.':'Test nahi gaya: '+(j.error||j.status))}catch(e){nMsg('Test nahi gaya: '+e.message)}};
 $('#nof').onclick=async()=>{const s=NT.sub;if(!s)return;try{await fetch('/api/push/sub',{method:'DELETE',headers:{'content-type':'application/json'},body:JSON.stringify({endpoint:s.endpoint})});await s.unsubscribe()}catch{}
  NT.sub=null;NT.saved='';localStorage.removeItem('of_nsaved');nUI();nMsg('Band. Ab is phone par notification nahi aayega.')};
 $('#nsy').onclick=e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset.n;NT.syms=NT.syms.includes(s)?NT.syms.filter(x=>x!==s):[...NT.syms,s];localStorage.setItem('of_nsyms',JSON.stringify(NT.syms));nUI()};
-$('#nlv').onchange=e=>{NT.lvl=e.target.checked;localStorage.setItem('of_nlv',NT.lvl?'1':'0');nUI()};
+$('#nmu').onclick=e=>{const b=e.target.closest('button');if(!b)return;NT.mult=+b.dataset.m;localStorage.setItem('of_nmu',NT.mult);nUI();bpTable()};
+// aaj ke bade saude (isi symbol ke): row dabao to footprint us minute aur bhav par
+function bpTable(){const A=(D&&D.bp)||[],m=NT.mult,F=A.filter(a=>a.x>=m),lot=D&&D.lot||1,Lt=q=>K(q),nm={buy:['g','kharid ↑'],sell:['rr','bikri ↓'],both:['or','dono taraf']};
+ $('#bpi').textContent=D?`${SYMN[SYM]||SYM+' FUT'} · ${m}× ya zyada: ${F.length} · (15×: ${A.length}) · row dabao = footprint mein dikhao`:'';
+ if(!F.length){$('#bpt').innerHTML=`<tr><td class="mut">Aaj abhi ${m}× ya zyada bada sauda nahi.</td></tr>`;return}
+ $('#bpt').innerHTML='<tr><th>samay</th><th>prakar</th><th class="n">bhav</th><th class="n">lot (saamne)</th><th class="n">aam se</th><th class="n">minute delta</th><th class="n">close</th></tr>'+
+  [...F].reverse().map(a=>`<tr data-t="${a.t}" data-p="${a.p}" style="cursor:pointer"><td>${tm(a.t)}</td><td class="${nm[a.side][0]}">${nm[a.side][1]}</td><td class="n">${P(a.p)}</td><td class="n">${Lt(a.q)} <span class="mut">(${Lt(a.o)})</span></td><td class="n"><b>${Math.round(a.x)}×</b></td><td class="n ${a.d>=0?'g':'rr'}">${a.d>=0?'+':''}${Lt(a.d)}</td><td class="n">${P(a.c)}</td></tr>`).join('')}
+$('#bpt').onclick=e=>{const r=e.target.closest('tr[data-t]');if(!r||!FP)return;const t=+r.dataset.t,p=+r.dataset.p,w=$('#fpw');let ci=0;FP.cols.forEach(([ct],i)=>{if(ct<=t)ci=i});
+ w.scrollLeft=Math.max(0,ci*FP.cw-((w.clientWidth||600)-FP.AX)/2+FP.cw/2);fpSL=w.scrollLeft;fpCenter(p);w.closest('.card').scrollIntoView({behavior:'smooth',block:'start'})};
 nInit();
 tabs();load();setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
 </script></body></html>

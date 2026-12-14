@@ -312,7 +312,7 @@ function send(req, res, obj, status = 200) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
   res.end(gz ? zlib.gzipSync(body) : body);
 }
-// ───────── notification (Web Push): /sw.js + /api/push/* — order flow ke naye gole ke liye ─────────
+// ───────── notification (Web Push): /sw.js + /api/push/* — order flow mein ek bhav par bada sauda (bigPrints) ─────────
 const readJSON = (req, max = 8e3) => new Promise((ok, no) => { let s = ''; req.on('data', (c) => { s += c; if (s.length > max) { no(new Error('body bahut bada')); req.destroy(); } });
   req.on('end', () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { no(e); } }); req.on('error', no); });
 let VAP = null; // VAPID key pair (lab_kv push_vapid, sirf service role padh sakta hai); pehli baar yahin banta hai
@@ -329,12 +329,13 @@ async function pushApi(req, res, p) {
     if (p === '/api/push/sub' && m === 'POST') {
       const { OF_SYMS } = await import('./orderflow.js'), syms = [...new Set((b.syms || []).filter((s) => OF_SYMS.includes(s)))];
       if (!sub.keys?.p256dh || !sub.keys?.auth || !syms.length) { send(req, res, { error: 'subscription ya symbol nahi' }, 400); return true; }
-      await sb.upsert('push_subs', [{ endpoint: ep, p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100), syms, lvl: !!b.lvl, fails: 0, updated_at: now }], 'endpoint');
-      send(req, res, { ok: true, syms, lvl: !!b.lvl }); return true; }
+      const mult = [15, 25, 50].includes(+b.mult) ? +b.mult : 15;
+      await sb.upsert('push_subs', [{ endpoint: ep, p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100), syms, mult, fails: 0, updated_at: now }], 'endpoint');
+      send(req, res, { ok: true, syms, mult }); return true; }
     if (p === '/api/push/sub' && m === 'DELETE') { await sb.patch('push_subs', q, { fails: 99, updated_at: now }); send(req, res, { ok: true }); return true; }
     if (p === '/api/push/test' && m === 'POST') {
       const s = (await sb.select('push_subs', 'select=endpoint,p256dh,auth&fails=lt.5&' + q))?.[0]; if (!s) { send(req, res, { error: 'yeh phone chalu list mein nahi' }, 404); return true; }
-      const st = await W.sendPush(s, { title: '🔔 Order flow notification chalu', body: 'Naya gola (absorption) bante hi yahan aayega. Sirf dekhne ke liye.', tag: 'of-test', url: '/orderflow' }, await vapid(W), { ttl: 120 });
+      const st = await W.sendPush(s, { title: '🔔 Order flow notification chalu', body: 'Ek bhav par bada sauda hote hi yahan aayega. Sirf jaankari, trade signal nahi.', tag: 'of-test', url: '/orderflow' }, await vapid(W), { ttl: 120 });
       if (st === 404 || st === 410) await sb.patch('push_subs', q, { fails: 99, updated_at: now }).catch(() => {});
       send(req, res, { ok: st < 300, status: st, ...(st === 404 || st === 410 ? { error: 'is phone ka subscription khatam ho gaya; BAND KARO, phir CHALU KARO' } : st >= 300 ? { error: 'push service ne mana kiya (' + st + ')' } : {}) }, st < 300 ? 200 : 502); return true; }
     send(req, res, { error: 'nahi mila' }, 404);
