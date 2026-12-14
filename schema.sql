@@ -36,3 +36,7 @@ alter table absorb_trades enable row level security;
 -- /orderflow: bada sauda (ek bhav par aam se mult guna) ke phone notification (Web Push) ke subscription. Sirf service role. VAPID key lab_kv push_vapid mein.
 create table if not exists push_subs(endpoint text primary key,p256dh text not null,auth text not null,syms jsonb not null default '[]'::jsonb,mult integer not null default 15,fails integer not null default 0,created_at timestamptz not null default now(),updated_at timestamptz not null default now());
 alter table push_subs enable row level security;
+
+-- /orderflow purane din: har symbol ka har din ka footprint (lab_kv of_day_<SYM> ki copy). Runner shuru (pichhla din) aur band (aaj) hote waqt likhta hai. Sirf service role.
+create table if not exists of_days(s text not null,d date not null,v jsonb not null,updated_at timestamptz not null default now(),primary key(s,d));
+alter table of_days enable row level security;

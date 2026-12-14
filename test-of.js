@@ -147,8 +147,28 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
 { const fp = fs.readFileSync('./flow_paper.js', 'utf8'), fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
   ok(/OFR\?\.onTick\(keys\)/.test(fp) && /import\('\.\/orderflow\.js'\)/.test(fp) && /OF_OFF/.test(fp) && (fp.match(/OFR\?\.flush\(\)/g) || []).length === 2, 'runner: feed tick order flow ko, fail-soft, band hone par flush');
   ok(/'\/orderflow'/.test(fl) && /'\/api\/orderflow'/.test(fl) && /of_day_/.test(fl) && /of_live_/.test(fl), 'Render: /orderflow page + API');
-  ok(/&n=900`/.test(pg) && /id="fps"/.test(pg) && /#fp\{position:sticky;left:0;top:0/.test(pg) && /data-j="start"/.test(pg) && /data-j="now"/.test(pg) && /addEventListener\('scroll'/.test(pg), 'page: footprint poore din tak khiskta hai (sticky canvas, sirf dikhne wala hissa), SHURU/ABHI button');
+  ok(/&n=900\$\{DAY\?'&d='\+DAY:''\}`/.test(pg) && /id="fps"/.test(pg) && /#fp\{position:sticky;left:0;top:0/.test(pg) && /data-j="start"/.test(pg) && /data-j="now"/.test(pg) && /addEventListener\('scroll'/.test(pg), 'page: footprint poore din tak khiskta hai (sticky canvas, sirf dikhne wala hissa), SHURU/ABHI button');
   ok(['#ch', '#fp', '#hm', '#lad', '#abs', '#lvs', '/api/orderflow'].every((s) => pg.includes(s.replace('#', 'id="').replace(/^id="(.*)/, 'id="$1"')) || pg.includes(s)), 'page: chart, footprint, depth, ladder, absorption, levels');
+}
+// purane din: runner pichhla din (naya likhne se pehle) aur band hote waqt aaj ka of_days mein
+{ const D = '2026-12-15', now = Date.parse(D + 'T10:00:00+05:30'), ups = [], sels = [];
+  const old = { v: 1, s: 'NIFTY', key: 'NSE_FO|A', lot: 65, step: 2.5, date: '2026-12-14', bars: [[Date.parse('2026-12-14T09:15:00+05:30'), 1, 2, 1, 2, 10, 5, 5, [[1, 5, 5]], 0, 0]] };
+  const same = { ...old, s: 'BANKNIFTY', key: 'NSE_FO|B', date: D };
+  const sb = { select: async (t, q) => { sels.push(q); return /of_keys$/.test(q) ? [{ v: { date: D, list: [{ s: 'NIFTY', key: 'NSE_FO|A', lot: 65 }, { s: 'BANKNIFTY', key: 'NSE_FO|B', lot: 30 }] } }] : /of_day_NIFTY/.test(q) ? [{ v: old }] : /of_day_BANKNIFTY/.test(q) ? [{ v: same }] : []; },
+    upsert: async (t, r, on) => { ups.push([t, on, r[0]]); }, patch: async () => {} };
+  const F = { upGet: async () => ({ data: { candles: [] } }), candles: () => [], bars1m: async () => [] }, feed = { add() {}, live: () => false, q: new Map() };
+  const R = await O.runner({ sb, F, feed, log: () => {}, now }), arch = () => ups.filter((u) => u[0] === 'of_days');
+  ok(arch().length === 1 && arch()[0][1] === 's,d' && arch()[0][2].s === 'NIFTY' && arch()[0][2].d === '2026-12-14' && arch()[0][2].v.bars.length === 1, 'runner shuru: pichhla din (14 Dec NIFTY) of_days mein, aaj wala (BANKNIFTY) nahi');
+  ok(R.books[1].bars.length === 1 && R.books[0].bars.length === 0, 'aaj ka din restore, pichhla din nahi');
+  R.books[0].tick({ ltp: 26000, vol: 100, bid: 25999, ask: 26000, t: now }, now); R.books[0].tick({ ltp: 26000, vol: 165, bid: 25999, ask: 26000, t: now + 1000 }, now + 1000);
+  ups.length = 0; await R.flush();
+  ok(arch().map((u) => u[2].s + ':' + u[2].d).sort().join() === 'BANKNIFTY:' + D + ',NIFTY:' + D, 'band hote waqt aaj ka din (jinme bars hain) of_days mein');
+  const calls = []; await O.archiveDay({ upsert: async (...a) => calls.push(a) }, { s: 'X', date: 'kal', bars: [1] }); await O.archiveDay({ upsert: async (...a) => calls.push(a) }, { s: 'X', date: D, bars: [] });
+  ok(calls.length === 0, 'khaali / galat taareekh save nahi');
+  const fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8'), sch = fs.readFileSync('./schema.sql', 'utf8');
+  ok(/'\/api\/orderflow\/days'/.test(fl) && /select=d&s=eq\.' \+ s \+ '&order=d\.desc/.test(fl) && /d < istDay\(now\)/.test(fl) && /'of_days', 'select=v&s=eq\.' \+ s \+ '&d=eq\.' \+ d/.test(fl) && /past: true/.test(fl), 'Render: din ki list aur purana din of_days se');
+  ok(/id="dsel"/.test(pg) && /'&d='\+DAY/.test(pg) && /DAY&&D&&DKEY===key/.test(pg) && /searchParams\.set\('d',DAY\)/.test(pg) && /D\.past\?/.test(pg), 'page: DIN chuno, purana din dobara na mangao, ?d= link');
+  ok(/create table if not exists of_days\(s text not null,d date not null,v jsonb not null.*primary key\(s,d\)\)/.test(sch) && /alter table of_days enable row level security/.test(sch), 'schema: of_days (RLS)');
 }
 // MCX run: din mein flow_paper ke feed par, 15:32 se apna connection (Upstox ~2 connection), ticker shaam ko start
 { const fp = fs.readFileSync('./flow_paper.js', 'utf8'), mx = fs.readFileSync('./ofmcx.js', 'utf8'), tk = fs.readFileSync('./.github/workflows/ticker.yml', 'utf8'), wf = fs.readFileSync('./.github/workflows/ofmcx.yml', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');

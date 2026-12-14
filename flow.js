@@ -307,6 +307,9 @@ async function predRows(PM, s) {
   PRC.set(s, { ...c, p }); return p;
 }
 const OFC = new Map(); // order flow: symbol -> { at, day, live } (3 sec cache, Supabase par kam bojh)
+const OFH = new Map(); // purane din: 's|d' -> din ka data (badalta nahi; 24 tak yaad), aur 'days|s' -> taareekhon ki list (60 sec)
+const ofhGet = async (k, ms, f) => { const c = OFH.get(k); if (c && Date.now() - c.at < ms) return c.v; const v = await f(); OFH.delete(k); OFH.set(k, { at: Date.now(), v }); while (OFH.size > 24) OFH.delete(OFH.keys().next().value); return v; };
+const istDay = (t = Date.now()) => new Date(t + 19800e3).toISOString().slice(0, 10);
 function send(req, res, obj, status = 200) {
   const body = Buffer.from(JSON.stringify(obj)), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
@@ -352,9 +355,23 @@ export async function handleFlow(req, res) {
   if (p === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(SW_JS); return true; }
   if (p.startsWith('/api/push/')) return pushApi(req, res, p);
   if (p === '/orderflow') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(OF_PAGE); return true; }
-  if (p === '/api/orderflow') { // runner (flow_paper.js) ka likha of_day_/of_live_ padho, hisaab yahan (orderflow.js view)
+  if (p === '/api/orderflow/days') { // jis din ka footprint save hai (of_days), naya pehle
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
-    try { const OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], now = Date.now(); let c = OFC.get(s) || { dAt: 0, lAt: 0, day: null, live: null };
+    try { const OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], today = istDay();
+      const days = MOCK ? [1, 2, 3, 4, 5, 6, 7].map((i) => istDay(Date.now() - i * 864e5)).filter((d) => ![0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay()))
+        : !SB() ? [] : await ofhGet('days|' + s, 60e3, async () => ((await sb.select('of_days', 'select=d&s=eq.' + s + '&order=d.desc&limit=400')) || []).map((r) => r.d));
+      send(req, res, { s, today, days: days.filter((d) => d < today) });
+    } catch (e) { send(req, res, { error: e.message }, 502); }
+    return true; }
+  if (p === '/api/orderflow') { // runner (flow_paper.js / ofmcx.js) ka likha of_day_/of_live_ padho, hisaab yahan (orderflow.js view). d= purana din (of_days)
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { const OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], now = Date.now(), d = q.get('d') || '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d < istDay(now)) {
+        const day = MOCK ? OFM.mockBooks(Date.parse(d + 'T23:55:00+05:30'), [s])[0].dayJSON(Date.parse(d + 'T23:56:00+05:30'))
+          : !SB() ? null : await ofhGet(s + '|' + d, 6 * 3600e3, async () => (await sb.select('of_days', 'select=v&s=eq.' + s + '&d=eq.' + d))?.[0]?.v || null);
+        if (!day) OFH.delete(s + '|' + d); // nahi mila to yaad nahi (baad mein save ho sakta hai)
+        send(req, res, { ...OFM.view(day, null, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') }), s, syms: OFM.OF_SYMS, past: true, date: d }); return true; }
+      let c = OFC.get(s) || { dAt: 0, lAt: 0, day: null, live: null };
       if (MOCK) { if (now - c.lAt > 4000) { const B = OFM.mockBooks(now, [s])[0]; Object.assign(c, { day: B.dayJSON(now), live: B.liveJSON(now), dAt: now, lAt: now }); } }
       else if (SB()) { // din ka data (bada, har minute badalta) 30 sec cache; live (chhota) 4 sec
         if (now - c.dAt > 30e3) { c.day = (await sb.select('lab_kv', 'select=v&k=eq.of_day_' + s))?.[0]?.v || null; c.dAt = now; }
