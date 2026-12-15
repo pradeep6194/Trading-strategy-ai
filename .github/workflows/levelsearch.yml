@@ -1,0 +1,41 @@
+name: level-search
+
+# PAPER ONLY. Dono reel strategy (levels.js s1, s2) ke hazaron variant: train par chunna, validation par jaanchna,
+# lockbox (aakhri din) par sirf jeetne wala ek baar. Koi order nahi, live strategy nahi badalti. Nateeja: lab_kv lvl_search_s1 / lvl_search_s2.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: round (har round 1000 variant)
+        default: '50'
+      days:
+        description: kitne trading din ka data
+        default: '60'
+
+concurrency:
+  group: levelsearch
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        st: [s1, s2]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Search
+        run: node --max-old-space-size=6144 lvl_search.js "${{ matrix.st }}" "${ROUNDS:-50}" "${DAYS:-60}"
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+          DAYS: ${{ inputs.days }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}

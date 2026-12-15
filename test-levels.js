@@ -169,4 +169,26 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished' && V.LV_S
   const src = fs.readFileSync(new URL('./levels.js', import.meta.url), 'utf8'); ok(/gate: ON\[S\.st\] \? gate : null/.test(src) && /k=eq\.ob_state/.test(src), 'live: conviction ON wali strategy hi gate, ob_state se');
 }
 
+// 13) Variant (sirf backtest): sirf long, OR level par entry nahi, bada stop
+{ const b = shortDay(), base = V.simDay(b, L0, z, lot).trades[0];
+  ok(V.simDay(b, L0, z, lot, { vr: { longOnly: true } }).trades.length === 0, 'variant longOnly: SHORT nahi liya');
+  ok(!V.simDay(b, L0, z, lot, { vr: { skip: ['CE OI 26050'] } }).trades.some((t) => t.lvl === 'CE OI 26050'), 'variant skip: us level par entry nahi');
+  ok(V.simDay(b, L0, z, lot, { vr: { side: 1 } }).trades.every((t) => t.side === 'long') && V.simDay(b, L0, z, lot, { rules: { heavy: 50 } }).trades.length === 0, 'variant side + rules (heavy 50x = koi signal nahi)');
+  const w = V.simDay(b, L0, z, lot, { vr: { minRiskPts: 40 } }).trades[0];
+  ok(w && Math.abs(w.stop - (w.entry + 40)) < 0.01 && w.riskPts === 40 && base.riskPts < 40, 'variant wide: stop kam se kam 40 point door: ' + (w && w.stop));
+  ok(V.simDay(b, L0, z, lot, { vr: null }).trades[0].stop === base.stop, 'vr null = asli niyam');
+  const cp = V.costPtsOf(26000, 65), X = V.variantsOf(cp); ok(cp > 5 && cp < 40 && X.all.longOnly && X.all.skip.includes('OR HIGH') && X.all.minRiskPts === 4 * cp && X.base === null, 'variants: base, long, noOR, wide, all'); }
+
+// 14) Variant search (lvl_search.js): din ka bantwara, variant -> niyam, lockbox sirf jeetne wale par
+{ const S = await import('./lvl_search.js');
+  const sp = S.splitDays(Array.from({ length: 20 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`));
+  ok(sp.list.train.length === 10 && sp.list.val.length === 5 && sp.list.lock.length === 5 && sp.list.train.at(-1) < sp.list.val[0] && sp.list.val.at(-1) < sp.list.lock[0], 'din: 50% train, 25% validation, 25% lockbox (kram mein)');
+  const v = { ...S.randVar('s1', () => 0.5), win: ['09:45', '13:30'], side: 1, riskX: 3, skip: ['OR HIGH'] }, o = S.optsOf(v, { cp: 15 });
+  ok(o.rules.from === '09:45' && o.rules.to === '13:30' && o.vr.side === 1 && o.vr.minRiskPts === 45 && o.vr.skip[0] === 'OR HIGH' && !('side' in o.rules), 'variant -> rules + vr (stop 3 x 15 points)');
+  ok(S.passes({ n: 30, net: 1, pf: 1.2 }, S.CRIT.s1.train) && !S.passes({ n: 29, net: 1000, pf: 3 }, S.CRIT.s1.train) && !S.passes({ n: 40, net: -1, pf: 1.5 }, S.CRIT.s1.train), 'bare minimum: trades, fayda, PF');
+  ok(/sirf long/.test(S.describe('s1', v)) && S.describe('s1', null) === 'asli niyam', 'variant padhne layak');
+  const b = flat(375); const day = (d) => ({ z, s: 'NIFTY', d, lot, bars: b, L: L0, c5: V.fiveMin(b, z), cp: 15 });
+  const r = S.searchOn('s1', Array.from({ length: 8 }, (_, i) => day(`2026-11-0${i + 1}`)), { rounds: 2, per: 20 });
+  ok(r.tested === 40 && r.rounds === 2 && r.split.lock.n === 2 && r.base.lock && (r.winner === null) === (r.passBoth === 0), 'search: 2 round x 20, lockbox alag'); }
+
 console.log(`test-levels: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

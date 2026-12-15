@@ -48,7 +48,9 @@ export function levelsOf(pf, ch, basis) {
 // ── ek din (causal: har candle par sirf ab tak ke bars). live = true: din ke beech, khula trade band nahi karte ──
 // conviction snapshot jo trade ke saath save hota hai
 const cvOf = (c) => (c ? { D: r2(c.D), conv: r2(c.conv), ga: c.ga } : null);
-export function simDay(bars, L, z, lot, { live = false, gate = null } = {}) {
+export function simDay(bars, L, z, lot, { live = false, gate = null, vr = null, rules = null, meds = null } = {}) {
+  const R = rules ? { ...LV_RULES, ...rules } : LV_RULES; // rules: sirf variant search ke liye niyam badalna
+  // vr (sirf backtest variant): { longOnly, side: 1|-1 (sirf us taraf), skip: [level types jin par entry nahi], minRiskPts: stop kam se kam itne point door, bufX: stop buffer guna }
   const out = [], ev = []; let open = null, nDay = 0, hod = -Infinity, lod = Infinity, orh = -Infinity, orl = Infinity; const pend = [];
   const pack = (o, b, px) => { const dir = o.dir, pts = dir * (px - o.entry), gross = pts * lot, cost = futCost((dir > 0 ? o.entry : px) * lot, (dir > 0 ? px : o.entry) * lot);
     return { side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop), tgt: r2(o.tgt), tgtT: o.tgtT, lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
@@ -66,14 +68,15 @@ export function simDay(bars, L, z, lot, { live = false, gate = null } = {}) {
       for (let k = pend.length - 1; k >= 0; k--) { const p = pend[k]; if (i <= p.i) continue;
         if (p.dir < 0 ? b[2] > p.ext : b[3] < p.ext) { pend.splice(k, 1); p.e.st = 'tuta'; continue; }
         if (i - p.i === R.confirm) { pend.splice(k, 1); if (nDay >= R.maxDay || t > R.to) { p.e.st = nDay >= R.maxDay ? 'max' + R.maxDay : 'der'; continue; }
-          const dir = p.dir, entry = b[4] * (1 + dir * R.slip), stop = dir < 0 ? p.ext + z.buf : p.ext - z.buf, risk = dir * (entry - stop); if (!(risk > 0)) { p.e.st = 'risk'; continue; }
+          const dir = p.dir, entry = b[4] * (1 + dir * R.slip), buf = z.buf * (vr?.bufX || 1); let stop = dir < 0 ? p.ext + buf : p.ext - buf, risk = dir * (entry - stop); if (!(risk > 0)) { p.e.st = 'risk'; continue; }
+          if (vr?.minRiskPts && risk < vr.minRiskPts) { risk = vr.minRiskPts; stop = entry - dir * risk; }
           let cv = null; if (gate) { const g = gate(dir, b[0] + 60e3); if (!g.ok) { p.e.st = 'conv: ' + g.why; continue; } cv = cvOf(g.c); }
           const tg = LV.filter((l) => dir * (l.p - entry) >= R.minR * risk).sort((a, c) => Math.abs(a.p - entry) - Math.abs(c.p - entry))[0];
           open = { dir, entry, stop, risk, tgt: tg ? tg.p : entry + dir * R.capR * risk, tgtT: tg ? tg.t : R.capR + 'R', lvl: p.lvl, ext: p.ext, hv: p.hv, hvAt: p.at, at: b[0], cv }; nDay++; p.e.st = 'entry';
           for (const q of pend) q.e.st = 'chhoda'; pend.length = 0; break; } }
-      if (!open && i >= R.minBars && t >= R.from && t <= R.to) { const med = median(bars.slice(Math.max(0, i - R.look), i).map((x) => x[5])), pc = bars[i - 1][4];
+      if (!open && i >= R.minBars && t >= R.from && t <= R.to) { const med = meds ? meds[i] : median(bars.slice(Math.max(0, i - R.look), i).map((x) => x[5])), pc = bars[i - 1][4];
         if (med > 0 && b[5] >= R.heavy * med && b[4] !== pc) { const bought = b[4] > pc, dir = bought ? -1 : 1, ext = bought ? b[2] : b[3];
-          const hit = LV.filter((l) => l.p >= b[3] - z.tol && l.p <= b[2] + z.tol && (bought ? l.p >= b[1] - z.tol : l.p <= b[1] + z.tol)).sort((a, c) => Math.abs(a.p - ext) - Math.abs(c.p - ext))[0];
+          const hit = (vr && ((vr.longOnly && dir < 0) || (vr.side && vr.side !== dir)) ? [] : LV).filter((l) => !(vr?.skip?.includes(l.t)) && l.p >= b[3] - z.tol && l.p <= b[2] + z.tol && (bought ? l.p >= b[1] - z.tol : l.p <= b[1] + z.tol)).sort((a, c) => Math.abs(a.p - ext) - Math.abs(c.p - ext))[0];
           if (hit) { const e = { at: hm(b[0]), dir, lvl: hit.t, lvlP: r1(hit.p), ext, hv: r1(b[5] / med), st: 'wait' }; ev.push(e); pend.push({ i, dir, ext, lvl: hit, hv: b[5] / med, at: b[0], e }); } } } }
     // din ka high/low aur opening range: is candle ke baad (agli candle ke liye level)
     hod = Math.max(hod, b[2]); lod = Math.min(lod, b[3]); if (t < R.orEnd) { orh = Math.max(orh, b[2]); orl = Math.min(orl, b[3]); }
@@ -107,8 +110,8 @@ export function fiveMin(bars, z, { live = false } = {}) {
     out.push({ t: g[0][0], end: g.at(-1)[0] + 60e3, o: g[0][1], h, l, c: g.at(-1)[4], v, d, dp: v ? d / v : 0, oi0, oi1, lowT: g.filter((b) => b[3] <= l + tch).length, highT: g.filter((b) => b[2] >= h - tch).length }); }
   return out;
 }
-export function simDay2(bars, L, z, lot, { live = false, gate = null } = {}) {
-  const C5 = fiveMin(bars, z, { live }), out = [], ev = []; let open = null, nDay = 0, setups = [], hod = -Infinity, lod = Infinity, bi = 0;
+export function simDay2(bars, L, z, lot, { live = false, gate = null, vr = null, rules = null, c5 = null } = {}) {
+  const U = rules ? { ...U_RULES, ...rules } : U_RULES, C5 = c5 || fiveMin(bars, z, { live }), out = [], ev = []; let open = null, nDay = 0, setups = [], hod = -Infinity, lod = Infinity, bi = 0;
   const qty = U.lots * lot, half = qty / 2;
   const fin = (o, b, why) => { const dir = o.dir, legs = o.legs, gross = legs.reduce((s, x) => s + dir * (x.px - o.entry) * x.q, 0), buy = legs.reduce((s, x) => s + (dir > 0 ? o.entry : x.px) * x.q, 0), sell = legs.reduce((s, x) => s + (dir > 0 ? x.px : o.entry) * x.q, 0), cost = futCost(buy, sell), ex = legs.reduce((s, x) => s + x.px * x.q, 0) / qty;
     out.push({ side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop0), tgt: r2(o.t2), tgtT: o.t2T, t1: r2(o.t1), lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
@@ -135,15 +138,16 @@ export function simDay2(bars, L, z, lot, { live = false, gate = null } = {}) {
         const oiOk = !(c.oi0 > 0 && c.oi1 > 0) || c.oi1 > c.oi0; let flip = dir * (c.c - c.o) > 0 && dir * c.dp >= U.flipDelta && dir * (c.c - S.eff.o) > 0 && oiOk;
         let cv = null; if (flip && !open && nDay < U.maxDay && tEnd >= U.from && tEnd <= U.to && gate) { const g = gate(dir, c.end); if (!g.ok) { S.e.st = 'conv: ' + g.why; flip = false; } else cv = cvOf(g.c); }
         if (flip && !open && nDay < U.maxDay && tEnd >= U.from && tEnd <= U.to) {
-          const entry = c.c * (1 + dir * U.slip), ext = dir > 0 ? Math.min(lv, S.eff.l) : Math.max(lv, S.eff.h), stop = ext - dir * z.buf, risk = dir * (entry - stop);
+          const entry = c.c * (1 + dir * U.slip), ext = dir > 0 ? Math.min(lv, S.eff.l) : Math.max(lv, S.eff.h); let stop = ext - dir * z.buf * (vr?.bufX || 1), risk = dir * (entry - stop);
+          if (risk > 0 && vr?.minRiskPts && risk < vr.minRiskPts) { risk = vr.minRiskPts; stop = entry - dir * risk; }
           if (risk > 0) { const t1 = dir * (S.top - entry) >= 0.5 * risk ? S.top : entry + dir * risk, t2l = LV.filter((l) => dir * (l.p - entry) >= U.t2R * risk && dir * (l.p - t1) > 0).sort((a, b) => Math.abs(a.p - entry) - Math.abs(b.p - entry))[0];
             open = { dir, entry, stop, stop0: stop, risk, t1, t2: t2l ? t2l.p : entry + dir * U.t2R * risk, t2T: t2l ? t2l.t : U.t2R + 'R', lvl: S.lvl, ext, hv: S.eff.vx, hvAt: S.eff.t, at: c.end - 60e3, from: c.end, left: qty, legs: [], t1Done: false, cv };
             nDay++; S.e.st = 'entry'; for (const x of setups) if (x !== S) x.e.st = 'chhoda'; setups = []; break; } }
         if (k - S.eff.k >= U.flipIn) { S.ph = 'return'; S.e.st = 'flip nahi'; } } }
     // naya unfinished low/high (is candle ke band hone par)
     if (ok5 && !open && tEnd <= U.to) { const w = C5.slice(Math.max(0, k - U.swing + 1), k + 1);
-      if (c.lowT >= 2 && c.l <= Math.min(...w.map((x) => x.l))) { const e = { at: hm(c.t), dir: 1, lvl: 'UNFINISHED LOW', lvlP: r1(c.l), st: 'bounce' }; ev.push(e); setups = setups.filter((x) => x.dir !== 1); setups.push({ dir: 1, k, ph: 'bounce', lvl: { p: c.l, t: 'UNFINISHED LOW' }, top: c.h, e }); }
-      if (c.highT >= 2 && c.h >= Math.max(...w.map((x) => x.h))) { const e = { at: hm(c.t), dir: -1, lvl: 'UNFINISHED HIGH', lvlP: r1(c.h), st: 'bounce' }; ev.push(e); setups = setups.filter((x) => x.dir !== -1); setups.push({ dir: -1, k, ph: 'bounce', lvl: { p: c.h, t: 'UNFINISHED HIGH' }, top: c.l, e }); } }
+      if ((!vr?.side || vr.side > 0) && c.lowT >= 2 && c.l <= Math.min(...w.map((x) => x.l))) { const e = { at: hm(c.t), dir: 1, lvl: 'UNFINISHED LOW', lvlP: r1(c.l), st: 'bounce' }; ev.push(e); setups = setups.filter((x) => x.dir !== 1); setups.push({ dir: 1, k, ph: 'bounce', lvl: { p: c.l, t: 'UNFINISHED LOW' }, top: c.h, e }); }
+      if ((!vr?.side || vr.side < 0) && c.highT >= 2 && c.h >= Math.max(...w.map((x) => x.h))) { const e = { at: hm(c.t), dir: -1, lvl: 'UNFINISHED HIGH', lvlP: r1(c.h), st: 'bounce' }; ev.push(e); setups = setups.filter((x) => x.dir !== -1); setups.push({ dir: -1, k, ph: 'bounce', lvl: { p: c.h, t: 'UNFINISHED HIGH' }, top: c.l, e }); } }
     hod = Math.max(hod, c.h); lod = Math.min(lod, c.l);
   }
   for (; bi < bars.length; bi++) if (open && bars[bi][0] >= open.from) manage(bars[bi]);
@@ -250,6 +254,35 @@ export async function backtest(nDays = 20) {
     note: 'Futures: aaj ka front contract (purane dino mein ye agla mahina tha). Options level: us din ka sabse nazdeeki expiry jo abhi bhi list mein hai (expire ho chuke weekly ka data nahi).' };
   await sb.upsert('lab_kv', [{ k: 'lvl_backtest', v, updated_at: new Date().toISOString() }], 'k');
   log('backtest', T.length, 'trades', JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, x]) => [k, [x.all.n, x.all.net]])))); return v;
+}
+
+// ── variant test (sirf backtest, live nahi badalta): no. 1 ke niyam badal kar wahi pichhle N din. lab_kv lvl_variant ──
+// longOnly: sirf long. noOR: OR HIGH/OR LOW par entry nahi. wide: stop kam se kam (minRiskX x 1 lot ka kharcha points mein) door.
+export const LV_VARIANTS = { minRiskX: 4, skip: ['OR HIGH', 'OR LOW'] };
+export function variantsOf(costPts) { const X = LV_VARIANTS, wide = { minRiskPts: X.minRiskX * costPts };
+  return { base: null, long: { longOnly: true }, noOR: { skip: X.skip }, wide, all: { longOnly: true, skip: X.skip, ...wide } }; }
+export const medsOf = (bars, look) => bars.map((_, i) => median(bars.slice(Math.max(0, i - look), i).map((x) => x[5])));
+export function costPtsOf(px, lot) { return futCost(px * lot, px * lot) / lot; }
+export async function variantTest(nDays = 20) {
+  const { sb } = await import('./sb.js'), today = dt(Date.now()), M = await masters(), T = {}, per = {}, err = [];
+  for (const z of LV_INS) {
+    try { const F = mine(M, z), fut = futsOf(F).find((x) => x.exp >= today); if (!fut) throw new Error(z.s + ': futures nahi mila (instrument list)');
+      const days = (await idxDays(z, addD(today, -1), 50)).filter((x) => dt(x[0]) < today), D = days.map((x) => dt(x[0])), use = D.slice(-nDays);
+      const cache = new Map(), range = [D[Math.max(0, D.length - nDays - 1)], D.at(-1)]; per[z.s] = { fut: fut.sym, lot: fut.lot, days: 0, skip: [], minRiskPts: null };
+      for (const d of use) { const j = D.indexOf(d), pd = D[j - 1]; if (!pd) continue;
+        try { const c = await dayCtx(z, F, fut, pd, days[j - 1][4], cache, range), bars = await dayBars(fut.key, d); if (bars.length < 300) { per[z.s].skip.push(d + ' bars ' + bars.length); continue; }
+          per[z.s].days++; const V = variantsOf(costPtsOf(bars[0][1], fut.lot)); per[z.s].minRiskPts = r1(V.wide.minRiskPts);
+          for (const [k, vr] of Object.entries(V)) { const r = simDay(bars, c.L, z, fut.lot, { vr }); (T[k] ||= []).push(...r.trades.map((t) => ({ ...t, d, s: z.s, st: 's1' }))); }
+        } catch (e) { if (/401/.test(e.message)) throw e; per[z.s].skip.push(d + ' ' + e.message.slice(0, 60)); } }
+    } catch (e) { if (/401/.test(e.message)) throw e; err.push({ s: z.s, err: e.message.slice(0, 160) }); log(z.s, 'variant fail', e.message); } }
+  const ds = [...new Set(Object.values(T).flat().map((t) => t.d))].sort(), mid = ds[Math.floor(ds.length / 2)];
+  const by = Object.fromEntries(Object.entries(T).map(([k, X]) => { X.sort((a, b) => a.atMs - b.atMs); const sm = summary(X);
+    return [k, { ...sm.all, bySym: Object.fromEntries(Object.entries(sm.bySym).map(([s, x]) => [s, { n: x.n, net: x.net }])), h1: stats(X.filter((t) => t.d < mid)), h2: stats(X.filter((t) => t.d >= mid)),
+      bySide: { long: stats(X.filter((t) => t.side === 'long')).net, short: stats(X.filter((t) => t.side === 'short')).net } }]; }));
+  const v = { at: Date.now(), nDays, from: ds[0] || null, to: ds.at(-1) || null, mid, by, per, err, cfg: LV_VARIANTS,
+    trades: (T.all || []).map((t) => ({ d: t.d, s: t.s, at: t.at, side: t.side, lvl: t.lvl, entry: t.entry, stop: t.stop, tgt: t.tgt, exit: t.exit, why: t.why, pts: t.pts, net: t.net })) };
+  await sb.upsert('lab_kv', [{ k: 'lvl_variant', v, updated_at: new Date().toISOString() }], 'k');
+  log('variant', JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, x]) => [k, { n: x.n, gross: x.gross, cost: x.cost, net: x.net, win: x.win, pf: x.pf, h1: x.h1.net, h2: x.h2.net }])))); return v;
 }
 
 // ── conviction trial: option-buying engine ki conviction (convhist.js) ke saath pichhle N din, bina conviction se tulna ──
@@ -359,8 +392,11 @@ async function live() {
   }
 }
 
+// variant search (lvl_search.js) ke liye andar ke helper
+export const _int = { up, C, sess, enc, addD, dt, hm, mine, futsOf, idxDays, chainAt, profileOf, median, log };
+
 if (process.argv[1]?.split('/').pop() === 'levels.js') {
   const m = process.argv[2] || 'live';
-  const run = m === 'conv' ? async () => { const { sb } = await import('./sb.js'); await convTrial(+process.argv[3] || 5); await syncCard(sb); } : m === 'backtest' ? async () => { const { sb } = await import('./sb.js'); await backtest(+process.argv[3] || 20); await syncCard(sb); } : m === 'card' ? async () => syncCard((await import('./sb.js')).sb) : live;
+  const run = m === 'variant' ? async () => variantTest(+process.argv[3] || 20) : m === 'conv' ? async () => { const { sb } = await import('./sb.js'); await convTrial(+process.argv[3] || 5); await syncCard(sb); } : m === 'backtest' ? async () => { const { sb } = await import('./sb.js'); await backtest(+process.argv[3] || 20); await syncCard(sb); } : m === 'card' ? async () => syncCard((await import('./sb.js')).sb) : live;
   run().catch((e) => { console.error(e); process.exit(1); });
 }

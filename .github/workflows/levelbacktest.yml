@@ -3,11 +3,12 @@ name: level-backtest
 # PAPER ONLY. Stocks > Active "Level to level (reel)": NIFTY, BANKNIFTY, SENSEX front futures (levels.js). Koi order nahi.
 # mode=backtest: pichhle `days` trading din par wahi niyam (lvl_trades src=backtest, lab_kv lvl_backtest).
 # mode=conv: option-buying engine ki conviction pichhle `days` din ke liye dobara bana kar trial, bina conviction se tulna (lvl_trades src=conv, lab_kv lvl_conv).
+# mode=variant: no. 1 ke badle hue niyam (sirf long, OR level nahi, bada stop) pichhle `days` din par; live nahi badalta (lab_kv lvl_variant).
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: backtest | conv | card
+        description: backtest | conv | variant | card
         default: backtest
       days:
         description: backtest ke din
