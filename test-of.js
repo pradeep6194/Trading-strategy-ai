@@ -168,6 +168,8 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
   const fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8'), sch = fs.readFileSync('./schema.sql', 'utf8');
   ok(/'\/api\/orderflow\/days'/.test(fl) && /select=d&s=eq\.' \+ s \+ '&order=d\.desc/.test(fl) && /d < istDay\(now\)/.test(fl) && /'of_days', 'select=v&s=eq\.' \+ s \+ '&d=eq\.' \+ d/.test(fl) && /past: true/.test(fl), 'Render: din ki list aur purana din of_days se');
   ok(/id="dsel"/.test(pg) && /'&d='\+DAY/.test(pg) && /DAY&&D&&DKEY===key/.test(pg) && /searchParams\.set\('d',DAY\)/.test(pg) && /D\.past\?/.test(pg), 'page: DIN chuno, purana din dobara na mangao, ?d= link');
+  ok(/async function loadPrev\(\)/.test(pg) && /prevDay=\(\)=>DAYS\.find\(d=>d<\(DAY\|\|today0\(\)\)\)/.test(pg) && /pv\?pv\.j\.fp\.concat\(D\.fp\):D\.fp/.test(pg) && /PD\.j\.step===D\.step/.test(pg) && /data-j="prev"/.test(pg) && /j==='prev'\?0:j==='start'\?FP\.pn\*FP\.cw/.test(pg), 'page: footprint mein baayein pichla din (row step same ho to), PICHLA DIN / AAJ SHURU button');
+  ok(/P0\.pn!==pn\|\|P0\.cw!==cw/.test(pg) && /D=\{\.\.\.PD\.j,fallback:true\}/.test(pg) && /!D\.fallback&&PD/.test(pg), 'page: pichla din baad mein aaye to dikh raha samay wahin; aaj khaali ho to pichla din dikhao');
   ok(/create table if not exists of_days\(s text not null,d date not null,v jsonb not null.*primary key\(s,d\)\)/.test(sch) && /alter table of_days enable row level security/.test(sch), 'schema: of_days (RLS)');
 }
 // MCX run: din mein flow_paper ke feed par, 15:32 se apna connection (Upstox ~2 connection), ticker shaam ko start
