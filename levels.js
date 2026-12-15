@@ -254,7 +254,7 @@ export async function syncCard(sb, extra = {}) {
     const P = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.closed&select=d,s,net,gross,cost,pts,r,entry_at&order=entry_at.asc`).catch(() => [])) || []).map(fromRow);
     const open = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.open&select=id`).catch(() => [])) || []).length, sm = summary(P), b = bt?.by?.[S.st];
     await sb.upsert('lab_strategies', [{ id: S.id, name: S.name, stage: 'paper', hypothesis: S.hyp, params: { manual: true, rules: S.rules, ins: LV_INS.map((z) => z.s) },
-      verdict: `PAPER ONLY · discovery engine ke tests paas NAHI kiye (seedha Active, aapke kehne par) · ${sm.all.n} paper trades${b ? ` · backtest ${b.days} din: ₹${Math.round(b.all.net).toLocaleString('en-IN')}` : ''}`,
+      verdict: `PAPER ONLY · discovery engine ke tests paas NAHI kiye (seedha Active, aapke kehne par) · ${sm.all.n} paper trades${b ? ` · backtest ${bt.nDays || b.days} din (${b.all.n} trades): ₹${Math.round(b.all.net).toLocaleString('en-IN')}` : ''}`,
       paper: { n: sm.all.n, net: sm.all.net, win: sm.all.win, pf: sm.all.pf, dd: null, open, curve: sm.curve, ...(extra[S.st] || {}) }, updated_at: new Date().toISOString() }], 'id');
   }
 }
