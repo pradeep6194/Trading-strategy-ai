@@ -214,6 +214,30 @@ export function view(day, live, o = {}) {
   };
 }
 
+// ───────────────────────── aam volume (aathon symbol, lots mein) ─────────────────────────
+// Din ke bars se 5-min IST bucket mein lots. Database mein yahi SQL of_volq() karta hai (of_days.vol, of_vol_today()); yeh JS MOCK aur test ke liye.
+export function volQ(day) {
+  const lot = Math.max(1, +day?.lot || 1), bb = (day?.bars || []).filter((x) => +x[5] > 0).map((x) => [Math.floor(((Math.floor(x[0] / 1000) + 19800) % 86400) / 300) * 5, x[5] / lot]);
+  const ls = bb.map((b) => b[1]).sort((a, b) => a - b), k = ls.length, med = !k ? 0 : k % 2 ? ls[(k - 1) / 2] : (ls[k / 2 - 1] + ls[k / 2]) / 2, q = new Map();
+  for (const [m, l] of bb) { const e = q.get(m) || [m, 0, 0]; e[1] += l; e[2]++; q.set(m, e); }
+  const r1 = (x) => Math.round(x * 10) / 10;
+  return { n: k, lots: r1(ls.reduce((a, b) => a + b, 0)), med: r1(med), q: [...q.values()].sort((a, b) => a[0] - b[0]).map(([m, l, c]) => [m, r1(l), c]) };
+}
+// past: [{s,d,vol}] (of_days), today: [{s,d,vol}] (of_vol_today). Har symbol: aaj ab tak, pichhle din (max 10) isi samay tak ka aam, poore din ka aam.
+export function volTable(past = [], today = [], now = Date.now(), maxDays = 10) {
+  const date = istDate(now), r1 = (x) => (fin(x) ? Math.round(x * 10) / 10 : null), avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  return OF_SYMS.map((s) => {
+    const P = past.filter((r) => r.s === s && r.d < date && r.vol?.n > 0).sort((a, b) => (a.d < b.d ? 1 : -1)).slice(0, maxDays), T = today.find((r) => r.s === s && r.d === date && r.vol?.n > 0)?.vol || null;
+    let same = null;
+    if (T && P.length) { const lq = T.q[T.q.length - 1], m = lq[0], f = Math.min(1, lq[2] / 5); // aaj ka aakhri 5-min hissa kitna bhara
+      same = avg(P.map((r) => r.vol.q.reduce((a, [qm, l]) => a + (qm < m ? l : qm === m ? l * f : 0), 0))); }
+    return { s, mcx: OF_MCX.includes(s), days: P.length, last: P[0] ? { d: P[0].d, lots: P[0].vol.lots } : null,
+      avgDay: r1(avg(P.map((r) => r.vol.lots))), avgMin: r1(avg(P.map((r) => r.vol.lots / r.vol.n))), medMin: r1(avg(P.map((r) => r.vol.med))),
+      today: T ? { lots: T.lots, n: T.n, avgMin: r1(T.lots / T.n), medMin: T.med, upto: T.q[T.q.length - 1][0] + T.q[T.q.length - 1][2] - 1 } : null,
+      same: r1(same), x: T && same ? Math.round((T.lots / same) * 100) / 100 : null };
+  });
+}
+
 // ───────────────────────── mock (FLOW_MOCK=1, page aur tests) ─────────────────────────
 export function mockBooks(now = Date.now(), syms = OF_SYMS) {
   const date = istDate(now), out = [];

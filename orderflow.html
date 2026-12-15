@@ -43,6 +43,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="480"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div></div>
  <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="prev">⇤ PICHLA DIN</button><button data-j="start">⇤ AAJ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: pichle din tak (baayein halka peela = pichla din) · upar-neeche: saare bhav</span><span><b style="background:none;border:2px solid #fff"></b>bada sauda (ek bhav par aam se 15× ya zyada)</span></div></div>
+ <div class="card"><h2>AAM VOLUME · AATHON <i id="vli" class="mut"></i></h2><div class="scroll"><table id="vlt"><tr><td class="mut">load ho raha hai…</td></tr></table></div><div class="lg"><span>sab lots mein (MCX bhi) · aam = pichhle save din (max 10) ka average · "aam isi samay tak" = un dinon mein aaj ke abhi ke samay tak kitna hua · guna = aaj ÷ aam isi samay tak · row dabao = woh symbol kholo</span></div></div>
  <div class="card"><h2>DEPTH · 10 MIN <i class="mut">upar: bhav + bade sauda (gol) · neeche: 5 level khade order, A = bechne wale, B = kharidar</i></h2><canvas id="hm" height="300"></canvas>
   <div class="lg"><span><b style="background:linear-gradient(90deg,#0b2a4a,#1f7fb3,#ffe14d,#ff8a1f,#fff)"></b>kam → zyada liquidity</span><span><b style="background:#3dff8f"></b>bada kharid</span><span><b style="background:#ff2e63"></b>badi bikri</span></div></div>
  <div class="card"><h2>DEPTH · 5 LEVEL <i id="ldi" class="mut"></i></h2><table id="lad"></table><div id="book"></div></div>
@@ -97,7 +98,19 @@ async function load(){
 }
 function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
 function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+(c.dataset.h||(c.dataset.h=c.getAttribute('height')));c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
-function render(){if(!D)return;info();chart();footprint();heat();ladder();absTable();levelsBox();bpTable()}
+function render(){if(!D)return;info();chart();footprint();heat();ladder();absTable();levelsBox();bpTable();volBox()}
+// aathon ka aam volume (/api/orderflow/vol): aaj ab tak vs pichhle din isi samay tak, aur poore din ka aam
+let VL=null;
+async function vol(){try{const j=await (await fetch('/api/orderflow/vol')).json();if(j&&j.rows)VL=j}catch{}volBox()}
+function volBox(){const R=VL&&VL.rows,t=$('#vlt');if(!R){t.innerHTML='<tr><td class="mut">Volume abhi load nahi hua.</td></tr>';return}
+ const lk=x=>x==null?'—':x>=1e5?(x/1e5).toFixed(1)+'L':x>=1e4?(x/1e3).toFixed(0)+'k':x>=1e3?(x/1e3).toFixed(1)+'k':x>=10?Math.round(x)+'':(+x).toFixed(1);
+ const hm=m=>m==null?'':String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),nd=Math.max(0,...R.map(r=>r.days)),ld=R.find(r=>r.last)?.last?.d;
+ $('#vli').textContent=nd?`pichhle ${nd} din ka aam${ld?' · aakhri '+dsh(ld):''}`:'pichla din abhi save nahi';
+ t.innerHTML='<tr><th>symbol</th><th class="n">aaj ab tak</th><th class="n">aam isi samay tak</th><th class="n">guna</th><th class="n">aaj /min</th><th class="n">aam /min</th><th class="n">aam median /min</th><th class="n">aam din bhar</th></tr>'+
+  R.map(r=>{const x=r.x,c=x==null?'mut':x>=1.5?'g':x<=0.67?'or':'';return `<tr data-s="${r.s}" style="cursor:pointer${r.s===SYM?';background:#0b1a22':''}"><td>${E(SYMN[r.s]||r.s+' FUT')}</td>
+  <td class="n">${r.today?lk(r.today.lots)+' <span class="mut">('+hm(r.today.upto)+')</span>':'<span class="mut">abhi nahi</span>'}</td><td class="n">${lk(r.same)}</td><td class="n ${c}">${x==null?'—':'<b>'+x.toFixed(2)+'×</b>'}</td>
+  <td class="n">${r.today?lk(r.today.avgMin):'—'}</td><td class="n">${lk(r.avgMin)}</td><td class="n">${lk(r.medMin)}</td><td class="n">${lk(r.avgDay)}</td></tr>`}).join('')}
+$('#vlt').onclick=e=>{const r=e.target.closest('tr[data-s]');if(!r)return;const b=document.querySelector(`#syms button[data-s="${r.dataset.s}"]`);if(b){b.click();window.scrollTo({top:0,behavior:'smooth'})}};
 function info(){
  const b=D.bars,last=b[b.length-1],ref=D.cp||(D.prev&&D.prev.c),ch=D.px&&ref?(D.px-ref)/ref*100:null,del=b.reduce((s,x)=>s+(x[8]?0:x[6]-x[7]),0);
  const age=D.at?(Date.now()-Date.parse(D.at))/1e3:null,today=new Date(Date.now()+19800e3).toISOString().slice(0,10),live=age!=null&&age<60&&D.date===today;
@@ -345,5 +358,5 @@ function bpTable(){const A=(D&&D.bp)||[],m=NT.mult,F=A.filter(a=>a.x>=m),lot=D&&
 $('#bpt').onclick=e=>{const r=e.target.closest('tr[data-t]');if(!r||!FP)return;const t=+r.dataset.t,p=+r.dataset.p,w=$('#fpw');let ci=0;FP.cols.forEach(([ct],i)=>{if(ct<=t)ci=i});
  w.scrollLeft=Math.max(0,ci*FP.cw-((w.clientWidth||600)-FP.AX)/2+FP.cw/2);fpSL=w.scrollLeft;fpCenter(p);w.closest('.card').scrollIntoView({behavior:'smooth',block:'start'})};
 nInit();
-tabs();DP=days();load();setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
+tabs();DP=days();load();vol();setInterval(()=>{if(!document.hidden)vol()},60000);setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
 </script></body></html>

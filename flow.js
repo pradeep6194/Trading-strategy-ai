@@ -355,6 +355,18 @@ export async function handleFlow(req, res) {
   if (p === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(SW_JS); return true; }
   if (p.startsWith('/api/push/')) return pushApi(req, res, p);
   if (p === '/orderflow') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(OF_PAGE); return true; }
+  if (p === '/api/orderflow/vol') { // aathon ka aam volume: of_days.vol (pichhle din) + of_vol_today() (aaj), lots mein
+    try { const OFM = await import('./orderflow.js'), now = Date.now(), today = istDay(now), since = istDay(now - 30 * 864e5);
+      let past = [], td = [];
+      if (MOCK) { const mk = (d, t) => OFM.mockBooks(t, OFM.OF_SYMS).map((B) => ({ s: B.s, d, vol: OFM.volQ(B.dayJSON(t)) }));
+        past = await ofhGet('vol|mock|' + today, 6 * 3600e3, async () => [1, 2, 3, 4, 5, 6].map((i) => istDay(now - i * 864e5)).filter((d) => ![0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay())).slice(0, 3)
+          .flatMap((d) => mk(d, Date.parse(d + 'T23:56:00+05:30'))));
+        td = await ofhGet('vol|mock|now', 30e3, async () => mk(today, now)); }
+      else if (SB()) { past = (await ofhGet('vol|past|' + today, 10 * 60e3, async () => sb.select('of_days', 'select=s,d,vol&and=(d.gte.' + since + ',d.lt.' + today + ')&order=d.desc'))) || [];
+        td = (await ofhGet('vol|today', 60e3, async () => sb.rpc('of_vol_today'))) || []; }
+      send(req, res, { today, at: new Date(now).toISOString(), rows: OFM.volTable(past, td, now) });
+    } catch (e) { OFH.delete('vol|today'); send(req, res, { error: e.message }, 502); }
+    return true; }
   if (p === '/api/orderflow/days') { // jis din ka footprint save hai (of_days), naya pehle
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { const OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], today = istDay();
