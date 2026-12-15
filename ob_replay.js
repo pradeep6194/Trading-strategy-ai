@@ -120,7 +120,7 @@ export async function replay(D, opts = {}) {
           vixSeries: v1.filter((b) => b.m < m + 5), iv2, pin0, breadth, futE: F ? F.E : null, weights: opts.weights || null };
         const base = analyzeBase(ctx); if (!base.ok) continue;
         // study rows (factor asar naapne ke liye): har decision bar par factor s,c + composite + bucket; aage ka move baad mein n1 se
-        if (opts.rows && base.window && nowM >= CFG.entryFromMin && nowM <= CFG.entryToMin) opts.rows.push({ d, t: nowM, spot: sp.c, a15: base.f.a15, D: base.comp.D, damp: base.comp.damp,
+        if (opts.rows && base.window && nowM >= CFG.entryFromMin && nowM <= CFG.entryToMin) opts.rows.push({ d, t: nowM, spot: sp.c, a15: base.f.a15, D: base.comp.D, damp: base.comp.damp, conv: base.comp.conv, ga: base.comp.groupsAgree, cov: base.comp.coverage,
           f: Object.fromEntries(base.factors.map((x) => [x.id, [x.s, x.c]])), b: base.comp.buckets });
         const A = books.map((bk) => pickCands(ctx, base, { params: bk.params, only: bk.only })), a = A[0];
         if (opts.trace) opts.trace.push(`${d} ${nowM} ${a.comp.D.toFixed(9)} ${a.comp.conv.toFixed(9)} ${a.cands.map((c) => c.id + ':' + c.plan.legs[0].strike + ':' + c.plan.entryTot.toFixed(6)).join('+')} ${chain ? chain.rows.length + ':' + chain.spot + ':' + (ok(atm) ? atm.toFixed(9) : '-') : '-'}`);

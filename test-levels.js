@@ -142,6 +142,31 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished' && V.LV_S
   ok(out.includes('KHULA') && out.includes('SHORT') && out.includes('LONG') && out.includes('+50 pts') && out.includes('₹3,000'), 'side, points, rupaye, khula trade');
   ok(!out.includes('<b>x</b>') && out.includes('&lt;b&gt;x&lt;/b&gt;'), 'level naam escape hua');
   ok(out.includes('futures nahi mila') && out.includes('Aaj ke level') && out.includes('Backtest (pichhle 20 din'), 'aaj ke level, error, backtest');
-  ok(lvHtml({ s: null, paper: [], bt: [], live: null, btk: null }).includes('Abhi koi paper trade nahi'), 'khaali: koi trade nahi'); }
+  ok(lvHtml({ s: null, paper: [], bt: [], live: null, btk: null }).includes('Abhi koi paper trade nahi'), 'khaali: koi trade nahi');
+  const cvk = { nDays: 5, from: '2026-12-09', to: '2026-12-15', cfg: { min: 0.35, groups: 3, minTrades: 10 }, per: { NIFTY: { pass: 20, bars: 200, cov: 0.55 } }, err: [], note: 'n', by: { s1: { on: true, base: { all: { n: 60, net: -5000, win: 30, pts: 10 } }, conv: { all: { n: 14, net: 2000, win: 50, pts: 40 } } } } };
+  const o2 = lvHtml({ st: 's1', s: { name: 'x', params: { conv: { on: true } } }, paper: [], bt: [], cv: [tr(7, { src: 'conv', cv: { D: -0.4, conv: 0.42, ga: 4 } })], live: null, btk: null, cvk });
+  ok(o2.includes('Conviction filter: ON') && o2.includes('Conviction ke saath (5 din trial') && o2.includes('Conviction BEAR 0.4') && o2.includes('20/200'), 'page: conviction trial, ON, har trade ki conviction'); }
+
+// 12) Conviction gate (option-buying engine ki conviction): sirf usi taraf, 0.35+, 3+ group; purana snapshot = data nahi
+{ const CH = await import('./convhist.js'), eMs = t0 + 49 * 60e3; // shortDay entry: bar 48 ka close
+  const g = (D, conv = 0.5, ga = 4, ago = 2) => CH.convGate([{ t: eMs - ago * 60e3, D, conv, ga }]);
+  ok(g(-0.4)(-1, eMs).ok && !g(0.4)(-1, eMs).ok && /ulta/.test(g(0.4)(-1, eMs).why), 'gate: direction sahmat ho tabhi');
+  ok(!g(-0.4, 0.3)(-1, eMs).ok && !g(-0.4, 0.5, 2)(-1, eMs).ok && g(-0.4, 0.35, 3)(-1, eMs).ok, 'gate: conv >= 0.35 aur >= 3 group');
+  ok(!g(-0.4, 0.5, 4, 15)(-1, eMs).ok && /data nahi/.test(g(-0.4, 0.5, 4, 15)(-1, eMs).why) && !CH.convGate([{ t: eMs + 60e3, D: -1, conv: 1, ga: 5 }])(-1, eMs).ok, 'gate: 11 min se purana ya aage ka snapshot nahi');
+  const b = shortDay(), yes = V.simDay(b, L0, z, lot, { gate: g(-0.5) }), no = V.simDay(b, L0, z, lot, { gate: g(0.5) });
+  ok(yes.trades.length === 1 && yes.trades[0].cv?.conv === 0.5 && yes.trades[0].cv.ga === 4, 's1: conviction BEAR + SHORT = trade, conviction trade ke saath save');
+  ok(no.trades.length === 0 && no.ev.some((e) => /^conv: conviction ulta/.test(e.st)), 's1: conviction BULL = SHORT nahi (setup par wajah likhi)');
+  ok(V.rowOf({ ...yes.trades[0], d: '2026-12-16', s: 'NIFTY', st: 's1' }, 'conv').id.startsWith('cv|s1|') && V.rowOf({ ...yes.trades[0], d: '2026-12-16', s: 'NIFTY' }, 'conv').cv.ga === 4, 'conviction trial row: alag id (cv|), cv column');
+  const sp = buyDay(); sp.push([26018, 26031, 26017, 26030, 6000, { highAt: [4] }]); for (let k = 0; k < 20; k++) sp.push([26030, 26032, 26028, 26030, 5000, { flat: true }]);
+  const bars = c5(sp), fMs = t0 + 13 * 5 * 60e3, G = (D) => CH.convGate([{ t: fMs - 3 * 60e3, D, conv: 0.6, ga: 5 }]);
+  ok(V.simDay2(bars, [], z, lot, { gate: G(0.5) }).trades.length === 1 && V.simDay2(bars, [], z, lot, { gate: G(-0.5) }).trades.length === 0, 's2: flip par conviction BULL = BUY, BEAR = nahi');
+  const sn = CH.snapOf({ D: 0.4, conv: 0.41, groups: { flow: 0.3, trend: 0.2, options: 0.1, macro: -0.4, levels: 0.16 } }, 5);
+  ok(sn && sn.ga === 3 && sn.t === 5 && CH.snapOf({ D: 0.4, conv: 0.4, pre: true }, 1) === null, 'live ob_state -> snapshot: group |s| >= 0.15 usi taraf gine (3)');
+  const mk = (n) => ({ all: { n, net: 0 } }), dc = V.convDecide({ s1: mk(30), s2: mk(5) }, { s1: mk(11), s2: mk(10) });
+  ok(dc.s1.on === true && dc.s2.on === false && V.CONV_MIN_TRADES === 10, '10 se zyada trade = conviction ON, 10 ya kam = OFF');
+  const { world } = await import('./ob_replay_world.js'), W = world(3, 0.35); W.days = W.days.slice(-3);
+  const ser = await CH.convSeries(W); ok(ser.length > 50 && ser.every((x) => typeof x.conv === 'number' && Number.isInteger(x.ga) && x.t > 0) && ser.some((x) => x.conv >= 0.35), 'replay se conviction series (har 5-min bar, conv + groups): ' + ser.length);
+  const src = fs.readFileSync(new URL('./levels.js', import.meta.url), 'utf8'); ok(/gate: ON\[S\.st\] \? gate : null/.test(src) && /k=eq\.ob_state/.test(src), 'live: conviction ON wali strategy hi gate, ob_state se');
+}
 
 console.log(`test-levels: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

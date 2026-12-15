@@ -46,11 +46,13 @@ export function levelsOf(pf, ch, basis) {
 }
 
 // ── ek din (causal: har candle par sirf ab tak ke bars). live = true: din ke beech, khula trade band nahi karte ──
-export function simDay(bars, L, z, lot, { live = false } = {}) {
+// conviction snapshot jo trade ke saath save hota hai
+const cvOf = (c) => (c ? { D: r2(c.D), conv: r2(c.conv), ga: c.ga } : null);
+export function simDay(bars, L, z, lot, { live = false, gate = null } = {}) {
   const out = [], ev = []; let open = null, nDay = 0, hod = -Infinity, lod = Infinity, orh = -Infinity, orl = Infinity; const pend = [];
   const pack = (o, b, px) => { const dir = o.dir, pts = dir * (px - o.entry), gross = pts * lot, cost = futCost((dir > 0 ? o.entry : px) * lot, (dir > 0 ? px : o.entry) * lot);
     return { side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop), tgt: r2(o.tgt), tgtT: o.tgtT, lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
-      pts: r2(pts), R: r2(pts / o.risk), riskPts: r1(o.risk), lot, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost) }; };
+      pts: r2(pts), R: r2(pts / o.risk), riskPts: r1(o.risk), lot, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost), cv: o.cv || null }; };
   const close = (o, px, why, b) => out.push({ ...pack(o, b, px), x: hm(b[0]), xMs: b[0], exit: r2(px), why });
   for (let i = 0; i < bars.length; i++) {
     const b = bars[i], t = hm(b[0]);
@@ -65,8 +67,9 @@ export function simDay(bars, L, z, lot, { live = false } = {}) {
         if (p.dir < 0 ? b[2] > p.ext : b[3] < p.ext) { pend.splice(k, 1); p.e.st = 'tuta'; continue; }
         if (i - p.i === R.confirm) { pend.splice(k, 1); if (nDay >= R.maxDay || t > R.to) { p.e.st = nDay >= R.maxDay ? 'max' + R.maxDay : 'der'; continue; }
           const dir = p.dir, entry = b[4] * (1 + dir * R.slip), stop = dir < 0 ? p.ext + z.buf : p.ext - z.buf, risk = dir * (entry - stop); if (!(risk > 0)) { p.e.st = 'risk'; continue; }
+          let cv = null; if (gate) { const g = gate(dir, b[0] + 60e3); if (!g.ok) { p.e.st = 'conv: ' + g.why; continue; } cv = cvOf(g.c); }
           const tg = LV.filter((l) => dir * (l.p - entry) >= R.minR * risk).sort((a, c) => Math.abs(a.p - entry) - Math.abs(c.p - entry))[0];
-          open = { dir, entry, stop, risk, tgt: tg ? tg.p : entry + dir * R.capR * risk, tgtT: tg ? tg.t : R.capR + 'R', lvl: p.lvl, ext: p.ext, hv: p.hv, hvAt: p.at, at: b[0] }; nDay++; p.e.st = 'entry';
+          open = { dir, entry, stop, risk, tgt: tg ? tg.p : entry + dir * R.capR * risk, tgtT: tg ? tg.t : R.capR + 'R', lvl: p.lvl, ext: p.ext, hv: p.hv, hvAt: p.at, at: b[0], cv }; nDay++; p.e.st = 'entry';
           for (const q of pend) q.e.st = 'chhoda'; pend.length = 0; break; } }
       if (!open && i >= R.minBars && t >= R.from && t <= R.to) { const med = median(bars.slice(Math.max(0, i - R.look), i).map((x) => x[5])), pc = bars[i - 1][4];
         if (med > 0 && b[5] >= R.heavy * med && b[4] !== pc) { const bought = b[4] > pc, dir = bought ? -1 : 1, ext = bought ? b[2] : b[3];
@@ -104,12 +107,12 @@ export function fiveMin(bars, z, { live = false } = {}) {
     out.push({ t: g[0][0], end: g.at(-1)[0] + 60e3, o: g[0][1], h, l, c: g.at(-1)[4], v, d, dp: v ? d / v : 0, oi0, oi1, lowT: g.filter((b) => b[3] <= l + tch).length, highT: g.filter((b) => b[2] >= h - tch).length }); }
   return out;
 }
-export function simDay2(bars, L, z, lot, { live = false } = {}) {
+export function simDay2(bars, L, z, lot, { live = false, gate = null } = {}) {
   const C5 = fiveMin(bars, z, { live }), out = [], ev = []; let open = null, nDay = 0, setups = [], hod = -Infinity, lod = Infinity, bi = 0;
   const qty = U.lots * lot, half = qty / 2;
   const fin = (o, b, why) => { const dir = o.dir, legs = o.legs, gross = legs.reduce((s, x) => s + dir * (x.px - o.entry) * x.q, 0), buy = legs.reduce((s, x) => s + (dir > 0 ? o.entry : x.px) * x.q, 0), sell = legs.reduce((s, x) => s + (dir > 0 ? x.px : o.entry) * x.q, 0), cost = futCost(buy, sell), ex = legs.reduce((s, x) => s + x.px * x.q, 0) / qty;
     out.push({ side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop0), tgt: r2(o.t2), tgtT: o.t2T, t1: r2(o.t1), lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
-      x: hm(b[0]), xMs: b[0], exit: r2(ex), why, pts: r2(gross / qty), R: r2(gross / qty / o.risk), riskPts: r1(o.risk), lot: qty, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost) }); };
+      x: hm(b[0]), xMs: b[0], exit: r2(ex), why, cv: o.cv || null, pts: r2(gross / qty), R: r2(gross / qty / o.risk), riskPts: r1(o.risk), lot: qty, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost) }); };
   const manage = (b) => { const o = open, dir = o.dir, t = hm(b[0]); const hitS = dir > 0 ? b[3] <= o.stop : b[2] >= o.stop;
     if (hitS) { o.legs.push({ px: o.stop * (1 - dir * U.slip), q: o.left }); fin(o, b, o.t1Done ? 't1+be' : 'stop'); open = null; return; }
     if (!o.t1Done && (dir > 0 ? b[2] >= o.t1 : b[3] <= o.t1)) { o.legs.push({ px: o.t1, q: half }); o.left -= half; o.t1Done = true; o.stop = o.entry; }
@@ -129,11 +132,12 @@ export function simDay2(bars, L, z, lot, { live = false } = {}) {
       const near = dir > 0 ? c.l <= lv + U.ret * nR : c.h >= lv - U.ret * nR, eff = c.v >= U.effVol * nV && dir * c.dp <= -U.effDelta;
       if (S.ph === 'return') { if (near && eff) { S.ph = 'flip'; S.eff = { ...c, k, vx: c.v / nV }; S.e.st = 'effort'; } else if (!near) S.top = dir > 0 ? Math.max(S.top, c.h) : Math.min(S.top, c.l); continue; }
       if (S.ph === 'flip') { if (near && eff && (dir > 0 ? c.l < S.eff.l : c.h > S.eff.h)) { S.eff = { ...c, k, vx: c.v / nV }; continue; }
-        const oiOk = !(c.oi0 > 0 && c.oi1 > 0) || c.oi1 > c.oi0, flip = dir * (c.c - c.o) > 0 && dir * c.dp >= U.flipDelta && dir * (c.c - S.eff.o) > 0 && oiOk;
+        const oiOk = !(c.oi0 > 0 && c.oi1 > 0) || c.oi1 > c.oi0; let flip = dir * (c.c - c.o) > 0 && dir * c.dp >= U.flipDelta && dir * (c.c - S.eff.o) > 0 && oiOk;
+        let cv = null; if (flip && !open && nDay < U.maxDay && tEnd >= U.from && tEnd <= U.to && gate) { const g = gate(dir, c.end); if (!g.ok) { S.e.st = 'conv: ' + g.why; flip = false; } else cv = cvOf(g.c); }
         if (flip && !open && nDay < U.maxDay && tEnd >= U.from && tEnd <= U.to) {
           const entry = c.c * (1 + dir * U.slip), ext = dir > 0 ? Math.min(lv, S.eff.l) : Math.max(lv, S.eff.h), stop = ext - dir * z.buf, risk = dir * (entry - stop);
           if (risk > 0) { const t1 = dir * (S.top - entry) >= 0.5 * risk ? S.top : entry + dir * risk, t2l = LV.filter((l) => dir * (l.p - entry) >= U.t2R * risk && dir * (l.p - t1) > 0).sort((a, b) => Math.abs(a.p - entry) - Math.abs(b.p - entry))[0];
-            open = { dir, entry, stop, stop0: stop, risk, t1, t2: t2l ? t2l.p : entry + dir * U.t2R * risk, t2T: t2l ? t2l.t : U.t2R + 'R', lvl: S.lvl, ext, hv: S.eff.vx, hvAt: S.eff.t, at: c.end - 60e3, from: c.end, left: qty, legs: [], t1Done: false };
+            open = { dir, entry, stop, stop0: stop, risk, t1, t2: t2l ? t2l.p : entry + dir * U.t2R * risk, t2T: t2l ? t2l.t : U.t2R + 'R', lvl: S.lvl, ext, hv: S.eff.vx, hvAt: S.eff.t, at: c.end - 60e3, from: c.end, left: qty, legs: [], t1Done: false, cv };
             nDay++; S.e.st = 'entry'; for (const x of setups) if (x !== S) x.e.st = 'chhoda'; setups = []; break; } }
         if (k - S.eff.k >= U.flipIn) { S.ph = 'return'; S.e.st = 'flip nahi'; } } }
     // naya unfinished low/high (is candle ke band hone par)
@@ -145,7 +149,7 @@ export function simDay2(bars, L, z, lot, { live = false } = {}) {
   for (; bi < bars.length; bi++) if (open && bars[bi][0] >= open.from) manage(bars[bi]);
   if (open && !live) { const b = bars.at(-1); open.legs.push({ px: b[4] * (1 - open.dir * U.slip), q: open.left }); fin(open, b, open.t1Done ? 't1+eod' : 'eod'); open = null; }
   let o2 = null; if (open) { const b = bars.at(-1), o = open, legs = [...o.legs, { px: b[4], q: o.left }], gross = legs.reduce((s, x) => s + o.dir * (x.px - o.entry) * x.q, 0);
-    o2 = { side: o.dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop), tgt: r2(o.t2), tgtT: o.t2T, t1: r2(o.t1), lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt), ltp: b[4], pts: r2(gross / qty), R: r2(gross / qty / o.risk), riskPts: r1(o.risk), lot: qty, gross: Math.round(gross), cost: 0, net: Math.round(gross) }; }
+    o2 = { side: o.dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop), tgt: r2(o.t2), tgtT: o.t2T, t1: r2(o.t1), lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt), ltp: b[4], cv: o.cv || null, pts: r2(gross / qty), R: r2(gross / qty / o.risk), riskPts: r1(o.risk), lot: qty, gross: Math.round(gross), cost: 0, net: Math.round(gross) }; }
   return { trades: out, open: o2, ev, n5: C5.length };
 }
 
@@ -172,9 +176,10 @@ export function summary(T) { // T: band trades, waqt ke kram mein
   const days = [...new Set(T.map((t) => t.d))].sort(); let c = 0; const curve = T.map((t) => (c += t.net));
   return { all: stats(T), bySym, days: days.length, from: days[0] || null, to: days.at(-1) || null, curve: curve.filter((_, j) => j % Math.ceil(curve.length / 60 || 1) === 0 || j === curve.length - 1).map(Math.round) };
 }
-export const rowOf = (t, src) => ({ id: `${src === 'backtest' ? 'bt' : 'p'}|${t.st || 's1'}|${t.d}|${t.s}|${t.at}`, src, strat: t.st || 's1', d: t.d, s: t.s, side: t.side, lvl: t.lvl, lvl_p: t.lvlP, ext: t.ext, hv: t.hv, hv_at: t.hvAt,
+const PFX = { backtest: 'bt', paper: 'p', conv: 'cv' };
+export const rowOf = (t, src) => ({ id: `${PFX[src] || 'p'}|${t.st || 's1'}|${t.d}|${t.s}|${t.at}`, src, strat: t.st || 's1', d: t.d, s: t.s, side: t.side, lvl: t.lvl, lvl_p: t.lvlP, ext: t.ext, hv: t.hv, hv_at: t.hvAt,
   entry_at: new Date(t.atMs).toISOString(), entry: t.entry, stop: t.stop, tgt: t.tgt, tgt_t: t.tgtT, t1: t.t1 ?? null, risk: t.riskPts, lot: t.lot, exit_at: t.xMs ? new Date(t.xMs).toISOString() : null, exit: t.exit ?? null,
-  reason: t.why ?? null, pts: t.pts, r: t.R, gross: t.gross, cost: t.cost, net: t.net, status: t.status, late: !!t.late, updated_at: new Date().toISOString() });
+  reason: t.why ?? null, cv: t.cv ?? null, pts: t.pts, r: t.R, gross: t.gross, cost: t.cost, net: t.net, status: t.status, late: !!t.late, updated_at: new Date().toISOString() });
 const fromRow = (x) => ({ d: x.d, s: x.s, net: +x.net, gross: +x.gross, cost: +x.cost, pts: +x.pts, R: +x.r });
 
 // ─────────────────────────── Upstox (GitHub Actions par, token wahan) ───────────────────────────
@@ -247,14 +252,50 @@ export async function backtest(nDays = 20) {
   log('backtest', T.length, 'trades', JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, x]) => [k, [x.all.n, x.all.net]])))); return v;
 }
 
+// ── conviction trial: option-buying engine ki conviction (convhist.js) ke saath pichhle N din, bina conviction se tulna ──
+// Har strategy: conviction wala version N din mein CONV_MIN_TRADES se zyada trade le to live mein conviction ON (lab_kv lvl_conv).
+export const CONV_MIN_TRADES = 10;
+export function convDecide(byBase, byConv) { return Object.fromEntries(LV_STRATS.map((S) => { const b = byBase[S.st], c = byConv[S.st];
+  return [S.st, { base: b, conv: c, on: (c?.all?.n || 0) > CONV_MIN_TRADES }]; })); }
+export async function convTrial(nDays = 5) {
+  const { sb } = await import('./sb.js'), CH = await import('./convhist.js'), today = dt(Date.now()), M = await masters(), TB = [], TC = [], per = {}, err = [];
+  const W = CH.cleanWeights((await sb.select('lab_kv', 'select=v&k=eq.ob_weights').catch(() => []))?.[0]?.v || null);
+  const io = { up, C, log, fetchText: async (url) => { try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36' } }); return r.ok ? await r.text() : null; } catch { return null; } } };
+  for (const z of LV_INS) {
+    try { const F = mine(M, z), fut = futsOf(F).find((x) => x.exp >= today); if (!fut) throw new Error(z.s + ': futures nahi mila (instrument list)');
+      const days = (await idxDays(z, addD(today, -1), 40)).filter((x) => dt(x[0]) < today), D = days.map((x) => dt(x[0])), use = D.slice(-nDays), prior = D.slice(-nDays - 6, -nDays);
+      const { D: data, info } = await CH.buildD(io, z, F, use, prior), series = await CH.convSeries(data, W), gate = CH.convGate(series);
+      const pass = series.filter((x) => x.conv >= CH.CONV.min && x.ga >= CH.CONV.groups).length, cov = series.length ? r2(series.reduce((a, x) => a + (x.cov || 0), 0) / series.length) : null;
+      per[z.s] = { fut: fut.sym, lot: fut.lot, ...info, bars: series.length, pass, cov, bull: series.filter((x) => x.D > 0 && x.conv >= CH.CONV.min && x.ga >= CH.CONV.groups).length, days: 0, skip: [] };
+      const cache = new Map(), range = [D[Math.max(0, D.length - nDays - 1)], D.at(-1)];
+      for (const d of use) { const j = D.indexOf(d), pd = D[j - 1]; if (!pd) continue;
+        try { const c = await dayCtx(z, F, fut, pd, days[j - 1][4], cache, range), bars = await dayBars(fut.key, d); if (bars.length < 300) { per[z.s].skip.push(d + ' bars ' + bars.length); continue; }
+          per[z.s].days++; const nt = [];
+          for (const S of LV_STRATS) { const a = S.sim(bars, c.L, z, fut.lot), b = S.sim(bars, c.L, z, fut.lot, { gate }); nt.push(`${a.trades.length}->${b.trades.length}`);
+            TB.push(...a.trades.map((t) => ({ ...t, d, s: z.s, st: S.st, status: 'closed' }))); TC.push(...b.trades.map((t) => ({ ...t, d, s: z.s, st: S.st, status: 'closed' }))); }
+          log(z.s, d, 'trades (bina -> conviction)', nt.join(' / '));
+        } catch (e) { if (/401/.test(e.message)) throw e; per[z.s].skip.push(d + ' ' + e.message.slice(0, 60)); } }
+    } catch (e) { if (/401/.test(e.message)) throw e; err.push({ s: z.s, err: e.message.slice(0, 160) }); log(z.s, 'conv trial fail', e.message); } }
+  TB.sort((a, b) => a.atMs - b.atMs); TC.sort((a, b) => a.atMs - b.atMs);
+  const sm = (T) => Object.fromEntries(LV_STRATS.map((S) => [S.st, summary(T.filter((t) => t.st === S.st))]));
+  const by = convDecide(sm(TB), sm(TC)), ds = [...new Set(TB.concat(TC).map((t) => t.d))].sort();
+  await sb.del('lvl_trades', 'src=eq.conv').catch((e) => log('del fail', e.message));
+  if (TC.length) await sb.upsert('lvl_trades', TC.map((t) => rowOf(t, 'conv')), 'id');
+  const v = { at: Date.now(), nDays, from: ds[0] || null, to: ds.at(-1) || null, by, per, err, cfg: { ...CH.CONV, minTrades: CONV_MIN_TRADES },
+    note: 'Conviction option-buying engine ki (wahi factors, weights, 0.35 / 3 groups), pichhle din ke liye dobara banayi. History mein order-book, global cues, news, FII cash aur shares ki breadth nahi milti, isliye coverage live se kam. Expire ho chuke weekly options ki jagah agla chalu expiry.' };
+  await sb.upsert('lab_kv', [{ k: 'lvl_conv', v, updated_at: new Date().toISOString() }], 'k');
+  log('conv trial', JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, x]) => [k, { base: [x.base.all.n, x.base.all.net], conv: [x.conv.all.n, x.conv.all.net], on: x.on }])))); return v;
+}
+
 // lab_strategies rows (Stocks > Active). Sirf paper: discovery tests nahi.
 export async function syncCard(sb, extra = {}) {
-  const bt = (await sb.select('lab_kv', 'select=v&k=eq.lvl_backtest').catch(() => []))?.[0]?.v;
+  const bt = (await sb.select('lab_kv', 'select=v&k=eq.lvl_backtest').catch(() => []))?.[0]?.v, cv = (await sb.select('lab_kv', 'select=v&k=eq.lvl_conv').catch(() => []))?.[0]?.v;
   for (const S of LV_STRATS) {
+    const k = cv?.by?.[S.st], cvTxt = k ? ` · conviction ${k.on ? 'ON' : 'OFF'} (${cv.nDays} din trial: ${k.conv.all.n} trades ₹${Math.round(k.conv.all.net).toLocaleString('en-IN')}${k.on ? '' : `, ${CONV_MIN_TRADES} se kam`})` : '';
     const P = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.closed&select=d,s,net,gross,cost,pts,r,entry_at&order=entry_at.asc`).catch(() => [])) || []).map(fromRow);
     const open = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.open&select=id`).catch(() => [])) || []).length, sm = summary(P), b = bt?.by?.[S.st];
-    await sb.upsert('lab_strategies', [{ id: S.id, name: S.name, stage: 'paper', hypothesis: S.hyp, params: { manual: true, rules: S.rules, ins: LV_INS.map((z) => z.s) },
-      verdict: `PAPER ONLY · discovery engine ke tests paas NAHI kiye (seedha Active, aapke kehne par) · ${sm.all.n} paper trades${b ? ` · backtest ${bt.nDays || b.days} din (${b.all.n} trades): ₹${Math.round(b.all.net).toLocaleString('en-IN')}` : ''}`,
+    await sb.upsert('lab_strategies', [{ id: S.id, name: S.name, stage: 'paper', hypothesis: S.hyp, params: { manual: true, rules: S.rules, ins: LV_INS.map((z) => z.s), conv: k ? { on: k.on, n: k.conv.all.n, net: k.conv.all.net, baseN: k.base.all.n, baseNet: k.base.all.net } : null },
+      verdict: `PAPER ONLY · discovery engine ke tests paas NAHI kiye (seedha Active, aapke kehne par) · ${sm.all.n} paper trades${b ? ` · backtest ${bt.nDays || b.days} din (${b.all.n} trades): ₹${Math.round(b.all.net).toLocaleString('en-IN')}` : ''}${cvTxt}`,
       paper: { n: sm.all.n, net: sm.all.net, win: sm.all.win, pf: sm.all.pf, dd: null, open, curve: sm.curve, ...(extra[S.st] || {}) }, updated_at: new Date().toISOString() }], 'id');
   }
 }
@@ -268,7 +309,14 @@ async function live() {
   const old = ((await sb.select('lvl_trades', 'src=eq.paper&select=*&order=entry_at.asc').catch((e) => (log('lvl_trades', e.message), []))) || []);
   const stale = old.filter((t) => t.status === 'open' && t.d !== today); if (stale.length) await sb.upsert('lvl_trades', stale.map((t) => ({ ...t, status: 'void', reason: 'no_exit_data', updated_at: new Date().toISOString() })), 'id');
   const publish = (v) => sb.upsert('lab_kv', [{ k: 'lvl_paper', v, updated_at: new Date().toISOString() }], 'k').catch((e) => log('report fail', e.message));
-  const base = { d: today, liveFrom, rules: { s1: R, s2: U } };
+  const CH = await import('./convhist.js'), cvk = (await sb.select('lab_kv', 'select=v&k=eq.lvl_conv').catch(() => []))?.[0]?.v;
+  const ON = Object.fromEntries(LV_STRATS.map((S) => [S.st, !!cvk?.by?.[S.st]?.on]));
+  // conviction snapshots (option-buying engine ka lab_kv ob_state, har minute) — restart par aaj ke purane wapas
+  const CS = new Map(LV_INS.map((z) => [z.s, (prev?.d === today && prev.conv?.[z.s]) || []]));
+  const readConv = async () => { const st = (await sb.select('lab_kv', 'select=v,updated_at&k=eq.ob_state').catch(() => []))?.[0]?.v; if (!st?.at) return;
+    const t = Date.parse(st.at); if (!(now() - t < 3 * 60e3) || dt(t) !== today) return;
+    for (const z of LV_INS) { const x = CH.snapOf(st.symbols?.[z.s], t), a = CS.get(z.s); if (x && (!a.length || a.at(-1).t < t)) a.push({ t: x.t, D: Math.round(x.D * 1e3) / 1e3, conv: Math.round(x.conv * 1e3) / 1e3, ga: x.ga }); } };
+  const base = { d: today, liveFrom, rules: { s1: R, s2: U }, convOn: ON };
   while (now() < at('09:12')) { await publish({ ...base, at: now(), phase: 'wait', ins: [] }); await sleep(Math.min(60e3, at('09:12') - now())); }
   const M = await masters(), CTX = [], ERR = [];
   for (const z of LV_INS) {
@@ -280,13 +328,14 @@ async function live() {
   if (!CTX.length) { await publish({ ...base, at: now(), phase: 'error', ins: ERR }); throw new Error('kisi index ka context nahi bana'); }
   const seen = new Map(old.filter((t) => t.d === today).map((t) => [t.id, t])); let lastStep = 0, ended = false, sawBars = false, okSteps = 0;
   async function step() {
-    const ins = [...ERR], all = [];
+    const ins = [...ERR], all = []; await readConv().catch((e) => log('conv read', e.message));
     for (const c of CTX) {
       const head = { s: c.s, fut: c.fut, exp: c.exp, lot: c.lot, pd: c.pd, S0: c.S0, basis: c.basis, optExp: c.optExp, nOpt: c.nOpt, L: c.L };
       const bars = await liveBars(c.key, today, now()); if (bars.length) sawBars = true;
       if (!bars.length) { ins.push({ ...head, trades: [], open: null, ev: [] }); continue; }
       const fin = now() >= at('15:16') || ended, x = { ...head, ltp: bars.at(-1)[4], last: hm(bars.at(-1)[0]), by: {} };
-      for (const S of LV_STRATS) { const r = S.sim(bars, c.L, c.z, c.lot, { live: !fin });
+      const gate = CH.convGate(CS.get(c.s));
+      for (const S of LV_STRATS) { const r = S.sim(bars, c.L, c.z, c.lot, { live: !fin, gate: ON[S.st] ? gate : null });
         const tr = r.trades.map((t) => ({ ...t, d: today, s: c.s, st: S.st, status: 'closed', late: t.atMs < liveFrom })), op = r.open ? { ...r.open, d: today, s: c.s, st: S.st, status: 'open', late: r.open.atMs < liveFrom } : null;
         all.push(...tr, ...(op ? [op] : [])); if (r.dyn) x.dyn = r.dyn; x.by[S.st] = { nT: tr.length, open: op, ev: r.ev.slice(-12) }; }
       ins.push(x);
@@ -295,7 +344,8 @@ async function live() {
     for (const [id, t] of seen) if (!ids.has(id) && t.status === 'open') rows.push({ ...t, status: 'void', reason: 'bars_badle', updated_at: new Date().toISOString() });
     if (rows.length) await sb.upsert('lvl_trades', rows, 'id').catch((e) => log('trades fail', e.message)); for (const x of rows) seen.set(x.id, x);
     const td = Object.fromEntries(LV_STRATS.map((S) => [S.st, stats(all.filter((t) => t.st === S.st && t.status === 'closed'))]));
-    await publish({ ...base, at: now(), phase: ended ? 'done' : 'live', ins, today: td });
+    const lastCv = Object.fromEntries([...CS].map(([k, a]) => [k, a.at(-1) || null]));
+    await publish({ ...base, at: now(), phase: ended ? 'done' : 'live', ins, today: td, conv: Object.fromEntries(CS), convNow: lastCv });
     await syncCard(sb, Object.fromEntries(Object.entries(td).map(([k, v]) => [k, { today: v.net, todayN: v.n }]))).catch((e) => log('card fail', e.message));
   }
   while (true) {
@@ -311,6 +361,6 @@ async function live() {
 
 if (process.argv[1]?.split('/').pop() === 'levels.js') {
   const m = process.argv[2] || 'live';
-  const run = m === 'backtest' ? async () => { const { sb } = await import('./sb.js'); await backtest(+process.argv[3] || 20); await syncCard(sb); } : m === 'card' ? async () => syncCard((await import('./sb.js')).sb) : live;
+  const run = m === 'conv' ? async () => { const { sb } = await import('./sb.js'); await convTrial(+process.argv[3] || 5); await syncCard(sb); } : m === 'backtest' ? async () => { const { sb } = await import('./sb.js'); await backtest(+process.argv[3] || 20); await syncCard(sb); } : m === 'card' ? async () => syncCard((await import('./sb.js')).sb) : live;
   run().catch((e) => { console.error(e); process.exit(1); });
 }
