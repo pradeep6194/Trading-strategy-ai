@@ -172,6 +172,23 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
   ok(/P0\.pn!==pn\|\|P0\.cw!==cw/.test(pg) && /D=\{\.\.\.PD\.j,fallback:true\}/.test(pg) && /!D\.fallback&&PD/.test(pg), 'page: pichla din baad mein aaye to dikh raha samay wahin; aaj khaali ho to pichla din dikhao');
   ok(/create table if not exists of_days\(s text not null,d date not null,v jsonb not null.*primary key\(s,d\)\)/.test(sch) && /alter table of_days enable row level security/.test(sch), 'schema: of_days (RLS)');
 }
+// aam volume: volQ (SQL of_volq jaisa, 5-min IST bucket, lots), volTable (aaj vs pichhle din isi samay tak), API, page, schema
+{ const t0 = Date.parse('2026-12-15T09:15:00+05:30'); let seed = 3; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647, bars = [];
+  for (let i = 0; i < 23; i++) bars.push([t0 + i * 60e3 + (i === 4 ? 17e3 : 0), 1, 1, 1, 1, i === 7 ? 0 : Math.round(65 * (5 + r() * 300))]);
+  const v = O.volQ({ lot: 65, bars });
+  // yahi din database ke of_volq() par chalaya tha: {"n":22,"q":[[555,515.7,5],[560,281.8,4],[565,657.8,5],[570,305.9,5],[575,169,3]],"med":59.1,"lots":1930.2}
+  ok(JSON.stringify(v) === JSON.stringify({ n: 22, lots: 1930.2, med: 59.1, q: [[555, 515.7, 5], [560, 281.8, 4], [565, 657.8, 5], [570, 305.9, 5], [575, 169, 3]] }), 'volQ = SQL of_volq (bucket, lots, median, 0 volume chhoda)');
+  const mk = (s, d, q) => ({ s, d, vol: { n: q.reduce((a, x) => a + x[2], 0), lots: q.reduce((a, x) => a + x[1], 0), med: 10, q } });
+  const past = [mk('NIFTY', '2026-12-14', [[555, 100, 5], [560, 50, 5], [565, 50, 5]]), mk('NIFTY', '2026-12-12', [[555, 300, 5], [560, 150, 5], [565, 100, 5]]), mk('NIFTY', '2026-12-15', [[555, 9999, 5]]), mk('GOLD', '2026-12-14', [[540, 40, 5]])];
+  const today = [mk('NIFTY', '2026-12-15', [[555, 400, 5], [560, 30, 2]]), mk('GOLD', '2026-12-14', [[540, 5, 5]])];
+  const T = O.volTable(past, today, Date.parse('2026-12-15T09:21:30+05:30')), n = T.find((x) => x.s === 'NIFTY'), g = T.find((x) => x.s === 'GOLD');
+  ok(T.length === O.OF_SYMS.length && n.days === 2 && n.last.d === '2026-12-14' && n.avgDay === 375 && n.same === 240 && n.x === 1.79 && n.today.lots === 430 && n.today.upto === 561, 'volTable: aaj ka din pichhle mein nahi, isi samay tak = adhoora bucket bhi hisse se, guna');
+  ok(g.today === null && g.x === null && g.days === 1, 'volTable: purani taareekh ka "aaj" nahi gina');
+  const fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8'), sch = fs.readFileSync('./schema.sql', 'utf8');
+  ok(/'\/api\/orderflow\/vol'/.test(fl) && /select=s,d,vol&and=\(d\.gte\./.test(fl) && /sb\.rpc\('of_vol_today'\)/.test(fl) && /OFM\.volTable\(past, td, now\)/.test(fl), 'Render: /api/orderflow/vol (of_days.vol + of_vol_today)');
+  ok(/id="vlt"/.test(pg) && /fetch\('\/api\/orderflow\/vol'\)/.test(pg) && /setInterval\(\(\)=>\{if\(!document\.hidden\)vol\(\)\},60000\)/.test(pg) && /#vlt'\)\.onclick/.test(pg), 'page: AAM VOLUME card, har minute, row dabao = symbol');
+  ok(/vol jsonb generated always as \(public\.of_volq\(v\)\) stored/.test(sch) && /revoke execute on function public\.of_vol_today\(\) from public, anon, authenticated/.test(sch), 'schema: of_volq, of_days.vol, of_vol_today (sirf service role)');
+}
 // MCX run: din mein flow_paper ke feed par, 15:32 se apna connection (Upstox ~2 connection), ticker shaam ko start
 { const fp = fs.readFileSync('./flow_paper.js', 'utf8'), mx = fs.readFileSync('./ofmcx.js', 'utf8'), tk = fs.readFileSync('./.github/workflows/ticker.yml', 'utf8'), wf = fs.readFileSync('./.github/workflows/ofmcx.yml', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
   ok(/OFM\.runner\(\{ sb, F, feed, log, ex: 'MCX' \}\)/.test(fp) && /OFRM\?\.onTick\(keys\)/.test(fp) && (fp.match(/OFRM\?\.flush\(\)/g) || []).length === 2 && /OF_MCX_OFF/.test(fp), 'flow_paper: MCX bhi usi feed par (alag connection nahi), band hone par flush');

@@ -40,3 +40,19 @@ alter table push_subs enable row level security;
 -- /orderflow purane din: har symbol ka har din ka footprint (lab_kv of_day_<SYM> ki copy). Runner shuru (pichhla din) aur band (aaj) hote waqt likhta hai. Sirf service role.
 create table if not exists of_days(s text not null,d date not null,v jsonb not null,updated_at timestamptz not null default now(),primary key(s,d));
 alter table of_days enable row level security;
+-- aam volume: din ke bars se 5-min IST bucket mein lots (of_days.vol har save par khud banta hai; aaj ka of_vol_today() se). Sirf service role.
+create or replace function public.of_volq(v jsonb) returns jsonb language sql immutable set search_path = '' as $$
+  with bb as (select (x->>5)::numeric / greatest(coalesce((v->>'lot')::numeric, 1), 1) as l, ((((x->>0)::bigint / 1000 + 19800) % 86400) / 60 / 5 * 5)::int as m
+    from jsonb_array_elements(coalesce(v->'bars', '[]'::jsonb)) x where (x->>5)::numeric > 0)
+  select jsonb_build_object('n', (select count(*) from bb), 'lots', (select round(coalesce(sum(l), 0), 1) from bb),
+    'med', (select round(coalesce(percentile_cont(0.5) within group (order by l), 0)::numeric, 1) from bb),
+    'q', (select coalesce(jsonb_agg(jsonb_build_array(m, round(sl, 1), c) order by m), '[]'::jsonb) from (select m, sum(l) sl, count(*) c from bb group by m) z))
+$$;
+alter table of_days add column if not exists vol jsonb generated always as (public.of_volq(v)) stored;
+create or replace function public.of_vol_today() returns table(s text, d text, vol jsonb) language sql stable set search_path = '' as $$
+  select v->>'s', v->>'date', public.of_volq(v) from public.lab_kv where k like 'of\_day\_%'
+$$;
+revoke execute on function public.of_volq(jsonb) from public, anon, authenticated;
+revoke execute on function public.of_vol_today() from public, anon, authenticated;
+grant execute on function public.of_volq(jsonb) to service_role;
+grant execute on function public.of_vol_today() to service_role;
