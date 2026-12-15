@@ -306,6 +306,16 @@ async function predRows(PM, s) {
     .catch(e => { if (c?.rows) { PRC.set(s, { at: c.at, rows: c.rows }); return c.rows; } PRC.delete(s); throw e; });
   PRC.set(s, { ...c, p }); return p;
 }
+const GXC = new Map(); // gamma box: symbol -> { at, v } (2 min cache) ; GXP: symbol -> chal raha Upstox fetch (ek saath aaye requests ek hi call)
+const GXP = new Map();
+async function gexGet(GM, s, now) {
+  const c = GXC.get(s); if (c && now - c.at < GM.GEX.cacheMs) return c.v;
+  let pr = GXP.get(s);
+  if (!pr) { pr = GM.fetchGex(s, upGet, now).then((v) => ({ s, ...v })).catch((e) => ({ s, error: e.message })).finally(() => GXP.delete(s)); GXP.set(s, pr); }
+  const v = await pr;
+  if (!v.error || v.na) { GXC.set(s, { at: Date.now(), v }); return v; }
+  return c ? { ...c.v, stale: v.error } : v; // naya fail: pichhla dikhao, saath mein galti
+}
 const OFC = new Map(); // order flow: symbol -> { at, day, live } (3 sec cache, Supabase par kam bojh)
 const OFH = new Map(); // purane din: 's|d' -> din ka data (badalta nahi; 24 tak yaad), aur 'days|s' -> taareekhon ki list (60 sec)
 const ofhGet = async (k, ms, f) => { const c = OFH.get(k); if (c && Date.now() - c.at < ms) return c.v; const v = await f(); OFH.delete(k); OFH.set(k, { at: Date.now(), v }); while (OFH.size > 24) OFH.delete(OFH.keys().next().value); return v; };
@@ -366,6 +376,16 @@ export async function handleFlow(req, res) {
         td = (await ofhGet('vol|today', 60e3, async () => sb.rpc('of_vol_today'))) || []; }
       send(req, res, { today, at: new Date(now).toISOString(), rows: OFM.volTable(past, td, now) });
     } catch (e) { OFH.delete('vol|today'); send(req, res, { error: e.message }, 502); }
+    return true; }
+  if (p === '/api/orderflow/gex') { // GAMMA box: Upstox option chain se net GEX + zero gamma (gamma.js). Sirf page khulne par, 2 min cache
+    const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { const GM = await import('./gamma.js'), OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], now = Date.now();
+      if (!GM.GEX_UND[s]) { send(req, res, { s, ...await GM.fetchGex(s, null, now) }); return true; }
+      if (MOCK) { const ex = [istDay(now + 864e5), istDay(now + 8 * 864e5)];
+        send(req, res, { s, und: GM.GEX_UND[s].nm, ...GM.gexOf(ex.map((e) => ({ expiry: e, data: GM.mockChain(25900, e, { flipK: 25800 }) })), now) }); return true; }
+      if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
+      const v = await gexGet(GM, s, now); send(req, res, v, v.error && !v.na ? 502 : 200);
+    } catch (e) { send(req, res, { error: e.message }, 502); }
     return true; }
   if (p === '/api/orderflow/days') { // jis din ka footprint save hai (of_days), naya pehle
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');

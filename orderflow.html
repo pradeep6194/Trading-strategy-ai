@@ -27,6 +27,8 @@ td{padding:4px 6px;border-bottom:1px solid #0b141a;white-space:nowrap}td.n,th.n{
 #msg{padding:10px 14px;display:none}
 ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{margin:3px 0}
 .lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:10px;color:var(--mut);margin-top:6px}.lg b{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+#gx{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}#gx .lab{font-size:22px;font-weight:800;letter-spacing:.06em}#gx .lab.g{text-shadow:0 0 10px rgba(61,255,143,.5)}#gx .lab.rr{text-shadow:0 0 10px rgba(255,46,99,.5)}#gx .kv{display:flex;flex-direction:column;gap:2px}#gx .kv span{font-size:9.5px;color:var(--mut);letter-spacing:.08em}#gx .kv b{font-size:14px}
+#gxc{height:70px;margin-top:8px}
 @media (max-width:900px){main{grid-template-columns:1fr;padding:8px}nav{margin-left:0}header{gap:6px 10px}}
 </style></head><body>
 <header>
@@ -40,6 +42,9 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 </header>
 <div id="msg" class="mut"></div>
 <main>
+ <div class="card full" id="gxw"><h2>GAMMA · MARKET CHOPPY YA TRENDING <i id="gxi" class="mut"></i></h2><div id="gx" class="mut">load ho raha hai…</div><canvas id="gxc" height="70"></canvas>
+  <div class="lg"><span><b style="background:#3dff8f"></b>zero gamma ke upar = positive gamma: dealers girne par kharidte, badhne par bechte, bhav range mein (CHOPPY)</span><span><b style="background:#ff2e63"></b>neeche = negative gamma: dealers move ke saath chalte, move badhta hai (TRENDING)</span><span>graph: har bhav par net GEX · safed = abhi ka bhav · peeli = zero gamma</span></div>
+  <div id="gxn" class="mut" style="font-size:10px;margin-top:4px"></div></div>
  <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="480"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div></div>
  <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="prev">⇤ PICHLA DIN</button><button data-j="start">⇤ AAJ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: pichle din tak (baayein halka peela = pichla din) · upar-neeche: saare bhav</span><span><b style="background:none;border:2px solid #fff"></b>bada sauda (ek bhav par aam se 15× ya zyada)</span></div></div>
@@ -357,6 +362,31 @@ function bpTable(){const A=(D&&D.bp)||[],m=NT.mult,F=A.filter(a=>a.x>=m),lot=D&&
   [...F].reverse().map(a=>`<tr data-t="${a.t}" data-p="${a.p}" style="cursor:pointer"><td>${tm(a.t)}</td><td class="${nm[a.side][0]}">${nm[a.side][1]}</td><td class="n">${P(a.p)}</td><td class="n">${Lt(a.q)} <span class="mut">(${Lt(a.o)})</span></td><td class="n"><b>${Math.round(a.x)}×</b></td><td class="n ${a.d>=0?'g':'rr'}">${a.d>=0?'+':''}${Lt(a.d)}</td><td class="n">${P(a.c)}</td></tr>`).join('')}
 $('#bpt').onclick=e=>{const r=e.target.closest('tr[data-t]');if(!r||!FP)return;const t=+r.dataset.t,p=+r.dataset.p,w=$('#fpw');let ci=0;FP.cols.forEach(([ct],i)=>{if(ct<=t)ci=i});
  w.scrollLeft=Math.max(0,ci*FP.cw-((w.clientWidth||600)-FP.AX)/2+FP.cw/2);fpSL=w.scrollLeft;fpCenter(p);w.closest('.card').scrollIntoView({behavior:'smooth',block:'start'})};
+// GAMMA box (/api/orderflow/gex): option chain se net GEX + zero gamma. Sirf NSE ke 5; MCX par chhupao. 2 min mein ek baar.
+let GX=null,GXS='';
+async function gex(){const s=SYM;try{const r=await fetch('/api/orderflow/gex?s='+encodeURIComponent(s)),j=await r.json();if(s!==SYM)return;GX=j;GXS=s}catch(e){if(s===SYM){GX={error:e.message};GXS=s}}gexBox()}
+function gexBox(){const w=$('#gxw'),g=GX&&GXS===SYM?GX:null;if(g&&g.na){w.style.display='none';return}w.style.display='';
+ const box=$('#gx'),c=$('#gxc');if(!g){box.innerHTML='load ho raha hai…';c.style.display='none';return}
+ if(g.error&&!g.label){box.innerHTML='<span class="or">Gamma ka data nahi mila: '+E(g.error)+'</span>';c.style.display='none';$('#gxi').textContent='';$('#gxn').textContent='';return}
+ const cl=g.regime==='choppy'?'g':g.regime==='trending'?'rr':'or',d=g.dist,ex=(g.expiries||[]).map(dsh).join(', ');
+ $('#gxi').textContent=`${g.und||SYM} spot · expiry ${ex} · ${g.at?tm(Date.parse(g.at)):''}${g.stale?' · purana (naya load fail)':''}`;
+ const dl=d==null?'±6% mein flip nahi mila':`spot ${Math.abs(d*100).toFixed(2)}% ${d>=0?'upar':'neeche'}`,cr=x=>(x>=0?'+':'')+nf(x,0);
+ box.innerHTML=`<span class="lab ${cl}">${E(g.label)}</span>
+  <span class="kv"><span>SPOT</span><b>${nf(g.spot,2)}</b></span>
+  <span class="kv"><span>ZERO GAMMA</span><b class="or">${g.flip==null?'—':nf(g.flip,0)}</b></span>
+  <span class="kv"><span>SPOT vs ZERO GAMMA</span><b class="${cl}">${dl}</b></span>
+  <span class="kv"><span>NET GEX (₹ Cr / 1% move)</span><b class="${cl}">${cr(g.netCr)}</b></span>
+  ${g.near?'<span class="or">⚠ zero gamma ke bahut paas: mood kabhi bhi palat sakta hai</span>':''}`;
+ const ks=[...(g.posK||[]).map(x=>`<span class="g">+${nf(x.k)}</span>`),...(g.negK||[]).map(x=>`<span class="rr">−${nf(x.k)}</span>`)].join(' ');
+ $('#gxn').innerHTML=(ks?'sabse bhaari gamma strike: '+ks+' · ':'')+E(g.note||'');
+ const C=g.curve||[];if(C.length<2){c.style.display='none';return}c.style.display='';const [x,W,H]=cv('#gxc');
+ const p0=C[0][0],p1=C[C.length-1][0],m=Math.max(1,...C.map(v=>Math.abs(v[1]))),X=p=>(p-p0)/(p1-p0)*W,Y=v=>H/2-v/m*(H/2-4);
+ x.strokeStyle='#13212b';x.beginPath();x.moveTo(0,H/2);x.lineTo(W,H/2);x.stroke();
+ for(let i=1;i<C.length;i++){x.strokeStyle=C[i][1]>=0?'#3dff8f':'#ff2e63';x.beginPath();x.moveTo(X(C[i-1][0]),Y(C[i-1][1]));x.lineTo(X(C[i][0]),Y(C[i][1]));x.stroke()}
+ const vl=(p,col,t)=>{if(p==null||p<p0||p>p1)return;x.strokeStyle=col;x.setLineDash([3,3]);x.beginPath();x.moveTo(X(p),0);x.lineTo(X(p),H);x.stroke();x.setLineDash([]);x.fillStyle=col;x.fillText(t,Math.min(W-60,X(p)+3),10)};
+ vl(g.flip,'#ffb020','0γ '+nf(g.flip,0));vl(g.spot,'#e6fff1','spot')}
+$('#syms').addEventListener('click',e=>{if(e.target.closest('button')){GX=null;gexBox();gex()}});
+gex();setInterval(()=>{if(!document.hidden)gex()},120000);addEventListener('resize',()=>{clearTimeout(window._gz);window._gz=setTimeout(gexBox,150)});
 nInit();
 tabs();DP=days();load();vol();setInterval(()=>{if(!document.hidden)vol()},60000);setInterval(()=>{if(!document.hidden)load()},5000);addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(render,150)});
 </script></body></html>
