@@ -12,6 +12,7 @@
 //    bhav pichhle ask par ya upar = BUY, pichhle bid par ya neeche = SELL, beech mein = tick rule (bhav upar = buy, neeche = sell, barabar = pichhla). Footprint ANDAAZA hai.
 //  - Depth sirf 5 level. Bookmap jaisa poora order book nahi — heatmap bhav ke aas-paas ki patli patti hai.
 //  - Runner chalne se pehle ke minute (aur restart ka gap) REST 1-min candle se bharte hain: unka volume hai, kharid/bikri ka bantwara nahi (footprint khaali).
+import { marketProfile } from './mprofile.js';
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
 const median = (a) => { const s = a.filter(fin).sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
@@ -209,7 +210,7 @@ export function view(day, live, o = {}) {
     bars: B.map((b) => [b.t, r2(b.o), r2(b.h), r2(b.l), r2(b.c), Math.round(b.v), Math.round(b.b), Math.round(b.s), b.part ? 1 : 0, b.bq || 0, b.aq || 0]),
     fp: B.slice(-n).map((b) => [b.t, b.part && !Object.keys(b.fp || {}).length ? null : Object.entries(regroup(b.fp, rm) || {}).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1])]).sort((a, c) => c[0] - a[0])]),
     prof: Object.entries(P).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1]), Math.round(x[2])]).sort((a, c) => a[0] - c[0]),
-    lv: levels(P0, step0, prev, bars1), abs: absorptions(bars1, step0, prev), bp: bigPrints(bars1, step0, { lot: day?.lot || live?.lot || 1 }), big: live?.big || [], dep: live?.dep || [],
+    lv: levels(P0, step0, prev, bars1), mp: marketProfile(bars1, step0, { mcx: OF_MCX.includes(day?.s || live?.s), px }), abs: absorptions(bars1, step0, prev), bp: bigPrints(bars1, step0, { lot: day?.lot || live?.lot || 1 }), big: live?.big || [], dep: live?.dep || [],
     stat: { bars: bars1.length, fpBars: bars1.filter((b) => b.fp).length, ticks: live?.ticks || 0, trades: live?.trades || 0 }, notes: OF_NOTES, syms: OF_SYMS,
   };
 }

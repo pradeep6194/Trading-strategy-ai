@@ -29,6 +29,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 .lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:10px;color:var(--mut);margin-top:6px}.lg b{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
 #gx{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center}#gx .lab{font-size:22px;font-weight:800;letter-spacing:.06em}#gx .lab.g{text-shadow:0 0 10px rgba(61,255,143,.5)}#gx .lab.rr{text-shadow:0 0 10px rgba(255,46,99,.5)}#gx .kv{display:flex;flex-direction:column;gap:2px}#gx .kv span{font-size:9.5px;color:var(--mut);letter-spacing:.08em}#gx .kv b{font-size:14px}
 #gxc{height:70px;margin-top:8px}
+#mpb{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-start}#mpcw{flex:1 1 320px;max-width:780px;min-width:0}#mpt{flex:1 1 240px;min-width:0;font-size:11px}#mpt ul.notes li{margin:5px 0;white-space:normal}
 @media (max-width:900px){main{grid-template-columns:1fr;padding:8px}nav{margin-left:0}header{gap:6px 10px}}
 </style></head><body>
 <header>
@@ -48,6 +49,8 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="480"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div></div>
  <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="prev">⇤ PICHLA DIN</button><button data-j="start">⇤ AAJ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: pichle din tak (baayein halka peela = pichla din) · upar-neeche: saare bhav</span><span><b style="background:none;border:2px solid #fff"></b>bada sauda (ek bhav par aam se 15× ya zyada)</span></div></div>
+ <div class="card full" id="mpw"><h2>PROFILE · VOLUME · DELTA · TPO <i id="mpi" class="mut"></i></h2><div id="mpb"><div id="mpcw"><canvas id="mpc" height="480"></canvas></div><div id="mpt" class="mut">load ho raha hai…</div></div>
+  <div class="lg"><span><b style="background:#3d7bff"></b>VOLUME = kahan (har bhav par kitna sauda) · <b style="background:#ff3df0"></b>POC</span><span><b style="background:#3dff8f"></b>DELTA = kaun: hara daayein = kharidaar ne offer uthaya · <b style="background:#ff2e63"></b>laal baayein = bechne wale haavi</span><span><b style="background:#4fb8a6"></b>TPO = kitni der: har 30 min ka ek akshar</span><span>– – VAH/VAL = 70% volume · <b style="background:none;border:1px solid #ffb020"></b>single prints · <b style="background:none;border:1px solid #ff2e63"></b>bhaari volume, kam samay</span></div></div>
  <div class="card"><h2>AAM VOLUME · AATHON <i id="vli" class="mut"></i></h2><div class="scroll"><table id="vlt"><tr><td class="mut">load ho raha hai…</td></tr></table></div><div class="lg"><span>sab lots mein (MCX bhi) · aam = pichhle save din (max 10) ka average · "aam isi samay tak" = un dinon mein aaj ke abhi ke samay tak kitna hua · guna = aaj ÷ aam isi samay tak · row dabao = woh symbol kholo</span></div></div>
  <div class="card"><h2>DEPTH · 10 MIN <i class="mut">upar: bhav + bade sauda (gol) · neeche: 5 level khade order, A = bechne wale, B = kharidar</i></h2><canvas id="hm" height="300"></canvas>
   <div class="lg"><span><b style="background:linear-gradient(90deg,#0b2a4a,#1f7fb3,#ffe14d,#ff8a1f,#fff)"></b>kam → zyada liquidity</span><span><b style="background:#3dff8f"></b>bada kharid</span><span><b style="background:#ff2e63"></b>badi bikri</span></div></div>
@@ -103,7 +106,7 @@ async function load(){
 }
 function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
 function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+(c.dataset.h||(c.dataset.h=c.getAttribute('height')));c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
-function render(){if(!D)return;info();chart();footprint();heat();ladder();absTable();levelsBox();bpTable();volBox()}
+function render(){if(!D)return;info();chart();footprint();mprof();heat();ladder();absTable();levelsBox();bpTable();volBox()}
 // aathon ka aam volume (/api/orderflow/vol): aaj ab tak vs pichhle din isi samay tak, aur poore din ka aam
 let VL=null;
 async function vol(){try{const j=await (await fetch('/api/orderflow/vol')).json();if(j&&j.rows)VL=j}catch{}volBox()}
@@ -251,6 +254,66 @@ $('#fpnav').onclick=e=>{const b=e.target.closest('button'),w=$('#fpw');if(!b||!F
  if(j==='now'){w.scrollLeft=w.scrollWidth;fpCenter(D&&D.px)}
  else{w.scrollLeft=j==='prev'?0:j==='start'?FP.pn*FP.cw:w.scrollLeft+(j==='back'?-stepX:stepX);fpCenter()}
  fpSL=w.scrollLeft};
+// ───────── profile: VOLUME (kahan) · DELTA (kaun) · TPO (kitni der), ek hi bhav ki seedhi par (server: mprofile.js) ─────────
+let MPL=null;
+function mprof(){
+ const M=D&&D.mp,c=$('#mpc');if(!M||!M.rows||!M.rows.length){MPL=null;c.style.height='0px';c.height=0;$('#mpt').textContent='Profile ka data abhi nahi.';$('#mpi').textContent='';return}
+ const R=M.rows,n=R.length,RH=n>48?10:n>36?12:14,HD=30,FT=16,H=HD+n*RH+FT,[x,W]=cv('#mpc',H),AX=W>420?62:52,GP=W>420?10:6,AV=W-AX;
+ const vw=Math.round(AV*.39),dw=Math.round(AV*.25),tw=AV-vw-dw-2*GP,dx0=vw+GP,tx0=vw+dw+2*GP,dc=dx0+dw/2,mxD=Math.max(1,...R.map(r=>Math.abs(r[2]))),mxV=Math.max(1,M.mxV);
+ const ix=new Map(R.map((r,i)=>[r[0],i])),Yi=i=>HD+i*RH,Yp=p=>{const i=ix.get(p);return i==null?null:Yi(i)},F=(RH<12?'9px':'10px')+' JetBrains Mono,ui-monospace,monospace',FB='bold '+F;
+ MPL={R,RH,HD,n,AV};x.fillStyle='#020406';x.fillRect(0,0,W,H);x.font=F;
+ // column titles
+ x.textAlign='left';x.fillStyle='#c8d2da';x.font=FB;x.fillText('VOLUME',2,11);x.fillText('DELTA',dx0,11);x.fillText('TPO',tx0,11);x.font=F;x.fillStyle='#7d8a96';x.fillText('kahan',2,23);x.fillText('kaun',dx0,23);x.fillText('kitni der',tx0,23);
+ const iva=ix.get(M.vah),ival=ix.get(M.val),ipc=ix.get(M.poc);
+ for(let i=0;i<n;i++){const y=Yi(i);if(i%2===0){x.fillStyle='#04090c';x.fillRect(0,y,AV,RH)}}
+ x.strokeStyle='#13212b';x.beginPath();x.moveTo(dc+.5,HD);x.lineTo(dc+.5,HD+n*RH);x.moveTo(tx0-GP/2+.5,HD);x.lineTo(tx0-GP/2+.5,HD+n*RH);x.stroke();
+ const lw=Math.min(8,(tw-2)/Math.max(1,M.np)),letters=lw>=6&&RH>=10;
+ for(let i=0;i<n;i++){const [p,v,d,t]=R[i],y=Yi(i),inVA=iva!=null&&ival!=null&&i>=iva&&i<=ival;
+  // volume
+  const bw=Math.max(v>0?1:0,v/mxV*(vw-4));x.fillStyle=i===ipc?'#ff3df0':inVA?'rgba(61,123,255,.8)':'rgba(61,123,255,.38)';x.fillRect(0,y+1,bw,RH-2);
+  // delta
+  if(d){const w=Math.max(1,Math.abs(d)/mxD*(dw/2-2));x.fillStyle=d>0?'#3dff8f':'#ff2e63';x.globalAlpha=inVA?.9:.6;x.fillRect(d>0?dc+1:dc-w,y+2,w,RH-4);x.globalAlpha=1}
+  // TPO
+  for(let j=0;j<t.length;j++){const xl=tx0+j*lw,last=t[j]===M.letters[M.np-1];if(letters){x.fillStyle=last?'#e6fff1':'#7fcfbf';x.textAlign='left';x.fillText(t[j],xl,y+RH-2)}else{x.fillStyle=last?'#bff5e8':'#4fb8a6';x.fillRect(xl,y+2,Math.max(1,lw-1),RH-4)}}}
+ // VAH / VAL (row ka upar / neeche kinara)
+ x.setLineDash([4,3]);x.strokeStyle='rgba(255,176,32,.7)';x.beginPath();if(iva!=null){x.moveTo(0,Yi(iva)+.5);x.lineTo(AV,Yi(iva)+.5)}if(ival!=null){x.moveTo(0,Yi(ival)+RH-.5);x.lineTo(AV,Yi(ival)+RH-.5)}x.stroke();x.setLineDash([]);
+ const pill=(s,xr,y,bg,fg)=>{x.font=FB;const w=x.measureText(s).width+6;x.fillStyle=bg;x.fillRect(xr-w,y+1,w,RH-2);x.fillStyle=fg;x.textAlign='right';x.fillText(s,xr-3,y+RH-2);x.font=F};
+ // single prints: TPO column par dabba
+ for(const [a,b] of M.sp||[]){const i0=ix.get(a),i1=ix.get(b);if(i0==null||i1==null)continue;x.strokeStyle='#ffb020';x.lineWidth=1.5;x.strokeRect(tx0-2,Yi(i0)+.5,Math.min(tw,Math.max(lw*3,24))+1,(i1-i0+1)*RH-1);x.lineWidth=1;
+  pill(tw>110?'SINGLE PRINTS':'SP',tx0+tw,Yi(i0)+Math.floor((i1-i0)/2)*RH,'#ffb020','#020406')}
+ // bhaari volume, kam samay
+ for(const p of M.trap||[]){const i=ix.get(p);if(i==null)continue;x.strokeStyle='#ff2e63';x.lineWidth=1.5;x.strokeRect(.5,Yi(i)+.5,AV-1,RH-1);x.lineWidth=1;pill(tw>120?'BHAARI VOL · KAM SAMAY':'KAM SAMAY',tx0+tw,Yi(i),'#ff2e63','#020406')}
+ // POC / HVN / LVN
+ for(const p of M.hvn||[])if(p!==M.poc){const y=Yp(p);if(y!=null)pill('HVN',vw,y,'rgba(61,255,143,.85)','#020406')}
+ for(const p of M.lvn||[]){const y=Yp(p);if(y!=null)pill('LVN',vw,y,'rgba(255,176,32,.9)','#020406')}
+ if(ipc!=null)pill('POC',vw,Yi(ipc),'#ff3df0','#020406');
+ // abhi ka bhav
+ const ipx=ix.get(M.pxRow);if(ipx!=null){x.strokeStyle='rgba(230,255,241,.75)';x.strokeRect(.5,Yi(ipx)+.5,W-1,RH-1)}
+ // daayein bhav
+ x.textAlign='right';const ev=RH<12&&n>30?2:1;for(let i=0;i<n;i++){const p=R[i][0],k=i===ipc?'#ff3df0':i===iva||i===ival?'#ffb020':i===ipx?'#e6fff1':'#7d8a96',must=i===ipc||i===iva||i===ival||i===ipx;if(!must&&i%ev)continue;x.fillStyle=k;x.font=must?FB:F;x.fillText(P(p),W-3,Yi(i)+RH-2)}x.font=F;
+ x.fillStyle='#ffb020';x.textAlign='right';if(iva!=null)x.fillText('VAH',AV-2,Yi(iva)-2);if(ival!=null)x.fillText('VAL',AV-2,Yi(ival)+RH+9);
+ // neeche
+ const yb=HD+n*RH+12;x.font='9px JetBrains Mono,ui-monospace,monospace';x.textAlign='right';x.fillStyle='#ff2e63';x.fillText('←bikri',dc-2,yb);x.textAlign='left';x.fillStyle='#3dff8f';x.fillText('kharid→',dc+2,yb);x.font=F;
+ // likha hua: kya dikh raha hai
+ const pr=(a,b)=>a===b?P(a):P(Math.min(a,b))+'–'+P(Math.max(a,b)+M.st),lst=a=>a.map(p=>P(p)).join(', ');
+ $('#mpi').textContent=`${D.past?dsh(D.date):D.fallback?'pichla din '+dsh(D.date):'aaj'} · row ${nf(M.st,M.st%1?2:0)} · TPO akshar = ${M.per} min (A = ${tm(M.open)}) · ${M.np} akshar`;
+ const wh={upar:'<b class="g">VA ke upar</b>: kharidaar control mein'+(M.upHvn?'':'; upar koi HVN nahi (nayi jagah)'),neeche:'<b class="rr">VA ke neeche</b>: bechne wale control mein'+(M.dnHvn?'':'; neeche koi HVN nahi (nayi jagah)'),andar:'<b>VA ke andar</b>: range, dono taraf ka bhav "maana hua"'}[M.where]||'';
+ $('#mpt').innerHTML='<ul class="notes" style="color:var(--tx)">'+
+  `<li><b style="color:#ff3df0">POC ${P(M.poc)}</b>: sabse zyada sauda yahan · <span class="or">VA ${P(M.val)}–${P(M.vah)}</span> (70% volume)</li>`+
+  (M.px!=null?`<li>Bhav ${Pq(M.px)}: ${wh}</li>`:'')+
+  `<li>Agla HVN (target): upar <b class="g">${M.upHvn!=null?P(M.upHvn):'—'}</b> · neeche <b class="rr">${M.dnHvn!=null?P(M.dnHvn):'—'}</b> <span class="mut">(HVN: ${lst(M.hvn||[])||'—'})</span></li>`+
+  `<li><span class="or">LVN</span> ${M.lvn&&M.lvn.length?lst(M.lvn):'—'} <span class="mut">· patla volume: bhav yahan tezi se nikalta hai</span></li>`+
+  `<li><span class="or">Single prints</span> ${M.sp&&M.sp.length?M.sp.map(([a,b])=>pr(a,b)).join(', '):'—'} <span class="mut">· bhav sirf ek baar, tezi se guzra; aksar wapas aake test karta hai</span></li>`+
+  `<li><span class="rr">Bhaari volume, kam samay</span> ${M.trap&&M.trap.length?lst(M.trap):'—'} <span class="mut">· size guzra par bhav ruka nahi (jaldi reject)</span></li>`+
+  `<li>Din ka delta <b class="${M.delta>=0?'g':'rr'}">${M.delta>=0?'+':''}${K(M.delta)}</b> lots · volume ${K(M.vol)} lots</li>`+
+  (M.unsplit>.05?`<li class="mut">${Math.round(M.unsplit*100)}% volume REST candle se (kharid/bikri ka bantwara nahi): volume aur TPO mein hai, delta mein nahi.</li>`:'')+
+  '<li class="mut">Sirf jaankari, trade signal nahi.</li></ul>';
+}
+function mpTip(e){const L=MPL,tp=$('#tip');if(!L||!D||!D.mp){tp.style.display='none';return}const rc=$('#mpc').getBoundingClientRect(),y=e.clientY-rc.top,i=Math.floor((y-L.HD)/L.RH),r=L.R[i];
+ if(!r){tp.style.display='none';return}const M=D.mp,tl=r[3].split('').map(ch=>{const j=M.letters.indexOf(ch);return j<0?ch:ch+' '+tm(M.open+j*M.per*60e3)}).join(' · ');
+ tp.innerHTML=`<b>${P(r[0])}–${P(r[0]+M.st)}</b>${r[0]===M.poc?' <span style="color:#ff3df0">POC</span>':''}<br>volume ${K(r[1])} lots · Δ <span class="${r[2]>=0?'g':'rr'}">${r[2]>=0?'+':''}${K(r[2])}</span><br>TPO ${r[3].length} akshar${tl?': '+E(tl):''}`;
+ tp.style.display='block';tp.style.left=Math.max(4,Math.min(innerWidth-tp.offsetWidth-8,e.clientX+12))+'px';tp.style.top=(e.clientY+14)+'px'}
+$('#mpc').addEventListener('mousemove',mpTip);$('#mpc').addEventListener('click',mpTip);$('#mpc').addEventListener('mouseleave',()=>$('#tip').style.display='none');
 // ───────── depth: upar bhav + bade sauda, neeche 5 level kitaab samay ke saath ─────────
 function heat(){
  const [x,W,H]=cv('#hm'),dep=D.dep||[],AX=W>700?62:50,CW=W-AX,BT=14,PH=Math.round((H-BT)*.5),G=8,DT=PH+G,DH=H-BT-DT;x.fillStyle='#020406';x.fillRect(0,0,W,H);
