@@ -20,14 +20,19 @@ const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v
  squeeze:(D,x,v,i)=>x.atr[i]<v*x.atr60[i],hl:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<=i;j++)if(!(x.l[j]>x.l[j-1]))return false;return true},
  engulf:(D,x,v,i)=>i>0&&x.c[i]>x.o[i]&&x.c[i-1]<x.o[i-1]&&x.c[i]>=x.o[i-1]&&x.o[i]<=x.c[i-1],fthru:(D,x,v,i)=>i>0&&x.c[i]>x.h[i-1],
  gapfill:(D,x,v,i)=>i>0&&x.o[i]/x.c[i-1]-1<=-v&&x.c[i]>x.c[i-1],upstreak:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<=i;j++)if(!(x.c[j]>x.c[j-1]))return false;return true},
- vixfall:(D,x,v,i)=>i>0&&D.V.c[i]/D.V.c[i-1]-1<=-v,quiet:(D,x,v,i)=>x.v[i]<v*x.vprev[i]};
+ vixfall:(D,x,v,i)=>i>0&&D.V.c[i]/D.V.c[i-1]-1<=-v,quiet:(D,x,v,i)=>x.v[i]<v*x.vprev[i],
+ // Naye blocks (v7): average ke neeche, kamzor close, bada range din, Nifty ka aaj ka din, average se bahut door, outside bar, naya low
+ below:(D,x,v,i)=>x.c[i]<x['sma'+v][i],lowclose:(D,x,v,i)=>(x.c[i]-x.l[i])/(x.h[i]-x.l[i]||1)<=v,wr:(D,x,v,i)=>x.rng[i]>=v*x.atr[i],
+ nup:(D,x,v,i)=>i>0&&D.N.c[i]/D.N.c[i-1]-1>=v,ndn:(D,x,v,i)=>i>0&&D.N.c[i]/D.N.c[i-1]-1<=-v,ext:(D,x,v,i)=>x.c[i]/x.sma20[i]-1>=v,
+ outside:(D,x,v,i)=>i>0&&x.h[i]>x.h[i-1]&&x.l[i]<x.l[i-1],ll:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<i;j++)if(x.c[j]<=x.c[i])return false;return true}};
 const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,50],trend:[20,50,200],mkt:[50,200],vixdn:[10],strong:[.7],lowvol:[.02,.03],up:[0],
  rsilo:[30,40],rsihi:[60,70],bbl:[1.5,2],inside:[0],nr:[4,7],hi52:[.95,.98],rs:[20,63],dn:[3,4],mktdn:[50,200],vixhi:[1.1,1.25],
  gapdn:[.01,.02],tom:[25,28],dow:[1,5],rsi2:[5,10],volcon:[.7,.8],crossup:[50,200],off52:[.6,.75],
- squeeze:[.6,.75],hl:[3,4],engulf:[0],fthru:[0],gapfill:[.005,.01],upstreak:[3,5],vixfall:[.05,.08],quiet:[.5,.7]};
-// Cycle s6: sirf woh combinations jinme kam se kam ek NAYA (v6) block ho. Purane combos s3/s4/s5 mein poore dekhe ja chuke;
+ squeeze:[.6,.75],hl:[3,4],engulf:[0],fthru:[0],gapfill:[.005,.01],upstreak:[3,5],vixfall:[.05,.08],quiet:[.5,.7],
+ below:[10,20,50],lowclose:[.2,.3],wr:[1.5,2],nup:[.005,.01],ndn:[.005,.01],ext:[.05,.1],outside:[0],ll:[10,20]};
+// Cycle s7: sirf woh combinations jinme kam se kam ek NAYA (v7) block ho. Purane combos s3-s6 mein poore dekhe ja chuke;
 // unhe dobara chalana = wahi data dobara khodna. Har naya cycle validation looks badhata hai, to pass ka bar (t) aur sakht hota hai.
-export const NEWK=new Set(['squeeze','hl','engulf','fthru','gapfill','upstreak','vixfall','quiet']);
+export const NEWK=new Set(['below','lowclose','wr','nup','ndn','ext','outside','ll']);
 const EX={stopATR:[1.5,2,3],targetATR:[2,3,5],hold:[5,10,20]};
 export const hash=sp=>createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0,10);
 export const atomsOf=sp=>sp.atoms.map(a=>a.k+':'+a.v).join('|'),exOf=e=>`${e.stopATR}/${e.targetATR}/${e.hold}`;
@@ -116,7 +121,7 @@ async function lockboxPhase(D){const{N,lb}=span(D),lbFrom=D.cal[lb],FL=await fam
 //    na ki saare screen specs par (jinhone validation data kabhi dekha hi nahi). Power test: test-power.js.
 // 3) LOCKBOX: family-level, ek window mein ek baar. Cycle tab tak dobara nahi chalta jab tak VER na badle ya
 //    ~6 mahine naya data (naya unseen lockbox window) na aa jaaye. Usse zyada chalana = same data ko baar baar khodna.
-export const VER='s6'; // s6: naye v6 blocks (squeeze, hl, engulf, fthru, gapfill, upstreak, vixfall, quiet). s5: t ab hafte-wise clustered (ek event ke saath jude trades = ek observation) // engine/universe/gates badlein to badlo: poora cycle naye sire se
+export const VER='s7'; // s7: naye v7 blocks (below, lowclose, wr, nup, ndn, ext, outside, ll). s6: naye v6 blocks (squeeze, hl, engulf, fthru, gapfill, upstreak, vixfall, quiet). s5: t ab hafte-wise clustered (ek event ke saath jude trades = ek observation) // engine/universe/gates badlein to badlo: poora cycle naye sire se
 const KEYS=Object.keys(PV).sort(),EXL=[];for(const s of EX.stopATR)for(const t of EX.targetATR)for(const h of EX.hold)EXL.push({stopATR:s,targetATR:t,hold:h});
 const COMBOS=[];{let off=0;const add=ks=>{if(!ks.some(k=>NEWK.has(k)))return;const size=ks.reduce((p,k)=>p*PV[k].length,1)*EXL.length;COMBOS.push({ks,off,size});off+=size};
  for(let a=0;a<KEYS.length;a++)for(let b=a+1;b<KEYS.length;b++){add([KEYS[a],KEYS[b]]);for(let c=b+1;c<KEYS.length;c++)add([KEYS[a],KEYS[b],KEYS[c]])}}
