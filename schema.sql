@@ -56,3 +56,7 @@ revoke execute on function public.of_volq(jsonb) from public, anon, authenticate
 revoke execute on function public.of_vol_today() from public, anon, authenticated;
 grant execute on function public.of_volq(jsonb) to service_role;
 grant execute on function public.of_vol_today() to service_role;
+-- Stocks > Active: reel strategies ka paper record (levels.js). src = paper (live) | backtest; strat = s1 (level to level) | s2 (unfinished low/high). Sirf service role.
+create table if not exists lvl_trades(id text primary key,src text not null default 'paper',strat text not null default 's1',d date not null,s text not null,side text not null,lvl text,lvl_p numeric,ext numeric,hv numeric,hv_at text,entry_at timestamptz,entry numeric,stop numeric,tgt numeric,tgt_t text,t1 numeric,risk numeric,lot int,exit_at timestamptz,exit numeric,reason text,pts numeric,r numeric,gross numeric,cost numeric,net numeric,status text not null default 'open',late boolean not null default false,updated_at timestamptz not null default now());
+create index if not exists lvl_trades_d on lvl_trades(src,strat,entry_at);
+alter table lvl_trades enable row level security;

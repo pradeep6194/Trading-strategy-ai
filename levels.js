@@ -1,0 +1,316 @@
+// "Level to level" (reel: 7 NQ trades, level by level) — NIFTY, BANKNIFTY, SENSEX front futures par sirf PAPER. Koi asli order nahi.
+// Discovery engine ke tests (validation / lockbox) is strategy ne paas NAHI kiye: Pradeep ke kehne par seedha Active (paper) mein.
+// Niyam (reel ke trades se):
+//  LEVEL (din shuru se pehle): pichhle din ka POC + 3 bade volume node (HVN, front futures 1-min volume profile), pichhle din ka high/low,
+//    options level = pichhle din ke close par sabse zyada OI wale 2 CE aur 2 PE strike (nazdeeki expiry), max pain — basis jod kar futures bhav mein.
+//    Din ke beech: opening range high/low (09:15-09:30, reel ka "London high" jaisa) aur din ka high/low (abhi tak ka, chalti candle chhod kar).
+//  BHAARI ORDER: 1-min candle ka volume >= 3x pichhle 30 candle ka median, level candle ki range (+-tol) mein.
+//    Close pichhle close se upar = kharida ("142 bought"), neeche = becha ("232 sold").
+//  BHAV NAHI BADHA (absorption): agli 3 candle mein bhaari candle ka high (kharid) / low (bikri) nahi tuta => 3rd candle ke close par ulta trade
+//    (bikri ruk gayi = LONG, kharid ruk gayi = SHORT).
+//  STOP bhaari candle ke paar (+buf). TARGET agla level (sabse nazdeek jo >= 1R door ho), warna 3R. 15:15 par band.
+//  Entry 09:30-14:45, ek index ka ek waqt ek trade, din mein max 7 (reel: 7 trades). 1 lot, slippage 0.005% (stop/EOD), kharcha futCost.
+import zlib from 'node:zlib';
+import { futCost } from './flow_paper.js';
+import { profileOf, hm, dt } from './absorb.js';
+
+export const LV_ID = 'lvl_levels';
+export const LV_INS = [
+  { s: 'NIFTY', idx: 'NSE_INDEX|Nifty 50', seg: 'NSE_FO', mst: 'NSE', us: 'NIFTY', bin: 5, tol: 6, buf: 3, step: 50, band: 0.04 },
+  { s: 'BANKNIFTY', idx: 'NSE_INDEX|Nifty Bank', seg: 'NSE_FO', mst: 'NSE', us: 'BANKNIFTY', bin: 10, tol: 15, buf: 8, step: 100, band: 0.05 },
+  { s: 'SENSEX', idx: 'BSE_INDEX|SENSEX', seg: 'BSE_FO', mst: 'BSE', us: 'SENSEX', bin: 15, tol: 20, buf: 10, step: 100, band: 0.04 },
+];
+export const LV_RULES = { heavy: 3, look: 30, minBars: 15, confirm: 3, slip: 0.00005, from: '09:30', to: '14:45', eod: '15:15', maxDay: 7, minR: 1, capR: 3, orEnd: '09:30', oiTop: 2 };
+const R = LV_RULES;
+const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+const r1 = (x) => Math.round(x * 10) / 10, r2 = (x) => Math.round(x * 100) / 100;
+
+// ── options level: sabse zyada OI wale CE/PE strike + max pain. rows: [{ t: 'CE'|'PE', st, oi }] ──
+export function maxPain(rows) {
+  const st = [...new Set(rows.filter((r) => r.oi > 0).map((r) => r.st))].sort((a, b) => a - b); if (!st.length) return null;
+  let best = null, bv = Infinity;
+  for (const K of st) { let v = 0; for (const r of rows) if (r.oi > 0) v += r.oi * (r.t === 'CE' ? Math.max(0, K - r.st) : Math.max(0, r.st - K)); if (v < bv) { bv = v; best = K; } }
+  return best;
+}
+export function chainLevels(rows, top = R.oiTop) {
+  const by = (t) => rows.filter((r) => r.t === t && r.oi > 0).sort((a, b) => b.oi - a.oi).slice(0, top).map((r) => ({ st: r.st, oi: r.oi }));
+  return { ce: by('CE'), pe: by('PE'), mp: maxPain(rows), n: rows.length };
+}
+// din se pehle wale level (futures bhav mein)
+export function levelsOf(pf, ch, basis) {
+  const L = [{ p: pf.poc, t: 'POC' }, ...pf.hvn.map((p) => ({ p, t: 'HVN' })), { p: pf.PDH, t: 'PDH' }, { p: pf.PDL, t: 'PDL' }];
+  for (const c of ch.ce) L.push({ p: c.st + basis, t: 'CE OI ' + c.st, st: c.st });
+  for (const c of ch.pe) L.push({ p: c.st + basis, t: 'PE OI ' + c.st, st: c.st });
+  if (ch.mp != null) L.push({ p: ch.mp + basis, t: 'MAX PAIN ' + ch.mp, st: ch.mp });
+  return L.map((l) => ({ ...l, p: r1(l.p) }));
+}
+
+// ── ek din (causal: har candle par sirf ab tak ke bars). live = true: din ke beech, khula trade band nahi karte ──
+export function simDay(bars, L, z, lot, { live = false } = {}) {
+  const out = [], ev = []; let open = null, nDay = 0, hod = -Infinity, lod = Infinity, orh = -Infinity, orl = Infinity; const pend = [];
+  const pack = (o, b, px) => { const dir = o.dir, pts = dir * (px - o.entry), gross = pts * lot, cost = futCost((dir > 0 ? o.entry : px) * lot, (dir > 0 ? px : o.entry) * lot);
+    return { side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop), tgt: r2(o.tgt), tgtT: o.tgtT, lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
+      pts: r2(pts), R: r2(pts / o.risk), riskPts: r1(o.risk), lot, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost) }; };
+  const close = (o, px, why, b) => out.push({ ...pack(o, b, px), x: hm(b[0]), xMs: b[0], exit: r2(px), why });
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i], t = hm(b[0]);
+    const LV = [...L]; if (t >= R.orEnd && orh > -Infinity) LV.push({ p: orh, t: 'OR HIGH' }, { p: orl, t: 'OR LOW' }, { p: hod, t: 'DAY HIGH' }, { p: lod, t: 'DAY LOW' });
+    if (open) { const o = open, dir = o.dir; let px = null, why = null;
+      if (dir < 0) { if (b[2] >= o.stop) { px = o.stop * (1 + R.slip); why = 'stop'; } else if (b[3] <= o.tgt) { px = o.tgt; why = 'target'; } }
+      else { if (b[3] <= o.stop) { px = o.stop * (1 - R.slip); why = 'stop'; } else if (b[2] >= o.tgt) { px = o.tgt; why = 'target'; } }
+      if (!why && t >= R.eod) { px = b[4] * (1 - dir * R.slip); why = 'eod'; }
+      if (why) { close(o, px, why, b); open = null; } }
+    if (!open) {
+      for (let k = pend.length - 1; k >= 0; k--) { const p = pend[k]; if (i <= p.i) continue;
+        if (p.dir < 0 ? b[2] > p.ext : b[3] < p.ext) { pend.splice(k, 1); p.e.st = 'tuta'; continue; }
+        if (i - p.i === R.confirm) { pend.splice(k, 1); if (nDay >= R.maxDay || t > R.to) { p.e.st = nDay >= R.maxDay ? 'max' + R.maxDay : 'der'; continue; }
+          const dir = p.dir, entry = b[4] * (1 + dir * R.slip), stop = dir < 0 ? p.ext + z.buf : p.ext - z.buf, risk = dir * (entry - stop); if (!(risk > 0)) { p.e.st = 'risk'; continue; }
+          const tg = LV.filter((l) => dir * (l.p - entry) >= R.minR * risk).sort((a, c) => Math.abs(a.p - entry) - Math.abs(c.p - entry))[0];
+          open = { dir, entry, stop, risk, tgt: tg ? tg.p : entry + dir * R.capR * risk, tgtT: tg ? tg.t : R.capR + 'R', lvl: p.lvl, ext: p.ext, hv: p.hv, hvAt: p.at, at: b[0] }; nDay++; p.e.st = 'entry';
+          for (const q of pend) q.e.st = 'chhoda'; pend.length = 0; break; } }
+      if (!open && i >= R.minBars && t >= R.from && t <= R.to) { const med = median(bars.slice(Math.max(0, i - R.look), i).map((x) => x[5])), pc = bars[i - 1][4];
+        if (med > 0 && b[5] >= R.heavy * med && b[4] !== pc) { const bought = b[4] > pc, dir = bought ? -1 : 1, ext = bought ? b[2] : b[3];
+          const hit = LV.filter((l) => l.p >= b[3] - z.tol && l.p <= b[2] + z.tol && (bought ? l.p >= b[1] - z.tol : l.p <= b[1] + z.tol)).sort((a, c) => Math.abs(a.p - ext) - Math.abs(c.p - ext))[0];
+          if (hit) { const e = { at: hm(b[0]), dir, lvl: hit.t, lvlP: r1(hit.p), ext, hv: r1(b[5] / med), st: 'wait' }; ev.push(e); pend.push({ i, dir, ext, lvl: hit, hv: b[5] / med, at: b[0], e }); } } } }
+    // din ka high/low aur opening range: is candle ke baad (agli candle ke liye level)
+    hod = Math.max(hod, b[2]); lod = Math.min(lod, b[3]); if (t < R.orEnd) { orh = Math.max(orh, b[2]); orl = Math.min(orl, b[3]); }
+  }
+  if (open && !live) { const b = bars.at(-1); close(open, b[4] * (1 - open.dir * R.slip), 'eod', b); open = null; }
+  const o2 = open ? { ...pack(open, bars.at(-1), bars.at(-1)[4]), ltp: bars.at(-1)[4] } : null;
+  return { trades: out, open: o2, ev, dyn: orh > -Infinity ? { orh, orl, hod, lod } : null };
+}
+
+
+// ─────────────── Strategy no. 2: "Unfinished low / high" (reel: Day 4, 15 order flow setups) ───────────────
+// 5-min candle. Checklist (BUY; SELL ulta, unfinished high se):
+//  1 LOW: swing low (pichhli 6 candle mein sabse neeche) jahan low par dono taraf sauda hua. Footprint (bid x ask) REST se nahi milta,
+//    isliye andaaza: 5-min candle ki 2+ 1-min candle usi low (±touch) par = "poor/flat low" (kaam adhoora).
+//  2 BOUNCE: wahan se kam se kam 1 normal candle (median range, din ki pichhli 20 candle) upar. Bounce par entry nahi.
+//  3 EFFORT: wapas low ke paas (low + 0.5 normal ke andar) aisi candle: volume >= 1.5x normal, delta <= -10%. Is par bhi entry nahi.
+//     Delta andaaza: har 1-min candle ka volume x (close - open) / (high - low) (bid/ask nahi).
+//  4 FLIP: effort ke baad 3 candle ke andar hari candle: delta >= +10%, close > effort ka open, OI badha (futures OI; OI na mile to ye shart chhod di).
+//     Entry flip ke close par. Bina ruke girta aaye (close low se 0.5 normal neeche) = SKIP.
+//  5 EXIT: stop purane low / effort low (jo neeche) ke paar. 2 lot: aadha Target 1 = bounce ka top; baaki Target 2 = agla marked level
+//     (>= 2R, strategy 1 wale level), warna 2R; Target 1 ke baad baaki ka stop entry par. 15:15 band. Entry 09:30-14:45, max 5/din.
+export const U_RULES = { tf: 5, norm: 20, minC: 4, bounce: 1, ret: 0.5, effVol: 1.5, effDelta: 0.10, flipDelta: 0.10, flipIn: 3, swing: 6, wait: 12, drop: 0.5, from: '09:30', to: '14:45', eod: '15:15', maxDay: 5, t2R: 2, lots: 2, slip: 0.00005 };
+const U = U_RULES;
+// 1-min -> 5-min (09:15 se). Sirf poori candle (5 bars, ya din ki aakhri).
+export function fiveMin(bars, z, { live = false } = {}) {
+  const G = new Map(); for (const b of bars) { const m = (Date.parse(dt(b[0]) + 'T09:15:00+05:30')), k = Math.floor((b[0] - m) / (U.tf * 60e3)); if (k < 0) continue; if (!G.has(k)) G.set(k, []); G.get(k).push(b); }
+  const ks = [...G.keys()].sort((a, b) => a - b), out = [], tch = z.tol * 0.35;
+  for (const k of ks) { const g = G.get(k); if (live && g.length < U.tf && k === ks.at(-1)) continue;
+    const h = Math.max(...g.map((b) => b[2])), l = Math.min(...g.map((b) => b[3])), v = g.reduce((s, b) => s + b[5], 0);
+    const d = g.reduce((s, b) => s + (b[2] > b[3] ? b[5] * (b[4] - b[1]) / (b[2] - b[3]) : 0), 0), oi0 = g[0][6] || 0, oi1 = g.at(-1)[6] || 0;
+    out.push({ t: g[0][0], end: g.at(-1)[0] + 60e3, o: g[0][1], h, l, c: g.at(-1)[4], v, d, dp: v ? d / v : 0, oi0, oi1, lowT: g.filter((b) => b[3] <= l + tch).length, highT: g.filter((b) => b[2] >= h - tch).length }); }
+  return out;
+}
+export function simDay2(bars, L, z, lot, { live = false } = {}) {
+  const C5 = fiveMin(bars, z, { live }), out = [], ev = []; let open = null, nDay = 0, setups = [], hod = -Infinity, lod = Infinity, bi = 0;
+  const qty = U.lots * lot, half = qty / 2;
+  const fin = (o, b, why) => { const dir = o.dir, legs = o.legs, gross = legs.reduce((s, x) => s + dir * (x.px - o.entry) * x.q, 0), buy = legs.reduce((s, x) => s + (dir > 0 ? o.entry : x.px) * x.q, 0), sell = legs.reduce((s, x) => s + (dir > 0 ? x.px : o.entry) * x.q, 0), cost = futCost(buy, sell), ex = legs.reduce((s, x) => s + x.px * x.q, 0) / qty;
+    out.push({ side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop0), tgt: r2(o.t2), tgtT: o.t2T, t1: r2(o.t1), lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
+      x: hm(b[0]), xMs: b[0], exit: r2(ex), why, pts: r2(gross / qty), R: r2(gross / qty / o.risk), riskPts: r1(o.risk), lot: qty, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost) }); };
+  const manage = (b) => { const o = open, dir = o.dir, t = hm(b[0]); const hitS = dir > 0 ? b[3] <= o.stop : b[2] >= o.stop;
+    if (hitS) { o.legs.push({ px: o.stop * (1 - dir * U.slip), q: o.left }); fin(o, b, o.t1Done ? 't1+be' : 'stop'); open = null; return; }
+    if (!o.t1Done && (dir > 0 ? b[2] >= o.t1 : b[3] <= o.t1)) { o.legs.push({ px: o.t1, q: half }); o.left -= half; o.t1Done = true; o.stop = o.entry; }
+    if (dir > 0 ? b[2] >= o.t2 : b[3] <= o.t2) { o.legs.push({ px: o.t2, q: o.left }); fin(o, b, o.t1Done ? 't1+t2' : 't2'); open = null; return; }
+    if (t >= U.eod) { o.legs.push({ px: b[4] * (1 - dir * U.slip), q: o.left }); fin(o, b, o.t1Done ? 't1+eod' : 'eod'); open = null; } };
+  for (let k = 0; k < C5.length; k++) {
+    const c = C5[k], tEnd = hm(c.end - 60e3);
+    for (; bi < bars.length && bars[bi][0] < c.end; bi++) if (open && bars[bi][0] >= open.from) manage(bars[bi]);
+    const prev = C5.slice(Math.max(0, k - U.norm), k), nR = median(prev.map((x) => x.h - x.l)), nV = median(prev.map((x) => x.v)), ok5 = prev.length >= U.minC && nR > 0;
+    const LV = [...L]; if (hod > -Infinity) LV.push({ p: hod, t: 'DAY HIGH' }, { p: lod, t: 'DAY LOW' });
+    if (ok5) for (let q = setups.length - 1; q >= 0; q--) { const S = setups[q], dir = S.dir, lv = S.lvl.p;
+      const drop = (why) => { S.e.st = why; setups.splice(q, 1); };
+      if (k - S.k > U.wait) { drop('der'); continue; }
+      if (S.ph === 'bounce') { if (dir > 0 ? c.l < lv - z.tol * 0.35 : c.h > lv + z.tol * 0.35) { drop('naya extreme'); continue; }
+        S.top = dir > 0 ? Math.max(S.top, c.h) : Math.min(S.top, c.l); if (dir * (S.top - lv) >= U.bounce * nR) S.ph = 'return'; continue; }
+      if (dir * (c.c - lv) < -U.drop * nR) { drop('skip: tez gira'); continue; }
+      const near = dir > 0 ? c.l <= lv + U.ret * nR : c.h >= lv - U.ret * nR, eff = c.v >= U.effVol * nV && dir * c.dp <= -U.effDelta;
+      if (S.ph === 'return') { if (near && eff) { S.ph = 'flip'; S.eff = { ...c, k, vx: c.v / nV }; S.e.st = 'effort'; } else if (!near) S.top = dir > 0 ? Math.max(S.top, c.h) : Math.min(S.top, c.l); continue; }
+      if (S.ph === 'flip') { if (near && eff && (dir > 0 ? c.l < S.eff.l : c.h > S.eff.h)) { S.eff = { ...c, k, vx: c.v / nV }; continue; }
+        const oiOk = !(c.oi0 > 0 && c.oi1 > 0) || c.oi1 > c.oi0, flip = dir * (c.c - c.o) > 0 && dir * c.dp >= U.flipDelta && dir * (c.c - S.eff.o) > 0 && oiOk;
+        if (flip && !open && nDay < U.maxDay && tEnd >= U.from && tEnd <= U.to) {
+          const entry = c.c * (1 + dir * U.slip), ext = dir > 0 ? Math.min(lv, S.eff.l) : Math.max(lv, S.eff.h), stop = ext - dir * z.buf, risk = dir * (entry - stop);
+          if (risk > 0) { const t1 = dir * (S.top - entry) >= 0.5 * risk ? S.top : entry + dir * risk, t2l = LV.filter((l) => dir * (l.p - entry) >= U.t2R * risk && dir * (l.p - t1) > 0).sort((a, b) => Math.abs(a.p - entry) - Math.abs(b.p - entry))[0];
+            open = { dir, entry, stop, stop0: stop, risk, t1, t2: t2l ? t2l.p : entry + dir * U.t2R * risk, t2T: t2l ? t2l.t : U.t2R + 'R', lvl: S.lvl, ext, hv: S.eff.vx, hvAt: S.eff.t, at: c.end - 60e3, from: c.end, left: qty, legs: [], t1Done: false };
+            nDay++; S.e.st = 'entry'; for (const x of setups) if (x !== S) x.e.st = 'chhoda'; setups = []; break; } }
+        if (k - S.eff.k >= U.flipIn) { S.ph = 'return'; S.e.st = 'flip nahi'; } } }
+    // naya unfinished low/high (is candle ke band hone par)
+    if (ok5 && !open && tEnd <= U.to) { const w = C5.slice(Math.max(0, k - U.swing + 1), k + 1);
+      if (c.lowT >= 2 && c.l <= Math.min(...w.map((x) => x.l))) { const e = { at: hm(c.t), dir: 1, lvl: 'UNFINISHED LOW', lvlP: r1(c.l), st: 'bounce' }; ev.push(e); setups = setups.filter((x) => x.dir !== 1); setups.push({ dir: 1, k, ph: 'bounce', lvl: { p: c.l, t: 'UNFINISHED LOW' }, top: c.h, e }); }
+      if (c.highT >= 2 && c.h >= Math.max(...w.map((x) => x.h))) { const e = { at: hm(c.t), dir: -1, lvl: 'UNFINISHED HIGH', lvlP: r1(c.h), st: 'bounce' }; ev.push(e); setups = setups.filter((x) => x.dir !== -1); setups.push({ dir: -1, k, ph: 'bounce', lvl: { p: c.h, t: 'UNFINISHED HIGH' }, top: c.l, e }); } }
+    hod = Math.max(hod, c.h); lod = Math.min(lod, c.l);
+  }
+  for (; bi < bars.length; bi++) if (open && bars[bi][0] >= open.from) manage(bars[bi]);
+  if (open && !live) { const b = bars.at(-1); open.legs.push({ px: b[4] * (1 - open.dir * U.slip), q: open.left }); fin(open, b, open.t1Done ? 't1+eod' : 'eod'); open = null; }
+  let o2 = null; if (open) { const b = bars.at(-1), o = open, legs = [...o.legs, { px: b[4], q: o.left }], gross = legs.reduce((s, x) => s + o.dir * (x.px - o.entry) * x.q, 0);
+    o2 = { side: o.dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop), tgt: r2(o.t2), tgtT: o.t2T, t1: r2(o.t1), lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt), ltp: b[4], pts: r2(gross / qty), R: r2(gross / qty / o.risk), riskPts: r1(o.risk), lot: qty, gross: Math.round(gross), cost: 0, net: Math.round(gross) }; }
+  return { trades: out, open: o2, ev, n5: C5.length };
+}
+
+// dono strategy (Stocks > Active mein alag card)
+export const LV_STRATS = [
+  { id: 'lvl_levels', st: 's1', name: '1 · Level to level (reel) · NIFTY, BANKNIFTY, SENSEX', sim: (b, L, z, lot, o) => simDay(b, L, z, lot, o),
+    hyp: 'Reel 1 "level to level": bade volume node, options OI strike, max pain, din ka high/low par bhaari order aaye aur bhav aage na badhe to ulta trade; stop level ke paar, target agla level. Futures, 1 lot.',
+    rules: ['Level (din se pehle): pichhle din ka POC + 3 HVN, pichhle din ka high/low, sabse zyada OI wale 2 CE + 2 PE strike, max pain (futures bhav mein). Din mein: 09:15-09:30 ka high/low aur din ka high/low.', 'Level par 1-min candle ka volume pichhle 30 candle ke median ka 3 guna ya zyada = bada order. Kharida aur 3 candle mein high nahi tuta = SHORT. Becha aur low nahi tuta = LONG.', 'Stop us candle ke paar. Target agla level (kam se kam 1R), warna 3R. 15:15 par band.', 'Entry 09:30-14:45, ek index mein ek waqt ek trade, din mein max 7. 1 lot futures, kharcha ghata ke.'] },
+  { id: 'lvl_unfinished', st: 's2', name: '2 · Unfinished low/high (reel) · NIFTY, BANKNIFTY, SENSEX', sim: (b, L, z, lot, o) => simDay2(b, L, z, lot, o),
+    hyp: 'Reel 2 "Day 4: unfinished low": low ka kaam adhoora (dono taraf sauda) to price wapas aata hai. Bounce, wapasi par effort candle (bechne wale ki koshish), phir hari flip candle par BUY; unfinished high par ulta SELL. 5-min, futures, 2 lot.',
+    rules: ['5-min candle. LOW: swing low jahan 2+ 1-min candle usi low par (dono taraf sauda — footprint ka andaaza, asli bid x ask nahi).', 'BOUNCE: low se kam se kam 1 normal candle upar. Bounce par entry nahi.', 'EFFORT: wapas low ke paas candle, volume >= 1.5x normal aur delta <= -10% (delta candle se andaaza). Is par bhi entry nahi.', 'FLIP: 3 candle ke andar hari candle, delta >= +10%, close effort ke open ke upar, OI badha. Entry flip ke close par. Bina ruke gira (low se 0.5 normal neeche close) = skip.', 'Stop purane low / effort low ke neeche. Aadha Target 1 = bounce ka top, baaki Target 2 = agla level (>= 2R); T1 ke baad stop entry par. 15:15 band, entry 09:30-14:45, max 5/din. SELL: unfinished high par ulta.'] },
+];
+
+// ── report ──
+export function stats(T) {
+  const n = T.length, w = T.filter((t) => t.net > 0).length, net = T.reduce((s, t) => s + t.net, 0), gross = T.reduce((s, t) => s + t.gross, 0), cost = T.reduce((s, t) => s + t.cost, 0);
+  const gw = T.filter((t) => t.net > 0).reduce((s, t) => s + t.net, 0), gl = -T.filter((t) => t.net < 0).reduce((s, t) => s + t.net, 0);
+  let c = 0, pk = 0, dd = 0; for (const t of T) { c += t.net; pk = Math.max(pk, c); dd = Math.max(dd, pk - c); }
+  return { n, w, win: n ? Math.round(w / n * 100) : null, net: Math.round(net), gross: Math.round(gross), cost: Math.round(cost), pf: gl ? r2(gw / gl) : null, maxDD: Math.round(dd),
+    pts: r1(T.reduce((s, t) => s + (+t.pts || 0), 0)), R: r2(T.reduce((s, t) => s + (+t.R || 0), 0)) };
+}
+export function summary(T) { // T: band trades, waqt ke kram mein
+  const bySym = Object.fromEntries(LV_INS.map((z) => [z.s, stats(T.filter((t) => t.s === z.s))]));
+  const days = [...new Set(T.map((t) => t.d))].sort(); let c = 0; const curve = T.map((t) => (c += t.net));
+  return { all: stats(T), bySym, days: days.length, from: days[0] || null, to: days.at(-1) || null, curve: curve.filter((_, j) => j % Math.ceil(curve.length / 60 || 1) === 0 || j === curve.length - 1).map(Math.round) };
+}
+export const rowOf = (t, src) => ({ id: `${src === 'backtest' ? 'bt' : 'p'}|${t.st || 's1'}|${t.d}|${t.s}|${t.at}`, src, strat: t.st || 's1', d: t.d, s: t.s, side: t.side, lvl: t.lvl, lvl_p: t.lvlP, ext: t.ext, hv: t.hv, hv_at: t.hvAt,
+  entry_at: new Date(t.atMs).toISOString(), entry: t.entry, stop: t.stop, tgt: t.tgt, tgt_t: t.tgtT, t1: t.t1 ?? null, risk: t.riskPts, lot: t.lot, exit_at: t.xMs ? new Date(t.xMs).toISOString() : null, exit: t.exit ?? null,
+  reason: t.why ?? null, pts: t.pts, r: t.R, gross: t.gross, cost: t.cost, net: t.net, status: t.status, late: !!t.late, updated_at: new Date().toISOString() });
+const fromRow = (x) => ({ d: x.d, s: x.s, net: +x.net, gross: +x.gross, cost: +x.cost, pts: +x.pts, R: +x.r });
+
+// ─────────────────────────── Upstox (GitHub Actions par, token wahan) ───────────────────────────
+const UP = 'https://api.upstox.com', sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
+let lastAt = 0;
+async function up(path) {
+  for (let k = 0; ; k++) { const w = lastAt + 250 - Date.now(); if (w > 0) await sleep(w); lastAt = Date.now();
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 20000);
+    try { const r = await fetch(UP + path, { headers: { Accept: 'application/json', Authorization: 'Bearer ' + process.env.UPSTOX_ANALYTICS_TOKEN }, signal: ac.signal });
+      if (r.ok) return await r.json(); if (r.status === 401) { const e = new Error('Upstox token expire/galat hai (401)'); e.fatal = true; throw e; }
+      if ((r.status === 429 || r.status >= 500) && k < 4) { await sleep(1500 * 2 ** k); continue; } const e = new Error('upstox ' + r.status + ' ' + (await r.text()).slice(0, 120)); e.fatal = true; throw e;
+    } catch (e) { if (e.fatal || k >= 3) throw e; await sleep(1000 * 2 ** k); } finally { clearTimeout(tm); } }
+}
+const enc = encodeURIComponent, addD = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+const C = (j) => (j?.data?.candles || []).map((r) => [Date.parse(r[0]), +r[1], +r[2], +r[3], +r[4], +r[5] || 0, +r[6] || 0]).filter((x) => x[4] > 0).sort((a, b) => a[0] - b[0]);
+const sess = (bars) => bars.filter((x) => hm(x[0]) >= '09:15' && hm(x[0]) <= '15:29');
+const liveBars = async (key, today, nowMs) => sess(C(await up(`/v3/historical-candle/intraday/${enc(key)}/minutes/1`))).filter((x) => dt(x[0]) === today && x[0] + 60e3 <= nowMs - 2000);
+const dayBars = async (key, d) => sess(C(await up(`/v3/historical-candle/${enc(key)}/minutes/1/${d}/${d}`)));
+export async function masters() {
+  const M = {};
+  for (const ex of [...new Set(LV_INS.map((z) => z.mst))]) {
+    try { const mr = await fetch(`https://assets.upstox.com/market-quote/instruments/exchange/${ex}.json.gz`); if (!mr.ok) throw new Error('instrument master ' + ex + ' ' + mr.status);
+      M[ex] = JSON.parse(zlib.gunzipSync(Buffer.from(await mr.arrayBuffer())).toString()).filter((x) => x.segment === 'NSE_FO' || x.segment === 'BSE_FO'); }
+    catch (e) { log('master', ex, e.message); M[ex] = []; } }
+  return M;
+}
+const mine = (M, z) => (M[z.mst] || []).filter((x) => x.segment === z.seg && (x.underlying_key === z.idx || x.underlying_symbol === z.us || x.name === z.us));
+const futsOf = (F) => F.filter((x) => x.instrument_type === 'FUT').map((x) => ({ exp: dt(+x.expiry), key: x.instrument_key, lot: +x.lot_size, sym: x.trading_symbol })).sort((a, b) => (a.exp < b.exp ? -1 : 1));
+const idxDays = async (z, to, back) => C(await up(`/v3/historical-candle/${enc(z.idx)}/days/1/${to}/${addD(to, -back)}`));
+
+// options ka chain (pd par close + OI). cache: option key -> din-war candles (backtest mein ek hi call)
+async function chainAt(z, F, pd, S0, cache, range) {
+  const opts = F.filter((x) => x.instrument_type === 'CE' || x.instrument_type === 'PE'), exps = [...new Set(opts.map((x) => dt(+x.expiry)))].sort().filter((e) => e >= pd);
+  const get = async (o) => { if (!cache.has(o.instrument_key)) { let c = []; try { c = C(await up(`/v3/historical-candle/${enc(o.instrument_key)}/days/1/${range[1]}/${range[0]}`)); } catch (e) { if (/401/.test(e.message)) throw e; } cache.set(o.instrument_key, c); }
+    return cache.get(o.instrument_key).find((x) => dt(x[0]) === pd); };
+  for (const exp of exps.slice(0, 4)) { // nazdeeki expiry jiska pd par data ho (purane din: us din ka weekly expire ho chuka ho sakta hai)
+    const sel = opts.filter((x) => dt(+x.expiry) === exp && +x.strike_price >= S0 * (1 - z.band) && +x.strike_price <= S0 * (1 + z.band) && +x.strike_price % z.step === 0), rows = [];
+    for (const o of sel) { const c = await get(o); if (c) rows.push({ t: o.instrument_type, st: +o.strike_price, px: c[4], oi: c[6] }); }
+    if (rows.filter((r) => r.oi > 0).length >= 6) return { exp, rows };
+  }
+  return { exp: null, rows: [] };
+}
+async function dayCtx(z, F, fut, pd, S0, cache, range) {
+  const pbars = await dayBars(fut.key, pd); if (pbars.length < 300) throw new Error(`${z.s}: ${pd} ke 1-min bars kam (${pbars.length})`);
+  const pf = profileOf(pbars, z), basis = pbars.at(-1)[4] - S0, { exp, rows } = await chainAt(z, F, pd, S0, cache, range), ch = chainLevels(rows);
+  return { pf, ch, basis: r1(basis), optExp: exp, nOpt: rows.length, L: levelsOf(pf, ch, basis) };
+}
+
+// ── backtest: pichhle N trading din, wahi simDay (poora din, causal) ──
+export async function backtest(nDays = 20) {
+  const { sb } = await import('./sb.js'), today = dt(Date.now()), M = await masters(), T = [], err = [], per = {};
+  for (const z of LV_INS) {
+    try { const F = mine(M, z), fut = futsOf(F).find((x) => x.exp >= today); if (!fut) throw new Error(z.s + ': futures nahi mila (instrument list)');
+      const days = (await idxDays(z, addD(today, -1), 50)).filter((x) => dt(x[0]) < today), D = days.map((x) => dt(x[0])), use = D.slice(-nDays);
+      const cache = new Map(), range = [D[Math.max(0, D.length - nDays - 1)], D.at(-1)]; per[z.s] = { fut: fut.sym, lot: fut.lot, days: 0, skip: [] };
+      for (const d of use) { const j = D.indexOf(d), pd = D[j - 1]; if (!pd) continue;
+        try { const c = await dayCtx(z, F, fut, pd, days[j - 1][4], cache, range), bars = await dayBars(fut.key, d); if (bars.length < 300) { per[z.s].skip.push(d + ' bars ' + bars.length); continue; }
+          per[z.s].days++; const nt = [];
+          for (const S of LV_STRATS) { const r = S.sim(bars, c.L, z, fut.lot); nt.push(r.trades.length); T.push(...r.trades.map((t) => ({ ...t, d, s: z.s, st: S.st, status: 'closed' }))); }
+          log(z.s, d, 'trades', nt.join('/'), 'optExp', c.optExp, 'nOpt', c.nOpt);
+        } catch (e) { if (/401/.test(e.message)) throw e; per[z.s].skip.push(d + ' ' + e.message.slice(0, 60)); } }
+    } catch (e) { if (/401/.test(e.message)) throw e; err.push({ s: z.s, err: e.message }); log(z.s, 'backtest fail', e.message); } }
+  T.sort((a, b) => a.atMs - b.atMs);
+  await sb.del('lvl_trades', 'src=eq.backtest').catch((e) => log('del fail', e.message));
+  if (T.length) await sb.upsert('lvl_trades', T.map((t) => rowOf(t, 'backtest')), 'id');
+  const by = Object.fromEntries(LV_STRATS.map((S) => [S.st, summary(T.filter((t) => t.st === S.st))]));
+  const v = { at: Date.now(), nDays, by, days: Math.max(0, ...Object.values(by).map((x) => x.days)), from: by.s1.from || by.s2.from, to: by.s1.to || by.s2.to, per, err, rules: { s1: R, s2: U },
+    note: 'Futures: aaj ka front contract (purane dino mein ye agla mahina tha). Options level: us din ka sabse nazdeeki expiry jo abhi bhi list mein hai (expire ho chuke weekly ka data nahi).' };
+  await sb.upsert('lab_kv', [{ k: 'lvl_backtest', v, updated_at: new Date().toISOString() }], 'k');
+  log('backtest', T.length, 'trades', JSON.stringify(Object.fromEntries(Object.entries(by).map(([k, x]) => [k, [x.all.n, x.all.net]])))); return v;
+}
+
+// lab_strategies rows (Stocks > Active). Sirf paper: discovery tests nahi.
+export async function syncCard(sb, extra = {}) {
+  const bt = (await sb.select('lab_kv', 'select=v&k=eq.lvl_backtest').catch(() => []))?.[0]?.v;
+  for (const S of LV_STRATS) {
+    const P = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.closed&select=d,s,net,gross,cost,pts,r,entry_at&order=entry_at.asc`).catch(() => [])) || []).map(fromRow);
+    const open = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.open&select=id`).catch(() => [])) || []).length, sm = summary(P), b = bt?.by?.[S.st];
+    await sb.upsert('lab_strategies', [{ id: S.id, name: S.name, stage: 'paper', hypothesis: S.hyp, params: { manual: true, rules: S.rules, ins: LV_INS.map((z) => z.s) },
+      verdict: `PAPER ONLY · discovery engine ke tests paas NAHI kiye (seedha Active, aapke kehne par) · ${sm.all.n} paper trades${b ? ` · backtest ${b.days} din: ₹${Math.round(b.all.net).toLocaleString('en-IN')}` : ''}`,
+      paper: { n: sm.all.n, net: sm.all.net, win: sm.all.win, pf: sm.all.pf, dd: null, open, curve: sm.curve, ...(extra[S.st] || {}) }, updated_at: new Date().toISOString() }], 'id');
+  }
+}
+
+async function live() {
+  const { sb } = await import('./sb.js'), T0 = Date.now(), MAX = +process.env.LV_MAX_MIN || 345, now = () => Date.now(), today = dt(now());
+  const at = (h) => Date.parse(`${today}T${h}:00+05:30`), dow = new Date(today + 'T12:00:00Z').getUTCDay();
+  if (dow === 0 || dow === 6) { log('weekend, band'); return; }
+  const prev = (await sb.select('lab_kv', 'select=v&k=eq.lvl_paper').catch(() => []))?.[0]?.v;
+  const liveFrom = prev?.d === today && prev.liveFrom ? prev.liveFrom : Math.max(now(), at('09:15'));
+  const old = ((await sb.select('lvl_trades', 'src=eq.paper&select=*&order=entry_at.asc').catch((e) => (log('lvl_trades', e.message), []))) || []);
+  const stale = old.filter((t) => t.status === 'open' && t.d !== today); if (stale.length) await sb.upsert('lvl_trades', stale.map((t) => ({ ...t, status: 'void', reason: 'no_exit_data', updated_at: new Date().toISOString() })), 'id');
+  const publish = (v) => sb.upsert('lab_kv', [{ k: 'lvl_paper', v, updated_at: new Date().toISOString() }], 'k').catch((e) => log('report fail', e.message));
+  const base = { d: today, liveFrom, rules: { s1: R, s2: U } };
+  while (now() < at('09:12')) { await publish({ ...base, at: now(), phase: 'wait', ins: [] }); await sleep(Math.min(60e3, at('09:12') - now())); }
+  const M = await masters(), CTX = [], ERR = [];
+  for (const z of LV_INS) {
+    try { const F = mine(M, z), fut = futsOf(F).find((x) => x.exp >= today); if (!fut) throw new Error(z.s + ': futures nahi mila (instrument list)');
+      const days = (await idxDays(z, today, 15)).filter((x) => dt(x[0]) < today), pd = dt(days.at(-1)[0]), S0 = days.at(-1)[4];
+      const c = await dayCtx(z, F, fut, pd, S0, new Map(), [pd, pd]); CTX.push({ s: z.s, z, fut: fut.sym, key: fut.key, exp: fut.exp, lot: fut.lot, pd, S0, ...c });
+      log(z.s, fut.sym, 'lot', fut.lot, 'pd', pd, 'levels', c.L.map((l) => l.t + ' ' + l.p).join(', ')); }
+    catch (e) { if (/401/.test(e.message)) throw e; log(z.s, 'context fail', e.message); ERR.push({ s: z.s, err: e.message }); } }
+  if (!CTX.length) { await publish({ ...base, at: now(), phase: 'error', ins: ERR }); throw new Error('kisi index ka context nahi bana'); }
+  const seen = new Map(old.filter((t) => t.d === today).map((t) => [t.id, t])); let lastStep = 0, ended = false, sawBars = false, okSteps = 0;
+  async function step() {
+    const ins = [...ERR], all = [];
+    for (const c of CTX) {
+      const head = { s: c.s, fut: c.fut, exp: c.exp, lot: c.lot, pd: c.pd, S0: c.S0, basis: c.basis, optExp: c.optExp, nOpt: c.nOpt, L: c.L };
+      const bars = await liveBars(c.key, today, now()); if (bars.length) sawBars = true;
+      if (!bars.length) { ins.push({ ...head, trades: [], open: null, ev: [] }); continue; }
+      const fin = now() >= at('15:16') || ended, x = { ...head, ltp: bars.at(-1)[4], last: hm(bars.at(-1)[0]), by: {} };
+      for (const S of LV_STRATS) { const r = S.sim(bars, c.L, c.z, c.lot, { live: !fin });
+        const tr = r.trades.map((t) => ({ ...t, d: today, s: c.s, st: S.st, status: 'closed', late: t.atMs < liveFrom })), op = r.open ? { ...r.open, d: today, s: c.s, st: S.st, status: 'open', late: r.open.atMs < liveFrom } : null;
+        all.push(...tr, ...(op ? [op] : [])); if (r.dyn) x.dyn = r.dyn; x.by[S.st] = { nT: tr.length, open: op, ev: r.ev.slice(-12) }; }
+      ins.push(x);
+    }
+    const rows = all.map((t) => rowOf(t, 'paper')), ids = new Set(rows.map((x) => x.id));
+    for (const [id, t] of seen) if (!ids.has(id) && t.status === 'open') rows.push({ ...t, status: 'void', reason: 'bars_badle', updated_at: new Date().toISOString() });
+    if (rows.length) await sb.upsert('lvl_trades', rows, 'id').catch((e) => log('trades fail', e.message)); for (const x of rows) seen.set(x.id, x);
+    const td = Object.fromEntries(LV_STRATS.map((S) => [S.st, stats(all.filter((t) => t.st === S.st && t.status === 'closed'))]));
+    await publish({ ...base, at: now(), phase: ended ? 'done' : 'live', ins, today: td });
+    await syncCard(sb, Object.fromEntries(Object.entries(td).map(([k, v]) => [k, { today: v.net, todayN: v.n }]))).catch((e) => log('card fail', e.message));
+  }
+  while (true) {
+    if (now() >= at('15:31')) { ended = true; await step(); log('din khatam'); break; }
+    if (now() - lastStep >= 55e3) { lastStep = now(); try { await step(); okSteps++; } catch (e) { log('step fail', e.message); if (e.fatal) throw e; } }
+    if (now() > at('09:40') && !sawBars && okSteps >= 3) { log('aaj bars nahi (chhutti?) — band'); await publish({ ...base, at: now(), phase: 'closed', ins: [] }); break; }
+    if ((now() - T0) / 60e3 >= MAX && now() < at('15:20')) { const repo = process.env.GITHUB_REPOSITORY, tok = process.env.GH_TOKEN;
+      if (repo && tok) { const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/levelpaper.yml/dispatches`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'trading-lab-levels' }, body: JSON.stringify({ ref: 'main', inputs: { mode: 'live' } }) });
+        log(r.ok ? 'handoff: naya levelpaper run' : 'handoff fail ' + r.status); if (r.ok) break; } }
+    const nx = 60e3 - (now() % 60e3) + 5e3; await sleep(Math.min(nx, 65e3));
+  }
+}
+
+if (process.argv[1]?.split('/').pop() === 'levels.js') {
+  const m = process.argv[2] || 'live';
+  const run = m === 'backtest' ? async () => { const { sb } = await import('./sb.js'); await backtest(+process.argv[3] || 20); await syncCard(sb); } : m === 'card' ? async () => syncCard((await import('./sb.js')).sb) : live;
+  run().catch((e) => { console.error(e); process.exit(1); });
+}

@@ -205,3 +205,17 @@ Do videos ka tareeka ("6 for 6" absorption, aur "har absorption pe entry = noise
 - **Data**: table `absorb_trades`, report `lab_kv` `absorb_paper`. Page `/absorb` har 15 sec padhta hai: chart (bhav, level, value area, VWAP, entry/exit), aaj ke trades, level par dikhi bhaari candles aur unka kya hua, din-wise record.
 - `simDay` backtest wale code se 600 nakli dinon par mila kar dekha gaya (239 trades, 0 farak). Tests: `test-absorb.js`.
 
+
+## Level to level (reel) — Stocks > Active, sirf paper (`levels.js`)
+- **Kyun Active mein:** Pradeep ke kehne par seedha Active (paper) mein. Discovery engine ke tests (validation, lockbox, random baseline) **paas nahi** kiye; card par "TESTS NAHI" aur detail page par warning.
+- **Index:** NIFTY, BANKNIFTY (NSE) aur SENSEX (BSE) front futures, 1 lot. Koi asli order nahi.
+- **Level:** pichhle din ka POC + 3 HVN, pichhle din ka high/low, sabse zyada OI wale 2 CE + 2 PE strike, max pain (basis jod kar); din mein 09:15-09:30 ka high/low aur din ka high/low.
+- **Entry:** level par 1-min volume >= 3x median (30 candle). Kharida aur 3 candle mein high nahi tuta = SHORT; becha aur low nahi tuta = LONG. Stop candle ke paar, target agla level (>= 1R) warna 3R, 15:15 band, 09:30-14:45, max 7/din.
+- **Run:** `levelpaper.yml` (ticker se, market ke din), `levelbacktest.yml` (haath se: pichhle N din). Table `lvl_trades` (src paper/backtest), lab_kv `lvl_paper`, `lvl_backtest`, card `lab_strategies.lvl_levels`. Page: `#s/lvl_levels` (saare trades), API `/api/levels`.
+- **Tests:** `node test-levels.js`.
+
+### Strategy no. 2 — Unfinished low/high (reel 2), `lvl_unfinished`
+
+Same file (`levels.js`, `simDay2`), same paper table (`lvl_trades`, `strat = s2`), its own card in Stocks > Active.
+5-min candles. LOW: swing low with 2+ one-minute candles at the same low (proxy for "both bid and ask traded"; we have no real footprint for these indices). BOUNCE ≥ 1 normal candle. EFFORT on the return: volume ≥ 1.5× normal, candle delta ≤ −10% (delta estimated from the candle, not real bid/ask). FLIP within 3 candles: green, delta ≥ +10%, close above effort open, OI up. Entry at flip close; stop below the old low / effort low; 2 lots: half at T1 (bounce top, or 1R), rest at T2 (next level ≥ 2R, else 2R), stop to entry after T1. Skip if price closes 0.5 normal candle below the low. Mirror for unfinished high.
+Paper only. Not passed through the discovery engine tests.

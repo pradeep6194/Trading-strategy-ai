@@ -50,6 +50,19 @@ http.createServer(async (req, res) => {
       const counts = {}; for (const r of all) counts[r.stage] = (counts[r.stage] || 0) + 1;
       return J(res, { rows, counts, total: all.length });
     }
+    // Stocks > Active: "Level to level" paper strategy (levels.js) — saare paper trades + backtest trades + aaj ke level
+    const lm = req.url.match(/^\/api\/levels\/(lvl_levels|lvl_unfinished)$/);
+    if (lm) {
+      const st = lm[1] === 'lvl_unfinished' ? 's2' : 's1', cols = 'select=id,src,strat,d,s,side,lvl,lvl_p,hv,entry_at,entry,stop,tgt,tgt_t,t1,risk,lot,exit_at,exit,reason,pts,r,gross,cost,net,status,late';
+      const [s, paper, bt, kv] = await Promise.all([
+        sb.select('lab_strategies', `id=eq.${lm[1]}&select=*`),
+        sb.select('lvl_trades', `src=eq.paper&strat=eq.${st}&status=neq.void&${cols}&order=entry_at.desc&limit=2000`),
+        sb.select('lvl_trades', `src=eq.backtest&strat=eq.${st}&${cols}&order=entry_at.desc&limit=2000`),
+        sb.select('lab_kv', 'k=in.(lvl_paper,lvl_backtest)&select=k,v')
+      ]);
+      const K = Object.fromEntries(kv.map(r => [r.k, r.v]));
+      return J(res, { st, s: s[0] || null, paper, bt, live: K.lvl_paper || null, btk: K.lvl_backtest || null });
+    }
     const match = req.url.match(/^\/api\/strategy\/([\w-]+)/);
     if (match) {
       const [strategies, trades] = await Promise.all([

@@ -7,5 +7,6 @@ async function call(p,o={},tries=1){for(let i=1;;i++){try{const r=await fetch(U+
  catch(e){if(i>=tries||(e.status&&e.status<500))throw e;console.warn('sb retry',i,String(e.message).slice(0,120));await wait(1000*2**(i-1))}}}
 export const sb={select:(t,q='')=>call(t+'?'+q,{},4),
  async upsert(t,rows,on){for(let i=0;i<rows.length;i+=500)await call(t+(on?'?on_conflict='+on:''),{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(rows.slice(i,i+500))},4)},
+ del:(t,q)=>call(t+'?'+q,{method:'DELETE',headers:{Prefer:'return=minimal'}}),
  patch:(t,q,row)=>call(t+'?'+q,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify(row)}),
  rpc:(f,a={})=>call('rpc/'+f,{method:'POST',body:JSON.stringify(a)})};

@@ -1,0 +1,36 @@
+name: level-paper
+
+# PAPER ONLY. Stocks > Active "Level to level (reel)": NIFTY, BANKNIFTY, SENSEX front futures (levels.js). Koi order nahi.
+# mode=live: har minute Upstox ke 1-min bars, table lvl_trades (src=paper), report lab_kv lvl_paper, card lab_strategies lvl_levels.
+#   Start: ticker.yml (weekday 08:40 IST se) — koi run active na ho aur aaj success se khatam na hua ho. 15:31 IST par band.
+# Backtest alag workflow mein (levelbacktest.yml), taaki uska "aaj success" live run ko na roke.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: live
+        default: live
+
+concurrency:
+  group: levelpaper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node levels.js live
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
