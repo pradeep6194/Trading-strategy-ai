@@ -83,7 +83,7 @@ export async function loadDays(nDays) {
 }
 
 // ── search ──
-export function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random, budgetMs = Infinity, onRound = null } = {}) {
+export async function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random, budgetMs = Infinity, onRound = null } = {}) {
   const sp = splitDays(days.map((x) => x.d)), part = (k) => days.filter((x) => sp[k].has(x.d)), TR = part('train'), VA = part('val'), LO = part('lock'), cr = CRIT[st], t0 = Date.now();
   const seen = new Set(), pool = [], cands = [], R = []; let tested = 0, passTrain = 0;
   for (let r = 1; r <= rounds && Date.now() - t0 < budgetMs; r++) {
@@ -94,6 +94,7 @@ export function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random,
       const va = sm(runVar(st, v, VA)); if (passes(va, cr.val)) { nB++; cands.push({ v, train: tr, val: va }); } }
     pool.sort((a, b) => (b.train.n >= cr.train.n) - (a.train.n >= cr.train.n) || b.train.net - a.train.net); pool.length = Math.min(pool.length, 200);
     R.push({ r, tested, passTrain: nT, passBoth: nB, bestTrain: pool[0]?.train.net ?? null }); if (onRound) onRound(R.at(-1), cands.length);
+    await new Promise((ok) => setImmediate(ok)); // beech ki progress save ho sake
   }
   const nt = sp.list.train.length || 1, nv = sp.list.val.length || 1, score = (c) => Math.min(c.train.net / nt, c.val.net / nv);
   cands.sort((a, b) => score(b) - score(a));
@@ -103,10 +104,11 @@ export function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random,
     crit: cr, base, winner: W, top: cands.slice(0, 10).map((c) => ({ ...c, desc: describe(st, c.v) })), bestTrain: pool.slice(0, 5).map((c) => ({ ...c, desc: describe(st, c.v) })), roundsLog: R, secs: Math.round((Date.now() - t0) / 1000) };
 }
 export async function search(st = 's1', rounds = 50, nDays = 60) {
-  const { sb } = await import('./sb.js'), save = (v) => sb.upsert('lab_kv', [{ k: 'lvl_search_' + st, v: { at: Date.now(), ...v }, updated_at: new Date().toISOString() }], 'k').catch((e) => log('save fail', e.message));
+  const { sb } = await import('./sb.js'); let q = Promise.resolve(); // save ek ke baad ek (purana save naye ke upar na aaye)
+  const save = (v) => (q = q.then(() => sb.upsert('lab_kv', [{ k: 'lvl_search_' + st, v: { at: Date.now(), ...v }, updated_at: new Date().toISOString() }], 'k')).catch((e) => log('save fail', e.message)));
   await save({ st, running: true, target: rounds * 1000, note: 'data load ho raha hai' });
   const { days, per } = await loadDays(nDays); if (days.length < 20) { await save({ st, err: 'kaafi din ka data nahi: ' + days.length, per }); throw new Error('data kam: ' + days.length); }
-  const res = searchOn(st, days, { rounds, budgetMs: 290 * 60e3, onRound: (x, nc) => { log(st, 'round', x.r, 'tested', x.tested, 'train paas', x.passTrain, 'dono paas', x.passBoth, 'kul candidates', nc); if (x.r % 5 === 0) save({ st, running: true, target: rounds * 1000, tested: x.tested, candidates: nc, per }); } });
+  const res = await searchOn(st, days, { rounds, budgetMs: 290 * 60e3, onRound: (x, nc) => { log(st, 'round', x.r, 'tested', x.tested, 'train paas', x.passTrain, 'dono paas', x.passBoth, 'kul candidates', nc); if (x.r % 5 === 0) save({ st, running: true, target: rounds * 1000, tested: x.tested, candidates: nc, per }); } });
   const note = 'Train par chuna, validation par jaancha, lockbox (aakhri din) par sirf jeetne wala ek baar. Itne variant mein kuch kismat se achhe dikhte hain, isliye lockbox ka nateeja asli maano. Options levels: expire ho chuke weekly ki jagah agla chalu expiry.';
   await save({ ...res, target: rounds * 1000, per, note, done: true });
   log(st, 'DONE', JSON.stringify({ tested: res.tested, passTrain: res.passTrain, passBoth: res.passBoth, base: res.base, winner: res.winner && { desc: res.winner.desc, train: res.winner.train, val: res.winner.val, lock: res.winner.lock }, split: res.split }));

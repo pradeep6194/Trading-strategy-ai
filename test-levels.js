@@ -188,7 +188,7 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished' && V.LV_S
   ok(S.passes({ n: 30, net: 1, pf: 1.2 }, S.CRIT.s1.train) && !S.passes({ n: 29, net: 1000, pf: 3 }, S.CRIT.s1.train) && !S.passes({ n: 40, net: -1, pf: 1.5 }, S.CRIT.s1.train), 'bare minimum: trades, fayda, PF');
   ok(/sirf long/.test(S.describe('s1', v)) && S.describe('s1', null) === 'asli niyam', 'variant padhne layak');
   const b = flat(375); const day = (d) => ({ z, s: 'NIFTY', d, lot, bars: b, L: L0, c5: V.fiveMin(b, z), cp: 15 });
-  const r = S.searchOn('s1', Array.from({ length: 8 }, (_, i) => day(`2026-11-0${i + 1}`)), { rounds: 2, per: 20 });
+  const r = await S.searchOn('s1', Array.from({ length: 8 }, (_, i) => day(`2026-11-0${i + 1}`)), { rounds: 2, per: 20 });
   ok(r.tested === 40 && r.rounds === 2 && r.split.lock.n === 2 && r.base.lock && (r.winner === null) === (r.passBoth === 0), 'search: 2 round x 20, lockbox alag'); }
 
 console.log(`test-levels: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
