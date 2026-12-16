@@ -52,7 +52,7 @@ http.createServer(async (req, res) => {
     }
     // "Open trades" tile tap: abhi khule saare paper trades (lvl_trades, live mark-to-market) + baaki strategies jinka paper.open > 0
     if (req.url === '/api/open') {
-      const LVID = { s1: 'lvl_levels', s2: 'lvl_unfinished', s1v: 'lvl_levels_v1', s2v: 'lvl_unfinished_v1' };
+      const LVID = { s1: 'lvl_levels', s2: 'lvl_unfinished', s1v: 'lvl_levels_v1', s2v: 'lvl_unfinished_v1', s2v2: 'lvl_unfinished_v2' };
       const [rows, strategies] = await Promise.all([
         sb.select('lvl_trades', 'src=eq.paper&status=eq.open&select=id,strat,d,s,side,lvl,lvl_p,entry_at,entry,stop,tgt,tgt_t,t1,risk,lot,pts,r,gross,cost,net,status,late,cv&order=entry_at.desc&limit=200').catch(() => []),
         sb.select('lab_strategies', 'select=id,name,stage,paper')
@@ -64,9 +64,9 @@ http.createServer(async (req, res) => {
       });
     }
     // Stocks > Active: "Level to level" paper strategy (levels.js) — saare paper trades + backtest trades + aaj ke level
-    const lm = req.url.match(/^\/api\/levels\/(lvl_levels|lvl_unfinished|lvl_levels_v1|lvl_unfinished_v1)$/);
+    const lm = req.url.match(/^\/api\/levels\/(lvl_levels|lvl_unfinished|lvl_levels_v1|lvl_unfinished_v1|lvl_unfinished_v2)$/);
     if (lm) {
-      const st = { lvl_levels: 's1', lvl_unfinished: 's2', lvl_levels_v1: 's1v', lvl_unfinished_v1: 's2v' }[lm[1]], cols = 'select=id,src,strat,d,s,side,lvl,lvl_p,hv,entry_at,entry,stop,tgt,tgt_t,t1,risk,lot,exit_at,exit,reason,pts,r,gross,cost,net,status,late,cv';
+      const st = { lvl_levels: 's1', lvl_unfinished: 's2', lvl_levels_v1: 's1v', lvl_unfinished_v1: 's2v', lvl_unfinished_v2: 's2v2' }[lm[1]], cols = 'select=id,src,strat,d,s,side,lvl,lvl_p,hv,entry_at,entry,stop,tgt,tgt_t,t1,risk,lot,exit_at,exit,reason,pts,r,gross,cost,net,status,late,cv';
       const [s, paper, bt, cv, kv] = await Promise.all([
         sb.select('lab_strategies', `id=eq.${lm[1]}&select=*`),
         sb.select('lvl_trades', `src=eq.paper&strat=eq.${st}&status=neq.void&${cols}&order=entry_at.desc&limit=2000`),

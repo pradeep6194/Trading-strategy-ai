@@ -114,7 +114,7 @@ export function finalize(st, days, cands, pinned = []) {
 export function dumpDays(days, per) { return JSON.stringify({ per, days: days.map((x) => ({ s: x.s, d: x.d, lot: x.lot, bars: x.bars, L: x.L, cp: x.cp })) }); }
 export function undumpDays(txt) { const j = JSON.parse(txt);
   return { per: j.per, days: j.days.map((x) => { const z = V.LV_INS.find((q) => q.s === x.s); return { ...x, z, c5: V.fiveMin(x.bars, z) }; }) }; }
-const pinsOf = (st) => { const B = V.LV_BEST[st]; return st === 's2' ? [0.3, 0.5, 1].map((d) => ({ name: 'live s2v, drop ' + d, v: { ...B, drop: d } })) : [{ name: 'live s1v', v: B }]; };
+const pinsOf = (st) => (st === 's2' ? [{ name: 'live s2v', v: V.LV_BEST.s2 }, { name: 'live s2v2', v: V.LV_BEST.s2b }] : [{ name: 'live s1v', v: V.LV_BEST.s1 }]);
 const NOTE = 'Train par chuna, validation par jaancha, lockbox (aakhri din) par sirf jeetne wala ek baar. Itne variant mein kuch kismat se achhe dikhte hain, isliye lockbox ka nateeja asli maano. Dhyan: 15 aur 16 Dec ke search ne yahi lockbox din pehle dekhe the. Options levels: expire ho chuke weekly ki jagah agla chalu expiry.';
 const saver = async (st) => { const { sb } = await import('./sb.js'); let q = Promise.resolve();
   return (v) => (q = q.then(() => sb.upsert('lab_kv', [{ k: 'lvl_search_' + st, v: { at: Date.now(), ...v }, updated_at: new Date().toISOString() }], 'k')).catch((e) => log('save fail', e.message))); };

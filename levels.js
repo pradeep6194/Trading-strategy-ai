@@ -162,6 +162,8 @@ export function simDay2(bars, L, z, lot, { live = false, gate = null, vr = null,
 export const LV_BEST = {
   s1: { side: 0, heavy: 2.5, look: 60, confirm: 6, minR: 3, capR: 2, maxDay: 1, win: ['09:30', '13:00'], eod: '14:50', skip: ['DAY HIGH', 'DAY LOW'], riskX: 6, bufX: 1 },
   s2: { side: 0, effVol: 1.2, effDelta: 0.05, flipDelta: 0.05, flipIn: 4, bounce: 0.5, ret: 1, swing: 4, wait: 20, drop: 0.5, t2R: 1.5, maxDay: 1, win: ['09:30', '13:00'], eod: '14:50', riskX: 0, bufX: 3 },
+  // 16 Dec, 10 million search (5M har strategy): no. 2 ka naya jeetne wala. Lockbox 9 trades +22,670 (2v wahan -1,503). Sirf 9 trade, lockbox teesri baar dekha: saabit nahi.
+  s2b: { side: 0, effVol: 1.2, effDelta: 0.15, flipDelta: 0.05, flipIn: 4, bounce: 0.5, ret: 1, swing: 12, wait: 20, drop: 1, t2R: 1.5, maxDay: 3, win: ['11:00', '14:45'], eod: '14:50', riskX: 6, bufX: 3 },
 };
 const VRK = ['side', 'skip', 'riskX', 'bufX'];
 // variant -> simDay/simDay2 ke options (cp = 1 lot ka kharcha, points mein)
@@ -184,6 +186,9 @@ export const LV_STRATS = [
   { id: 'lvl_unfinished_v1', st: 's2v', name: '2v · Unfinished low/high, search variant · NIFTY, BANKNIFTY, SENSEX', sim: bestSim('s2', simDay2),
     hyp: 'No. 2 ka variant: 50,000 variant search (15 Dec) mein sabse achha. Train aur validation par fayda, lockbox (26 Nov-15 Dec) par 9 trades -1,503. Saabit nahi, naye din dikhayenge.',
     rules: ['No. 2 ke hi unfinished low/high niyam, badlav ke saath:', 'Effort candle: volume 1.2 guna, delta -5% ya kam; flip candle delta +5% ya zyada, effort ke 4 candle ke andar.', 'Bounce 0.5 normal candle; wapsi low se 1 normal candle tak; swing 4 candle; setup 20 candle tak zinda.', 'Din mein sirf 1 trade, entry 09:30-13:00, sab 14:50 par band. Target 2 = 1.5R ya agla level.', 'Stop purane low ke paar, buffer 3 guna. Futures, 2 lot.'] },
+  { id: 'lvl_unfinished_v2', st: 's2v2', name: '2v2 · Unfinished low/high, 10M search variant · NIFTY, BANKNIFTY, SENSEX', sim: bestSim('s2b', simDay2),
+    hyp: 'No. 2 ka variant: 10 million variant search (16 Dec, 5M no. 2) mein sabse achha. Lockbox (26 Nov-15 Dec) par 9 trades +22,670, 67% jeet (2v wahan -1,503). Sirf 9 trade aur lockbox teesri baar dekha, isliye saabit nahi; naye din dikhayenge.',
+    rules: ['No. 2 ke hi unfinished low/high niyam, badlav ke saath:', 'Effort candle: volume 1.2 guna, delta -15% ya kam; flip candle delta +5% ya zyada, effort ke 4 candle ke andar.', 'Bounce 0.5 normal candle; wapsi low se 1 normal candle tak; swing 12 candle; setup 20 candle tak zinda; bina ruke 1 normal candle gira to setup khatam.', 'Din mein 3 trade tak, entry sirf 11:00-14:45, sab 14:50 par band. Target 2 = 1.5R ya agla level.', 'Stop purane low ke paar, buffer 3 guna, aur kam se kam 6 guna kharche jitna door. Futures, 2 lot.'] },
 ];
 
 // ── report ──
