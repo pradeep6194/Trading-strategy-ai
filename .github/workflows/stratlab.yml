@@ -1,0 +1,175 @@
+name: strategy-lab
+
+# PAPER ONLY. Pradeep (16 Dec): 1000 alag strategy banao, test karo, top 10 ke 1-1 crore variant test karo. Roz kam se kam 1 trade.
+# prep: Upstox se data ek baar -> known.json (train/val/purana lockbox) + fresh.json (17 Sep se pehle ke din, kisi search ne nahi dekhe).
+# A: 1000 strategy x kuch hazaar variant. pick: top 10. B: top 10 x 1 crore variant. final: 4 chuno, fresh par EK baar.
+# Search jobs ko fresh.json milta hi nahi. Apna concurrency group; level-search / level-paper ke jobs ko nahi chhoota. Free GitHub runners.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: kitne trading din ka data
+        default: '140'
+      a_budget:
+        description: stage A mein har strategy ke variant
+        default: '2000'
+      top:
+        description: kitni strategy stage B mein
+        default: '10'
+      b_total:
+        description: stage B mein har strategy ke variant
+        default: '10000000'
+      b_shards:
+        description: stage B mein har strategy ke job
+        default: '16'
+      parallel:
+        description: ek saath kitne job
+        default: '16'
+
+concurrency:
+  group: stratlab
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Load data once
+        run: node --max-old-space-size=6144 daily_search.js prep "${DAYS:-140}" known.json fresh.json
+        env:
+          DAYS: ${{ inputs.days }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: known
+          path: known.json
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fresh
+          path: |
+            fresh.json
+            prep-info.json
+          retention-days: 7
+
+  stage-a:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        j: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: known
+      - name: 1000 strategy (fresh din yahan nahi)
+        run: node --max-old-space-size=6144 lab_run.js A "${{ matrix.j }}" 16 "${A_BUDGET:-2000}" known.json
+        env:
+          A_BUDGET: ${{ inputs.a_budget }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a-${{ matrix.j }}
+          path: a-${{ matrix.j }}.json
+          retention-days: 7
+
+  pick:
+    needs: stage-a
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      ids: ${{ steps.p.outputs.ids }}
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: a-*
+          path: a
+          merge-multiple: true
+      - id: p
+        run: |
+          node lab_run.js pick a "${TOP:-10}" ids.json
+          echo "ids=$(cat ids.json)" >> "$GITHUB_OUTPUT"
+          echo "shards=$(node -e 'console.log(JSON.stringify([...Array(+process.argv[1]).keys()]))' "${SH:-16}")" >> "$GITHUB_OUTPUT"
+        env:
+          TOP: ${{ inputs.top }}
+          SH: ${{ inputs.b_shards }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  stage-b:
+    needs: pick
+    if: needs.pick.outputs.ids != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel || '16') }}
+      matrix:
+        id: ${{ fromJSON(needs.pick.outputs.ids) }}
+        j: ${{ fromJSON(needs.pick.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: known
+      - name: Variants (fresh din yahan nahi)
+        run: node --max-old-space-size=6144 lab_run.js B "${{ matrix.id }}" "${{ matrix.j }}" "${SH:-16}" "${TOTAL:-10000000}" known.json
+        env:
+          SH: ${{ inputs.b_shards }}
+          TOTAL: ${{ inputs.b_total }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: b-${{ matrix.id }}-${{ matrix.j }}
+          path: b-${{ matrix.id }}-${{ matrix.j }}.json
+          retention-days: 7
+
+  final:
+    needs: [prep, pick, stage-b]
+    if: always() && needs.pick.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: known
+      - uses: actions/download-artifact@v4
+        with:
+          name: fresh
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: b-*
+          path: b
+          merge-multiple: true
+      - name: Choose 4, check each once on fresh days
+        run: mkdir -p b && node --max-old-space-size=6144 lab_run.js final known.json fresh.json b
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

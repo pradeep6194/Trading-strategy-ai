@@ -223,4 +223,18 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished,lvl_levels
   const S2v2 = V.LV_STRATS.find((x) => x.st === 's2v2'), o2 = V.varOpts(V.LV_BEST.s2b, V.costPtsOf(b[0][1], lot));
   ok(JSON.stringify(S2v2.sim(b, L0, z, lot).trades) === JSON.stringify(V.simDay2(b, L0, z, lot, o2).trades) && o2.rules.from === '11:00' && o2.rules.maxDay === 3 && o2.rules.effDelta === 0.15 && o2.vr.bufX === 3 && o2.vr.minRiskPts > 0, 's2v2 = asli simDay2 + LV_BEST.s2b niyam (11:00-14:45, 3 trade)'); }
 
+// 16) Roz-trade search (daily_search.js): din ke hisse, roz trade ki shart, 4 chunna, fresh sirf ek baar
+{ const D = await import('./daily_search.js'), S = await import('./lvl_search.js');
+  ok(D.partOf('2026-09-17') === 'train' && D.partOf('2026-11-02') === 'val' && D.partOf('2026-12-01') === 'oldLock' && D.partOf('2026-09-16') === 'fresh' && D.partOf('2026-07-01') === 'fresh', 'din: train, val, purana lockbox, fresh');
+  const dd = [{ d: 'a' }, { d: 'a' }, { d: 'b' }], x = D.daily([{ d: 'a' }], dd), y = D.daily([{ d: 'a' }, { d: 'b' }], dd);
+  ok(!x.ok && x.hit === 1 && x.days === 2 && x.pct === 50 && y.ok && D.daily([], []).ok === false, 'roz trade: har din kam se kam 1');
+  const mk = (st, over, score) => ({ v: { ...S.randVar(st, () => 0.1), ...over }, score, train: {}, val: {} });
+  const s1 = [mk('s1', {}, 9), mk('s1', { heavy: 6 }, 8), mk('s1', { heavy: 6, look: 60, confirm: 6, maxDay: 7 }, 7)], ch = D.choose4({ s1, s2: [mk('s2', {}, 5)] });
+  ok(ch.length === 3 && ch.filter((c) => c.st === 's1').length === 2 && ch[1].v.maxDay === 7 && ch[2].st === 's2', 'choose4: har strategy se 2, doosra 3+ niyam alag, kam pade to doosri se');
+  const b = flat(375), day = (d) => ({ z, s: 'NIFTY', d, lot, bars: b, L: L0, c5: V.fiveMin(b, z), cp: 15 });
+  const ds = ['2026-09-18', '2026-09-21', '2026-11-03', '2026-11-04', '2026-09-01', '2026-12-01'].map(day), r = D.searchDaily('s1', ds, { rounds: 2, per: 15 });
+  ok(r.tested === 30 && Array.isArray(r.cands) && r.cands.every((c) => c.train.daily.ok && c.val.daily.ok), 'searchDaily: chalta hai, candidate sirf roz trade wale');
+  const j = D.judge([{ st: 's1', v: S.randVar('s1', () => 0.2), train: {}, val: {} }], ds);
+  ok(j.length === 1 && j[0].fresh.daily.days === 1 && j[0].oldLock.daily.days === 1 && typeof j[0].pass === 'boolean', 'judge: fresh aur purana lockbox alag, ek-ek baar'); }
+
 console.log(`test-levels: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
