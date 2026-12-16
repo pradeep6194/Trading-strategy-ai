@@ -21,10 +21,12 @@ const openOf = (t) => Date.parse(istDate(t) + 'T09:15:00+05:30');
 const mFloor = (t) => t - (t % 60e3); // IST offset (5:30) minute ka gunaj hai, to UTC minute = IST minute
 
 export const OF_NSE = ['NIFTY', 'BANKNIFTY', 'HDFCBANK', 'RELIANCE', 'ICICIBANK']; // flow_paper.js ke feed se, 09:15-15:30
+export const OF_BSE = ['SENSEX']; // flow_paper.js ke feed se (BSE_FO), 09:15-15:30. Level strategy no. 2 ko asli footprint par dobara jaanchne ke liye (16 Dec se)
 export const OF_MCX = ['GOLD', 'CRUDEOIL', 'NATURALGAS']; // ofmcx.js (alag run aur feed), 09:00-23:55 IST
-export const OF_SYMS = [...OF_NSE, ...OF_MCX];
+export const OF_SYMS = [...OF_NSE, ...OF_BSE, ...OF_MCX];
 // MCX: feed ka volume (vtt) aur candle volume pehle se LOT mein aata hai (NSE mein quantity), isliye book lot = 1; ulot = ek lot mein kitni unit
 export const OF_EX = { NSE: { seg: 'NSE_FO', master: 'https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz', syms: OF_NSE },
+  BSE: { seg: 'BSE_FO', master: 'https://assets.upstox.com/market-quote/instruments/exchange/BSE.json.gz', syms: OF_BSE },
   MCX: { seg: 'MCX_FO', master: 'https://assets.upstox.com/market-quote/instruments/exchange/MCX.json.gz', syms: OF_MCX, inLots: true } };
 export const OF = { depEvery: 5e3, depKeep: 10 * 60e3, bigKeep: 30 * 60e3, absMult: 2, absDelta: 0.25, absLook: 30, absMin: 10, fwdMin: 15, bigMult: 15, bigLook: 60, bigMin: 10 };
 export const OF_NOTES = [
@@ -382,7 +384,8 @@ export async function runner({ sb, F, feed, log = console.log, now = Date.now(),
   tl.unref?.(); td.unref?.(); pubDay();
   // har minute band hone ke ~2 sec baad: naye gole par notification
   let P = null, busyA = false, lastM = 0;
-  try { P = pusher({ sb, books, date, log, W: await import('./webpush.js'), sentKey: ex === 'NSE' ? 'of_alert_sent' : 'of_alert_sent_' + ex.toLowerCase() }); } catch (e) { log('[of] push band', e.message); }
+  // BSE (SENSEX) sirf data record karta hai, notification nahi (16 Dec: user ne sirf record karne ko kaha)
+  if (ex !== 'BSE') try { P = pusher({ sb, books, date, log, W: await import('./webpush.js'), sentKey: ex === 'NSE' ? 'of_alert_sent' : 'of_alert_sent_' + ex.toLowerCase() }); } catch (e) { log('[of] push band', e.message); }
   const ta = setInterval(() => { const t = Date.now(), m = Math.floor(t / 60e3); if (!P || busyA || m === lastM || t % 60e3 < 2000) return; lastM = m; busyA = true;
     P.tick(t).catch((e) => log('[of] push', e.message)).finally(() => { busyA = false; }); }, 1000);
   ta.unref?.();

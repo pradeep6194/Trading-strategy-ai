@@ -108,7 +108,16 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
 }
 // MCX: GOLD / CRUDEOIL / NATURALGAS (volume lot mein, row contract ke tick se chhoti nahi)
 { ok(O.rowStep(359, 0.1) === 0.1 && O.rowStep(359) === 0.05 && O.rowStep(7191, 1) === 1 && O.rowStep(126075, 1) === 10, 'row tick se chhoti nahi (NATURALGAS 0.10, CRUDEOIL 1, GOLD 10)');
-  ok(O.OF_SYMS.length === 8 && O.OF_NSE.length === 5 && O.OF_MCX.join() === 'GOLD,CRUDEOIL,NATURALGAS' && O.OF_SYMS.slice(0, 5).join() === O.OF_NSE.join(), 'symbol: NSE ke 5 + MCX ke 3 (NSE pehle, purana kram)');
+  ok(O.OF_SYMS.length === 9 && O.OF_NSE.length === 5 && O.OF_BSE.join() === 'SENSEX' && O.OF_MCX.join() === 'GOLD,CRUDEOIL,NATURALGAS' && O.OF_SYMS.slice(0, 5).join() === O.OF_NSE.join() && O.OF_SYMS[5] === 'SENSEX', 'symbol: NSE ke 5, phir SENSEX, phir MCX ke 3');
+  { const e = (d) => Date.parse(d + 'T00:00:00+05:30'), now = Date.parse('2026-12-16T05:00:00Z');
+    const rows = [{ segment: 'BSE_FO', instrument_type: 'FUT', underlying_symbol: 'SENSEX', instrument_key: 'BSE_FO|B2', lot_size: 20, expiry: e('2027-01-28'), trading_symbol: 'SENSEX FUT JAN' },
+      { segment: 'BSE_FO', instrument_type: 'FUT', underlying_symbol: 'SENSEX', instrument_key: 'BSE_FO|B1', lot_size: 20, expiry: e('2026-12-24'), trading_symbol: 'SENSEX FUT DEC' },
+      { segment: 'BSE_FO', instrument_type: 'CE', underlying_symbol: 'SENSEX', instrument_key: 'BSE_FO|X', lot_size: 20, expiry: e('2026-12-17') },
+      { segment: 'NSE_FO', instrument_type: 'FUT', underlying_symbol: 'SENSEX', instrument_key: 'NSE_FO|bad', lot_size: 20, expiry: e('2026-12-18') }];
+    const k = await O.parseFut((async function* () { yield '[' + rows.map((r) => JSON.stringify(r)).join(',') + ']'; })(), O.OF_BSE, now, 'BSE');
+    ok(O.OF_EX.BSE.seg === 'BSE_FO' && /BSE\.json\.gz$/.test(O.OF_EX.BSE.master) && k.length === 1 && k[0].key === 'BSE_FO|B1' && k[0].lot === 20, 'SENSEX: BSE_FO ka sabse nazdeek FUT'); }
+  { const fp = (await import('node:fs')).readFileSync('flow_paper.js', 'utf8'), of = (await import('node:fs')).readFileSync('orderflow.js', 'utf8');
+    ok(/runner\(\{ sb, F, feed, log, ex: 'BSE' \}\)/.test(fp) && /OFRB\?\.onTick\(keys\)/.test(fp) && (fp.match(/OFRB\?\.flush\(\)/g) || []).length === 2 && /if \(ex !== 'BSE'\) try \{ P = pusher/.test(of), 'SENSEX recorder: feed par chalta, band par save, notification nahi'); }
   const now = Date.parse('2026-12-14T16:00:00Z'), e = (d) => Date.parse(d + 'T00:00:00+05:30');
   const rows = [{ segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'CRUDEOIL', instrument_key: 'MCX_FO|576264', lot_size: 100, tick_size: 100, expiry: e('2026-12-18'), trading_symbol: 'CRUDEOIL FUT 18 DEC 26' },
     { segment: 'MCX_FO', instrument_type: 'FUT', underlying_symbol: 'CRUDEOIL', instrument_key: 'MCX_FO|580377', lot_size: 100, tick_size: 100, expiry: e('2027-01-19'), trading_symbol: 'CRUDEOIL FUT 19 JAN 27' },
