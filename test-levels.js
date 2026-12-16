@@ -147,6 +147,23 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished,lvl_levels
   const o2 = lvHtml({ st: 's1', s: { name: 'x', params: { conv: { on: true } } }, paper: [], bt: [], cv: [tr(7, { src: 'conv', cv: { D: -0.4, conv: 0.42, ga: 4 } })], live: null, btk: null, cvk });
   ok(o2.includes('Conviction filter: ON') && o2.includes('Conviction ke saath (5 din trial') && o2.includes('Conviction BEAR 0.4') && o2.includes('20/200'), 'page: conviction trial, ON, har trade ki conviction'); }
 
+// 11b) "Open trades" tile: tap karne par khule trades (route, server, render)
+{ const html = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8'), srv = fs.readFileSync(new URL('./server.js', import.meta.url), 'utf8');
+  ok(html.includes('<a href="#open"') && html.includes("location.hash==='#open'?openView()"), 'Open trades tile link + #open route');
+  ok(srv.includes("req.url === '/api/open'") && srv.includes('src=eq.paper&status=eq.open'), 'server /api/open: khule paper trades');
+  const a = html.indexOf('// Stocks > Active: "Level to level"'), b = html.indexOf('const go=');
+  const E = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), f = (x) => x == null ? '–' : Math.round(x).toLocaleString('en-IN');
+  const secOf = (x) => x.id.startsWith('opt_') ? 'opt' : x.id.startsWith('fac_') ? 'fac' : 'stk';
+  const openHtml = new Function('E', 'f', 'secOf', html.slice(a, b) + '; return openHtml;')(E, f, secOf);
+  const op = { id: 'p|s1v|1', strat: 's1v', sid: 'lvl_levels_v1', sname: '1v <i>', d: '2026-12-16', s: 'NIFTY', side: 'long', lvl: 'VAL', lvl_p: 25900, entry_at: '2026-12-16T07:20:00Z', entry: 25905, stop: 25880, tgt: 25980, tgt_t: 'POC', lot: 65, pts: 12.5, net: 650, status: 'open' };
+  const d = { lv: [op, { ...op, id: 'x2', s: 'BANKNIFTY', side: 'short', pts: -20, net: -900 }], other: [{ id: 'stk_a', name: 'Gap fill', stage: 'paper', open: 2 }, { id: 'opt_b', name: 'Spread', open: 1 }] };
+  const o = openHtml(d, 'stk');
+  ok(o.includes('Open trades (4)') && o.includes('KHULA') && o.includes('LONG') && o.includes('SHORT') && o.includes('SL 25,880') && o.includes('TGT 25,980'), 'khule trade: side, SL, target dikhe');
+  ok(o.includes('₹-250') && o.includes('+12.5 pts') && o.includes('href="#s/lvl_levels_v1"') && o.includes('1v &lt;i&gt;'), 'abhi ka P&L jod, strategy link, naam escape');
+  ok(o.includes('href="#s/stk_a"') && o.includes('2 khula') && !o.includes('Spread'), 'baaki stock strategy ka link, option wali nahi');
+  ok(openHtml({ lv: [], other: [] }, 'stk').includes('Abhi koi trade khula nahi') && openHtml(null, 'stk').includes('Open trades (0)'), 'khaali / API fail');
+  ok(openHtml(d, 'opt').includes('Open trades (1)') && !openHtml(d, 'opt').includes('KHULA'), 'Options section: sirf option strategies'); }
+
 // 12) Conviction gate (option-buying engine ki conviction): sirf usi taraf, 0.35+, 3+ group; purana snapshot = data nahi
 { const CH = await import('./convhist.js'), eMs = t0 + 49 * 60e3; // shortDay entry: bar 48 ka close
   const g = (D, conv = 0.5, ga = 4, ago = 2) => CH.convGate([{ t: eMs - ago * 60e3, D, conv, ga }]);

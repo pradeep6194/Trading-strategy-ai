@@ -50,6 +50,19 @@ http.createServer(async (req, res) => {
       const counts = {}; for (const r of all) counts[r.stage] = (counts[r.stage] || 0) + 1;
       return J(res, { rows, counts, total: all.length });
     }
+    // "Open trades" tile tap: abhi khule saare paper trades (lvl_trades, live mark-to-market) + baaki strategies jinka paper.open > 0
+    if (req.url === '/api/open') {
+      const LVID = { s1: 'lvl_levels', s2: 'lvl_unfinished', s1v: 'lvl_levels_v1', s2v: 'lvl_unfinished_v1' };
+      const [rows, strategies] = await Promise.all([
+        sb.select('lvl_trades', 'src=eq.paper&status=eq.open&select=id,strat,d,s,side,lvl,lvl_p,entry_at,entry,stop,tgt,tgt_t,t1,risk,lot,pts,r,gross,cost,net,status,late,cv&order=entry_at.desc&limit=200').catch(() => []),
+        sb.select('lab_strategies', 'select=id,name,stage,paper')
+      ]);
+      const name = Object.fromEntries(strategies.map(x => [x.id, x.name]));
+      return J(res, {
+        lv: rows.map(t => ({ ...t, sid: LVID[t.strat] || null, sname: name[LVID[t.strat]] || t.strat })),
+        other: strategies.filter(x => !x.id.startsWith('lvl_') && x.paper?.open > 0).map(x => ({ id: x.id, name: x.name, stage: x.stage, open: x.paper.open }))
+      });
+    }
     // Stocks > Active: "Level to level" paper strategy (levels.js) — saare paper trades + backtest trades + aaj ke level
     const lm = req.url.match(/^\/api\/levels\/(lvl_levels|lvl_unfinished|lvl_levels_v1|lvl_unfinished_v1)$/);
     if (lm) {
