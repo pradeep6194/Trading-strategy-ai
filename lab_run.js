@@ -43,10 +43,45 @@ export async function final(known, fresh, dir) { const fs = await fsP, path = aw
   log('FINAL', JSON.stringify({ strategies: out.strategies.map((o) => ({ id: o.id, name: o.name, tested: o.tested, passTrain: o.passTrain, passBoth: o.passBoth, score: o.best?.score })), info: out.info, picks: picks.map((p) => ({ id: p.id, pass: p.pass, desc: p.desc, train: p.train, val: p.val, oldLock: p.oldLock, fresh: p.fresh })) }));
   return out; }
 
+// R (Pradeep 16 Dec shaam: "Sabhi varients jo positive rhe ko last 100 din pr test karo"). PAPER ONLY.
+// Top 10 strategy ke 1-1 crore variant phir se (seeded); jo train + validation paas ("positive") unhe har ek ko
+// aakhri 100 trading din par parkho, aur alag se un 100 mein ke wo din jo kisi search ne nahi dekhe (U = fresh hisse wale).
+// Chunaav ab bhi sirf train + validation se; 100 din / U sirf ginti aur jaankari.
+const mulberry = (a) => () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export function lastN(days, n) { const ds = [...new Set(days.map((x) => x.d))].sort().slice(-n), S = new Set(ds); return { from: ds[0], to: ds.at(-1), n: ds.length, D: days.filter((x) => S.has(x.d)) }; }
+const lite = (s) => s && { n: s.n, net: s.net, pf: s.pf, win: s.win, dd: s.dd, daily: s.daily && { days: s.daily.days, hit: s.daily.hit, ok: s.daily.ok } };
+export function recheck(S, days, { budget, shards, j, n = 100, keep = 40, rnd, budgetMs = Infinity, onTick = null }) {
+  const known = days.filter((x) => partOf(x.d) !== 'fresh'), P = L.partsOf(days), H = lastN(days, n), U = H.D.filter((x) => partOf(x.d) === 'fresh'), uDays = new Set(U.map((x) => x.d)).size;
+  const C = CRIT.s1.val, cnt = { pos: 0, hPos: 0, hPass: 0, uPos: 0, uPass: 0, both: 0, bothOL: 0 }, top = [];
+  const r = L.scan(S, known, { budget, shards, j, keep: 5, rnd, budgetMs, onTick, onPass: (c, v) => { cnt.pos++;
+    const h = L.evalS(S, v, H.D), u = L.evalS(S, v, U), hp = L.okS(h, C), up = L.okS(u, C);
+    if (h.net > 0) cnt.hPos++; if (hp) cnt.hPass++; if (u.net > 0) cnt.uPos++; if (up) cnt.uPass++;
+    let ol = null; if (hp && up) { cnt.both++; ol = L.evalS(S, v, P.OL); if (L.okS(ol, C)) cnt.bothOL++; }
+    top.push({ num: c.num, score: c.score, hp, up, h: lite(h), u: lite(u), ol: lite(ol), train: lite(c.train), val: lite(c.val) });
+    if (top.length > keep * 4) { top.sort((a, b) => b.u.net - a.u.net); top.length = keep; } } });
+  top.sort((a, b) => b.u.net - a.u.net);
+  return { id: S.id, j, shards, tested: r.tested, passTrain: r.passTrain, passBoth: r.passBoth, cnt, top: top.slice(0, keep), win: { from: H.from, to: H.to, n: H.n, uDays }, secs: r.secs }; }
+export async function stageR(id, j, shards, total, known, fresh, out, n = 100) { const fs = await fsP;
+  const days = [...undumpPc(await load(known)).days, ...undumpPc(await load(fresh)).days], S = L.stratOf(+id);
+  const r = recheck(S, days, { budget: Math.ceil(total / shards), shards, j, n, rnd: mulberry(+id * 1000 + j + 7), budgetMs: 320 * 60e3, onTick: (t, p) => log('R', id, j, 'tested', t, 'train paas', p) });
+  fs.writeFileSync(out, JSON.stringify(r)); log('R', id, j, 'DONE', r.tested, r.passBoth, JSON.stringify(r.cnt), r.secs + 's'); }
+export async function mergeR(dir) { const fs = await fsP, path = await pathP, { sb } = await import('./sb.js');
+  const parts = fs.readdirSync(dir).filter((f) => /^r-\d+-\d+\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))), byId = {}, tot = { tested: 0, pos: 0, hPos: 0, hPass: 0, uPos: 0, uPass: 0, both: 0, bothOL: 0 };
+  let win = null; for (const p of parts) { win ||= p.win; const o = (byId[p.id] ||= { id: p.id, name: L.stratOf(p.id).name, shards: 0, tested: 0, pos: 0, hPos: 0, hPass: 0, uPos: 0, uPass: 0, both: 0, bothOL: 0, top: [] });
+    o.shards++; o.tested += p.tested; tot.tested += p.tested; for (const k of ['pos', 'hPos', 'hPass', 'uPos', 'uPass', 'both', 'bothOL']) { o[k] += p.cnt[k]; tot[k] += p.cnt[k]; } o.top.push(...p.top); }
+  for (const o of Object.values(byId)) { o.top.sort((a, b) => b.u.net - a.u.net); o.top = o.top.slice(0, 10).map((t) => ({ ...t, desc: L.describe(L.stratOf(o.id), L.decode(L.stratOf(o.id), t.num)) })); }
+  const out = { at: Date.now(), done: true, win, tot, crit: CRIT.s1.val, strategies: Object.values(byId).sort((a, b) => a.id - b.id),
+    note: 'Positive = train + validation dono paas. Aakhri 100 din mein search wale din bhi hain; U = un 100 mein se wo din jo kisi search ne nahi dekhe. Sirf jaankari, PAPER ONLY.' };
+  await sb.upsert('lab_kv', [{ k: 'lab_recheck100', v: out, updated_at: new Date().toISOString() }], 'k');
+  log('RFINAL', JSON.stringify({ win, tot, strategies: out.strategies.map((o) => ({ id: o.id, name: o.name, tested: o.tested, pos: o.pos, hPos: o.hPos, hPass: o.hPass, uPos: o.uPos, uPass: o.uPass, both: o.both, bothOL: o.bothOL, top3: o.top.slice(0, 3) })) }));
+  return out; }
+
 if (process.argv[1]?.split('/').pop() === 'lab_run.js') {
   const [m, ...a] = process.argv.slice(2), fail = (e) => { console.error(e); process.exit(1); };
   if (m === 'A') stageA(+a[0], +a[1], +a[2] || 2000, a[3] || 'known.json', `a-${a[0]}.json`).catch(fail);
   else if (m === 'pick') pickA(a[0] || 'a', +a[1] || 10, a[2] || 'ids.json').catch(fail);
   else if (m === 'B') stageB(+a[0], +a[1], +a[2], +a[3] || 1e7, a[4] || 'known.json', `b-${a[0]}-${a[1]}.json`).catch(fail);
+  else if (m === 'R') stageR(+a[0], +a[1], +a[2], +a[3] || 1e7, a[4] || 'known.json', a[5] || 'fresh.json', `r-${a[0]}-${a[1]}.json`, +a[6] || 100).catch(fail);
+  else if (m === 'Rmerge') mergeR(a[0] || 'r').catch(fail);
   else if (m === 'final') final(a[0] || 'known.json', a[1] || 'fresh.json', a[2] || 'b').catch(fail);
 }

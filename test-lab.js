@@ -30,4 +30,12 @@ ok(rk.map((x) => x.id).join() === '2,3,1', 'rank: zyada variant paas pehle, phir
 const ch = R.choose({ 1: { id: 1, best: { score: 3 } }, 2: { id: 2, best: null }, 3: { id: 3, best: { score: 9 } }, 4: { id: 4, best: { score: 1 } }, 5: { id: 5, best: { score: 7 } }, 6: { id: 6, best: { score: 8 } } });
 ok(ch.map((x) => x.id).join() === '3,6,5,1', '4 alag strategy, sabse achhe score wale');
 const P = L.partsOf(days); ok(P.FR.length === 4 && P.TR.length === 6 && P.VA.length === 4 && P.OL.length === 2, 'din: fresh alag');
+// live: din ke beech khula trade band nahi hota, open mein wapas
+{ const x = { ...days[2], _f: null, bars: days[2].bars.slice(0, 40) }, lv = L.simDayS(tod, { ...tv, 'x.sk': 50, 'x.tR': 50 }, x, { live: true }), bt = L.simDayS(tod, { ...tv, 'x.sk': 50, 'x.tR': 50 }, { ...x, _f: null });
+  ok(lv.length === 0 && lv.open && lv.open.entry > 0 && bt.length === 1 && bt[0].why === 'eod', 'live: khula trade open, backtest mein aakhri candle par band'); }
+// recheck (aakhri N din): chunaav sirf train + validation se, N din aur unke naye din alag gine
+{ const H = R.lastN(days, 5); ok(H.n === 5 && H.from === '2026-09-21' && H.to === '2026-12-01' && H.D.length === 10, 'aakhri N trading din');
+  const rc = R.recheck(L.stratOf(19 * 50), days, { budget: 40, shards: 1, j: 0, n: 5, rnd });
+  ok(rc.tested === 40 && rc.cnt.pos === rc.passBoth && rc.cnt.hPass <= rc.cnt.pos && rc.cnt.uPass <= rc.cnt.pos && rc.cnt.both <= Math.min(rc.cnt.hPass, rc.cnt.uPass) && rc.win.uDays === 0, 'recheck ginti sahi; aakhri 5 mein naya din nahi');
+  const rc2 = R.recheck(L.stratOf(19 * 50), days, { budget: 40, shards: 1, j: 0, n: 8, rnd }); ok(rc2.win.uDays === 2 && rc2.top.every((t) => t.u && t.h), 'aakhri 8 mein 2 naye din'); }
 console.log(`test-lab: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

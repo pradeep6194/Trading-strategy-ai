@@ -1,0 +1,90 @@
+name: strategy-lab-recheck
+
+# PAPER ONLY. Pradeep (16 Dec shaam): "Sabhi varients jo positive rhe ko last 100 din pr test karo".
+# Strategy-lab run ke data (known + fresh artifacts) se: top 10 strategy x 1 crore variant phir se (seeded),
+# jo train + validation paas unhe aakhri 100 din par aur un 100 mein ke naye din (kisi search ne nahi dekhe) par alag se parkho.
+# Chunaav sirf train + validation se. Kuch bhi Active mein nahi judta. Free GitHub runners.
+on:
+  workflow_dispatch:
+    inputs:
+      data_run:
+        description: strategy-lab run jiske known/fresh artifacts lene hain
+        default: '49776790290'
+      ids:
+        description: strategy ids (JSON)
+        default: '[755,770,771,772,950,951,952,985,987,997]'
+      total:
+        description: har strategy ke variant
+        default: '10000000'
+      days:
+        description: aakhri kitne trading din
+        default: '100'
+      parallel:
+        description: ek saath kitne job
+        default: '16'
+
+concurrency:
+  group: stratlab
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel || '16') }}
+      matrix:
+        id: ${{ fromJSON(inputs.ids) }}
+        j: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: known
+          run-id: ${{ inputs.data_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: fresh
+          run-id: ${{ inputs.data_run }}
+          github-token: ${{ github.token }}
+      - name: Positive variants -> last N days
+        run: node --max-old-space-size=6144 lab_run.js R "${{ matrix.id }}" "${{ matrix.j }}" 16 "${TOTAL:-10000000}" known.json fresh.json "${DAYS:-100}"
+        env:
+          TOTAL: ${{ inputs.total }}
+          DAYS: ${{ inputs.days }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r-${{ matrix.id }}-${{ matrix.j }}
+          path: r-${{ matrix.id }}-${{ matrix.j }}.json
+          retention-days: 7
+
+  merge:
+    needs: recheck
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: r-*
+          path: r
+          merge-multiple: true
+      - name: Merge
+        run: mkdir -p r && node --max-old-space-size=6144 lab_run.js Rmerge r
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
