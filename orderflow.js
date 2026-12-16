@@ -13,6 +13,7 @@
 //  - Depth sirf 5 level. Bookmap jaisa poora order book nahi — heatmap bhav ke aas-paas ki patli patti hai.
 //  - Runner chalne se pehle ke minute (aur restart ka gap) REST 1-min candle se bharte hain: unka volume hai, kharid/bikri ka bantwara nahi (footprint khaali).
 import { marketProfile } from './mprofile.js';
+import { convLine, OFCONV } from './ofconv.js';
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
 const median = (a) => { const s = a.filter(fin).sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; };
@@ -205,7 +206,11 @@ export function view(day, live, o = {}) {
   const step0 = day?.step || live?.step || 1, step = step0 * rm, bars1 = mergeBars(day, live), prev = day?.prev || null;
   if (!bars1.length) return { empty: true, date: day?.date || live?.date || null };
   const B = aggBars(bars1, tf), P0 = profile(bars1, step0), P = regroup(P0, rm);
-  const px = live?.px || bars1[bars1.length - 1]?.c || null;
+  const px = live?.px || bars1[bars1.length - 1]?.c || null, sym = day?.s || live?.s, mcx = OF_MCX.includes(sym);
+  // conviction line (ofconv.js): har candle par usi waqt tak ke profile ki levels (look-ahead nahi)
+  const P1 = {}; let pj = 0;
+  const lvAt = (j1) => { while (pj < j1) { for (const [k, x] of Object.entries(profile([bars1[pj]], step0))) { const f = (P1[k] ||= [0, 0, 0]); f[0] += x[0]; f[1] += x[1]; f[2] += x[2]; } pj++; } return levels(P1, step0, prev, bars1.slice(0, j1)); };
+  let cv = null; try { cv = convLine(B, bars1, { tf, prev, mcx, s: sym, date: day?.date || live?.date || '', lvAt }); } catch { cv = null; }
   return {
     s: day?.s || live?.s, key: day?.key || live?.key, lot: day?.lot || live?.lot || 1, ulot: day?.ulot || null, mcx: OF_MCX.includes(day?.s || live?.s), date: day?.date || live?.date, tf, rm, step, step0, at: live?.at || day?.at || null, qt: live?.qt || null,
     px, bid: live?.bid || null, ask: live?.ask || null, cp: live?.cp || null, lvl: live?.lvl || null, bq: live?.bq || 0, aq: live?.aq || 0, prev,
@@ -213,6 +218,7 @@ export function view(day, live, o = {}) {
     fp: B.slice(-n).map((b) => [b.t, b.part && !Object.keys(b.fp || {}).length ? null : Object.entries(regroup(b.fp, rm) || {}).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1])]).sort((a, c) => c[0] - a[0])]),
     prof: Object.entries(P).map(([k, x]) => [r2(+k * step), Math.round(x[0]), Math.round(x[1]), Math.round(x[2])]).sort((a, c) => a[0] - c[0]),
     lv: levels(P0, step0, prev, bars1), mp: marketProfile(bars1, step0, { mcx: OF_MCX.includes(day?.s || live?.s), px }), abs: absorptions(bars1, step0, prev), bp: bigPrints(bars1, step0, { lot: day?.lot || live?.lot || 1 }), big: live?.big || [], dep: live?.dep || [],
+    cv, cvi: { min: OFCONV.min, groups: OFCONV.groups },
     stat: { bars: bars1.length, fpBars: bars1.filter((b) => b.fp).length, ticks: live?.ticks || 0, trades: live?.trades || 0 }, notes: OF_NOTES, syms: OF_SYMS,
   };
 }

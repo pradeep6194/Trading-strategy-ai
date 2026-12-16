@@ -46,8 +46,8 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card full" id="gxw"><h2>GAMMA · MARKET CHOPPY YA TRENDING <i id="gxi" class="mut"></i></h2><div id="gx" class="mut">load ho raha hai…</div><canvas id="gxc" height="70"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>zero gamma ke upar = positive gamma: dealers girne par kharidte, badhne par bechte, bhav range mein (CHOPPY)</span><span><b style="background:#ff2e63"></b>neeche = negative gamma: dealers move ke saath chalte, move badhta hai (TRENDING)</span><span>graph: har bhav par net GEX · safed = abhi ka bhav · peeli = zero gamma</span></div>
   <div id="gxn" class="mut" style="font-size:10px;margin-top:4px"></div></div>
- <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="480"></canvas>
-  <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div></div>
+ <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="570"></canvas>
+  <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>candles ke neeche: CONVICTION line (hara = kharid ki taraf, laal = bikri ki taraf, ±0.35 dotted = engine ki seema, ● = 0.35 paar + teeno group ek taraf)</span><span>sabse neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div><div class="mut" style="font-size:10px;margin-top:4px">Conviction = option-buying engine ka hi hisaab (trend, levels, flow group ka vote), par sirf is chart ke data se: options chain, macro/news, FII aur daily trend yahan nahi. Har candle par sirf us candle ke band hone tak ka data. Sirf dekhne ke liye, trade signal nahi.</div></div>
  <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="prev">⇤ PICHLA DIN</button><button data-j="start">⇤ AAJ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: pichle din tak (baayein halka peela = pichla din) · upar-neeche: saare bhav</span><span><b style="background:none;border:2px solid #fff"></b>bada sauda (ek bhav par aam se 15× ya zyada)</span></div></div>
  <div class="card full" id="mpw"><h2>PROFILE · VOLUME · DELTA · TPO <i id="mpi" class="mut"></i></h2><div id="mpb"><div id="mpcw"><canvas id="mpc" height="480"></canvas></div><div id="mpt" class="mut">load ho raha hai…</div></div>
   <div class="lg"><span><b style="background:#3d7bff"></b>VOLUME = kahan (har bhav par kitna sauda) · <b style="background:#ff3df0"></b>POC</span><span><b style="background:#3dff8f"></b>DELTA = kaun: hara daayein = kharidaar ne offer uthaya · <b style="background:#ff2e63"></b>laal baayein = bechne wale haavi</span><span><b style="background:#4fb8a6"></b>TPO = kitni der: har 30 min ka ek akshar</span><span>– – VAH/VAL = 70% volume · <b style="background:none;border:1px solid #ffb020"></b>single prints · <b style="background:none;border:1px solid #ff2e63"></b>bhaari volume, kam samay</span></div></div>
@@ -126,7 +126,7 @@ function info(){
 }
 // ───────── main chart ─────────
 function chart(){
- const [x,W,H]=cv('#ch'),bars=D.bars,PW=W>700?86:58,AX=W>700?62:50,CW=W-PW-AX,TOP=8,MH=Math.round(H*.74),DH=H-MH-22;
+ const [x,W,H]=cv('#ch'),bars=D.bars,PW=W>700?86:58,AX=W>700?62:50,CW=W-PW-AX,TOP=8,CVH=78,MH=Math.round(H*.63),DH=H-MH-22-CVH-8;
  const nb=Math.max(10,Math.min(bars.length,Math.floor(CW/(W>700?8:6)))),vb=bars.slice(-nb),bw=CW/nb;
  let lo=Math.min(...vb.map(b=>b[3])),hi=Math.max(...vb.map(b=>b[2]));const rg0=Math.max(hi-lo,D.step*4);
  const inR=p=>p>=lo-rg0*.25&&p<=hi+rg0*.25;for(const l of D.lv)if(inR(l.p)){lo=Math.min(lo,l.p);hi=Math.max(hi,l.p)}
@@ -161,19 +161,28 @@ function chart(){
   x.fillStyle='#e6fff1';x.fillRect(CW+PW+1,y-7,AX-2,14);x.fillStyle='#020406';x.fillText(nf(D.px,D.px>=1e4?0:D.px>=1e3?1:2),CW+PW+3,y+3.5)}
  // time axis
  x.fillStyle='#7d8a96';x.textAlign='center';const every=Math.max(1,Math.ceil(46/bw));for(let i=0;i<vb.length;i+=every)if(X(i)>18&&X(i)<CW-14)x.fillText(tm(vb[i][0]),X(i),MH+12);x.textAlign='left';
+ // conviction (ofconv.js): signed conv per candle, ±0.35 seema, ● = gate paas (0.35+ aur teeno group ek taraf)
+ const cy0=MH+18,cvv=(D.cv||[]).slice(-nb),cmn=(D.cvi&&D.cvi.min)||.35,cgn=(D.cvi&&D.cvi.groups)||3,cvl=cvv.filter(Boolean),cR=Math.min(1,Math.max(.6,...cvl.map(r=>Math.abs(r[0])))*1.08),cY=v=>cy0+CVH/2-v/cR*(CVH/2-3);
+ x.fillStyle='#03080b';x.fillRect(0,cy0,CW,CVH);x.strokeStyle='#13212b';x.beginPath();x.moveTo(0,cY(0));x.lineTo(CW,cY(0));x.stroke();
+ x.fillStyle='rgba(61,255,143,.06)';x.fillRect(0,cy0,CW,cY(cmn)-cy0);x.fillStyle='rgba(255,46,99,.06)';x.fillRect(0,cY(-cmn),CW,cy0+CVH-cY(-cmn));
+ x.setLineDash([3,3]);for(const v of [cmn,-cmn]){x.strokeStyle=v>0?'rgba(61,255,143,.5)':'rgba(255,46,99,.5)';x.beginPath();x.moveTo(0,cY(v));x.lineTo(CW,cY(v));x.stroke();x.fillStyle=x.strokeStyle;x.fillText((v>0?'+':'−')+cmn.toFixed(2),CW+3,cY(v)+3)}x.setLineDash([]);
+ x.lineWidth=1.6;for(let i=1;i<cvv.length;i++){const a=cvv[i-1],b=cvv[i];if(!a||!b)continue;const m=(a[0]+b[0])/2;x.strokeStyle=m>=0?'#3dff8f':'#ff2e63';x.globalAlpha=Math.abs(m)>=cmn?1:.55;x.beginPath();x.moveTo(X(i-1),cY(a[0]));x.lineTo(X(i),cY(b[0]));x.stroke()}x.globalAlpha=1;x.lineWidth=1;
+ for(let i=0;i<cvv.length;i++){const r=cvv[i];if(!r||Math.abs(r[0])<cmn||r[1]<cgn)continue;x.fillStyle=r[0]>0?'#3dff8f':'#ff2e63';x.beginPath();x.arc(X(i),cY(r[0]),2.6,0,7);x.fill()}
+ {const r=[...cvv].reverse().find(Boolean),sg=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2),t=r?`CONVICTION ${sg(r[0])} · ${r[1]}/${cgn} group · T ${sg(r[3])} L ${sg(r[4])} F ${sg(r[5])}`:'CONVICTION · abhi kam candle';
+  x.fillStyle='rgba(2,6,8,.85)';x.fillRect(2,cy0+1,x.measureText(t).width+6,12);x.fillStyle=r&&Math.abs(r[0])>=cmn&&r[1]>=cgn?(r[0]>0?'#3dff8f':'#ff2e63'):'#7d8a96';x.fillText(t,5,cy0+10)}
  // delta + CVD
- const y0=MH+18,dmax=Math.max(1,...vb.map(b=>Math.abs(b[6]-b[7]))),mid=y0+DH/2;x.strokeStyle='#13212b';x.beginPath();x.moveTo(0,mid);x.lineTo(CW,mid);x.stroke();
+ const y0=MH+18+CVH+8,dmax=Math.max(1,...vb.map(b=>Math.abs(b[6]-b[7]))),mid=y0+DH/2;x.strokeStyle='#13212b';x.beginPath();x.moveTo(0,mid);x.lineTo(CW,mid);x.stroke();
  for(let i=0;i<vb.length;i++){const b=vb[i];if(b[8])continue;const d=b[6]-b[7],h=d/dmax*(DH/2-2);x.fillStyle=d>=0?'rgba(61,255,143,.7)':'rgba(255,46,99,.7)';x.fillRect(X(i)-Math.max(1,bw*.35),h>=0?mid-h:mid,Math.max(2,bw*.7),Math.abs(h))}
  let cum=0;const cv0=[];for(const b of bars){if(!b[8])cum+=b[6]-b[7];cv0.push(cum)}const cvd=cv0.slice(-nb),cl=Math.min(...cvd),chh=Math.max(...cvd),cy=v=>y0+2+(chh-v)/((chh-cl)||1)*(DH-4);
  x.strokeStyle='#ffe14d';x.beginPath();cvd.forEach((v,i)=>i?x.lineTo(X(i),cy(v)):x.moveTo(X(i),cy(v)));x.stroke();
  x.fillStyle='rgba(2,6,8,.85)';x.fillRect(2,y0,120,12);x.fillStyle='#7d8a96';x.fillText('Δ  ·  CVD '+(cum>=0?'+':'')+K(cum)+' lots',5,y0+9);
- CH={vb,X,bw,CW,MH};
+ CH={vb,X,bw,CW,MH,cvv};
  $('#chi').textContent=`${D.tf}m · ${vb.length} candle · absorption ${D.abs.length}`;
 }
 function nice(r){const p=Math.pow(10,Math.floor(Math.log10(r))),f=r/p;return (f<1.5?1:f<3?2:f<7?5:10)*p}
 $('#ch').addEventListener('mousemove',e=>{if(!CH||!D)return;const rc=e.target.getBoundingClientRect(),mx=e.clientX-rc.left,i=Math.floor(mx/CH.bw),b=CH.vb[i],tp=$('#tip');
  if(!b||mx>CH.CW){tp.style.display='none';return}const d=b[6]-b[7],ab=D.abs.filter(a=>a.t>=b[0]&&a.t<b[0]+D.tf*60e3);
- tp.innerHTML=`<b>${tm(b[0])}</b> O ${Pq(b[1])} H ${Pq(b[2])} L ${Pq(b[3])} C ${Pq(b[4])}<br>vol ${K(b[5])} lots${b[8]?' <span class="mut">(REST, bantwara nahi)</span>':` · kharid ${K(b[6])} · bikri ${K(b[7])} · Δ <span class="${d>=0?'g':'rr'}">${d>=0?'+':''}${K(d)}</span>`}`+ab.map(a=>`<br><span class="${a.side==='buy'?'g':'rr'}">${a.side==='buy'?'BUY':'SELL'} absorption</span> ${P(a.p)}${a.lvl?' @ '+a.lvl:''} · ${K(a.v)} lots`).join('');
+ tp.innerHTML=`<b>${tm(b[0])}</b> O ${Pq(b[1])} H ${Pq(b[2])} L ${Pq(b[3])} C ${Pq(b[4])}<br>vol ${K(b[5])} lots${b[8]?' <span class="mut">(REST, bantwara nahi)</span>':` · kharid ${K(b[6])} · bikri ${K(b[7])} · Δ <span class="${d>=0?'g':'rr'}">${d>=0?'+':''}${K(d)}</span>`}`+ab.map(a=>`<br><span class="${a.side==='buy'?'g':'rr'}">${a.side==='buy'?'BUY':'SELL'} absorption</span> ${P(a.p)}${a.lvl?' @ '+a.lvl:''} · ${K(a.v)} lots`).join('')+(()=>{const r=CH.cvv&&CH.cvv[i];if(!r)return '';const sg=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2);return `<br>conviction <span class="${r[0]>=0?'g':'rr'}">${sg(r[0])}</span> · ${r[1]}/3 group · trend ${sg(r[3])} · levels ${sg(r[4])} · flow ${sg(r[5])}`})();
  tp.style.display='block';tp.style.left=Math.min(innerWidth-tp.offsetWidth-8,e.clientX+12)+'px';tp.style.top=(e.clientY+14)+'px'});
 $('#ch').addEventListener('mouseleave',()=>$('#tip').style.display='none');
 // ───────── footprint ─────────
