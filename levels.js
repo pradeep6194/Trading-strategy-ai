@@ -157,6 +157,19 @@ export function simDay2(bars, L, z, lot, { live = false, gate = null, vr = null,
   return { trades: out, open: o2, ev, n5: C5.length };
 }
 
+// Variant search (lvl_search.js, 15 Dec, 50,000 har strategy) ke sabse achhe variant. Pradeep ke kehne par (16 Dec) paper par, asli ke saath.
+// Train + validation par fayda, lockbox (26 Nov-15 Dec) par thoda ghata: s1 31 trades -7,023, s2 9 trades -1,503. Isliye abhi saabit nahi.
+export const LV_BEST = {
+  s1: { side: 0, heavy: 2.5, look: 60, confirm: 6, minR: 3, capR: 2, maxDay: 1, win: ['09:30', '13:00'], eod: '14:50', skip: ['DAY HIGH', 'DAY LOW'], riskX: 6, bufX: 1 },
+  s2: { side: 0, effVol: 1.2, effDelta: 0.05, flipDelta: 0.05, flipIn: 4, bounce: 0.5, ret: 1, swing: 4, wait: 20, drop: 0.5, t2R: 1.5, maxDay: 1, win: ['09:30', '13:00'], eod: '14:50', riskX: 0, bufX: 3 },
+};
+const VRK = ['side', 'skip', 'riskX', 'bufX'];
+// variant -> simDay/simDay2 ke options (cp = 1 lot ka kharcha, points mein)
+export function varOpts(v, cp) { const rules = {}, vr = {};
+  for (const [k, x] of Object.entries(v)) { if (k === 'win') { rules.from = x[0]; rules.to = x[1]; } else if (VRK.includes(k)) vr[k] = x; else rules[k] = x; }
+  return { rules, vr: { side: vr.side || 0, skip: vr.skip || [], bufX: vr.bufX || 1, minRiskPts: vr.riskX ? vr.riskX * cp : 0 } }; }
+const bestSim = (st, f) => (b, L, z, lot, o = {}) => f(b, L, z, lot, { ...o, ...varOpts(LV_BEST[st], costPtsOf(b[0][1], lot)) });
+
 // dono strategy (Stocks > Active mein alag card)
 export const LV_STRATS = [
   { id: 'lvl_levels', st: 's1', name: '1 · Level to level (reel) · NIFTY, BANKNIFTY, SENSEX', sim: (b, L, z, lot, o) => simDay(b, L, z, lot, o),
@@ -165,6 +178,12 @@ export const LV_STRATS = [
   { id: 'lvl_unfinished', st: 's2', name: '2 · Unfinished low/high (reel) · NIFTY, BANKNIFTY, SENSEX', sim: (b, L, z, lot, o) => simDay2(b, L, z, lot, o),
     hyp: 'Reel 2 "Day 4: unfinished low": low ka kaam adhoora (dono taraf sauda) to price wapas aata hai. Bounce, wapasi par effort candle (bechne wale ki koshish), phir hari flip candle par BUY; unfinished high par ulta SELL. 5-min, futures, 2 lot.',
     rules: ['5-min candle. LOW: swing low jahan 2+ 1-min candle usi low par (dono taraf sauda — footprint ka andaaza, asli bid x ask nahi).', 'BOUNCE: low se kam se kam 1 normal candle upar. Bounce par entry nahi.', 'EFFORT: wapas low ke paas candle, volume >= 1.5x normal aur delta <= -10% (delta candle se andaaza). Is par bhi entry nahi.', 'FLIP: 3 candle ke andar hari candle, delta >= +10%, close effort ke open ke upar, OI badha. Entry flip ke close par. Bina ruke gira (low se 0.5 normal neeche close) = skip.', 'Stop purane low / effort low ke neeche. Aadha Target 1 = bounce ka top, baaki Target 2 = agla level (>= 2R); T1 ke baad stop entry par. 15:15 band, entry 09:30-14:45, max 5/din. SELL: unfinished high par ulta.'] },
+  { id: 'lvl_levels_v1', st: 's1v', name: '1v · Level to level, search variant · NIFTY, BANKNIFTY, SENSEX', sim: bestSim('s1', simDay),
+    hyp: 'No. 1 ka variant: 50,000 variant search (15 Dec) mein sabse achha. Train aur validation par fayda, lockbox (26 Nov-15 Dec) par 31 trades -7,023. Saabit nahi, naye din dikhayenge.',
+    rules: ['No. 1 ke hi level aur bhaari-order wale niyam, badlav ke saath:', 'Bhaari volume = pichhle 60 min ke median ka 2.5 guna; 6 candle tak extreme na tute tab entry; dono taraf.', 'Din mein sirf 1 trade, entry 09:30-13:00, sab 14:50 par band.', 'Stop kam se kam 6 guna kharche jitna door (1 lot ka kharcha points mein); target agla level jo 3R ya door ho, warna 2R.', 'Din ke high/low par entry nahi (target ke liye chalte hain). Futures, 1 lot.'] },
+  { id: 'lvl_unfinished_v1', st: 's2v', name: '2v · Unfinished low/high, search variant · NIFTY, BANKNIFTY, SENSEX', sim: bestSim('s2', simDay2),
+    hyp: 'No. 2 ka variant: 50,000 variant search (15 Dec) mein sabse achha. Train aur validation par fayda, lockbox (26 Nov-15 Dec) par 9 trades -1,503. Saabit nahi, naye din dikhayenge.',
+    rules: ['No. 2 ke hi unfinished low/high niyam, badlav ke saath:', 'Effort candle: volume 1.2 guna, delta -5% ya kam; flip candle delta +5% ya zyada, effort ke 4 candle ke andar.', 'Bounce 0.5 normal candle; wapsi low se 1 normal candle tak; swing 4 candle; setup 20 candle tak zinda.', 'Din mein sirf 1 trade, entry 09:30-13:00, sab 14:50 par band. Target 2 = 1.5R ya agla level.', 'Stop purane low ke paar, buffer 3 guna. Futures, 2 lot.'] },
 ];
 
 // ── report ──

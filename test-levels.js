@@ -121,7 +121,7 @@ function buyDay(o = {}) { const sp = [];
   ok(V.simDay2(c5(sp), [], z, lot).trades.length === 0, 'flip par OI ghata = entry nahi'); }
 { const f = V.fiveMin(c5([[100, 105, 95, 104, 5000, { lowAt: [1, 2] }]]), z); ok(f.length === 1 && f[0].lowT >= 2 && f[0].v === 5000 && f[0].dp > 0, '5-min candle: volume, delta andaaza, low par 2 touch');
   ok(V.fiveMin(c5([[100, 105, 95, 104, 5000]]).slice(0, 3), z, { live: true }).length === 0, 'live: adhoori 5-min candle nahi gini'); }
-ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished' && V.LV_STRATS[1].name.startsWith('2 ·') && V.LV_STRATS[0].name.startsWith('1 ·'), 'do strategy: no. 1 aur no. 2');
+ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished,lvl_levels_v1,lvl_unfinished_v1' && V.LV_STRATS[1].name.startsWith('2 ·') && V.LV_STRATS[0].name.startsWith('1 ·') && V.LV_STRATS[2].st === 's1v' && V.LV_STRATS[3].st === 's2v', 'char strategy: no. 1, no. 2 aur dono ke search variant');
 
 // 9) code mein koi order API nahi (paper only)
 { const src = fs.readFileSync(new URL('./levels.js', import.meta.url), 'utf8'); ok(!/\/order\/|place.?order|order\/place/i.test(src), 'levels.js mein koi order API nahi'); }
@@ -129,7 +129,7 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished' && V.LV_S
 // 10) page: card par "TESTS NAHI", detail render (saare trades, warning, escaping), route
 { const html = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8'), srv = fs.readFileSync(new URL('./server.js', import.meta.url), 'utf8');
   ok(html.includes("x.id.startsWith('lvl_')?' · TESTS NAHI'") && html.includes("location.hash.startsWith('#s/lvl_')?lvDetail(location.hash.slice(3))"), 'card label + detail route');
-  ok(srv.includes('(lvl_levels|lvl_unfinished)') && srv.includes('src=eq.paper&strat=eq.${st}&status=neq.void'), 'server /api/levels/<id>: us strategy ke paper trades (void nahi)');
+  ok(srv.includes('(lvl_levels|lvl_unfinished|lvl_levels_v1|lvl_unfinished_v1)') && srv.includes("lvl_unfinished_v1: 's2v'") && srv.includes('src=eq.paper&strat=eq.${st}&status=neq.void'), 'server /api/levels/<id>: us strategy ke paper trades (void nahi)');
   const a = html.indexOf('// Stocks > Active: "Level to level"'), b2 = html.indexOf('async function lvDetail'); ok(a > 0 && b2 > a, 'lvHtml block mila');
   const E = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), f = (x) => x == null ? '–' : Math.round(x).toLocaleString('en-IN');
   const lvHtml = new Function('E', 'f', html.slice(a, b2) + '; return lvHtml;')(E, f);
@@ -190,5 +190,11 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished' && V.LV_S
   const b = flat(375); const day = (d) => ({ z, s: 'NIFTY', d, lot, bars: b, L: L0, c5: V.fiveMin(b, z), cp: 15 });
   const r = await S.searchOn('s1', Array.from({ length: 8 }, (_, i) => day(`2026-11-0${i + 1}`)), { rounds: 2, per: 20 });
   ok(r.tested === 40 && r.rounds === 2 && r.split.lock.n === 2 && r.base.lock && (r.winner === null) === (r.passBoth === 0), 'search: 2 round x 20, lockbox alag'); }
+
+// 15) Search variant live: variant ke niyam simDay tak pahunchte hain
+{ const b = shortDay(), S1v = V.LV_STRATS.find((x) => x.st === 's1v'), r = S1v.sim(b, L0, z, lot), base = V.simDay(b, L0, z, lot);
+  const o = V.varOpts(V.LV_BEST.s1, V.costPtsOf(b[0][1], lot)), direct = V.simDay(b, L0, z, lot, o);
+  ok(JSON.stringify(r.trades) === JSON.stringify(direct.trades) && o.rules.confirm === 6 && o.rules.to === '13:00' && o.vr.minRiskPts > 50, 's1v = asli simDay + LV_BEST.s1 niyam');
+  const S2v = V.LV_STRATS.find((x) => x.st === 's2v'); ok(Array.isArray(S2v.sim(b, L0, z, lot, { live: true }).trades) && base.trades.length >= 0, 's2v chalta hai (live)'); }
 
 console.log(`test-levels: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

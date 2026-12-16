@@ -51,9 +51,9 @@ http.createServer(async (req, res) => {
       return J(res, { rows, counts, total: all.length });
     }
     // Stocks > Active: "Level to level" paper strategy (levels.js) — saare paper trades + backtest trades + aaj ke level
-    const lm = req.url.match(/^\/api\/levels\/(lvl_levels|lvl_unfinished)$/);
+    const lm = req.url.match(/^\/api\/levels\/(lvl_levels|lvl_unfinished|lvl_levels_v1|lvl_unfinished_v1)$/);
     if (lm) {
-      const st = lm[1] === 'lvl_unfinished' ? 's2' : 's1', cols = 'select=id,src,strat,d,s,side,lvl,lvl_p,hv,entry_at,entry,stop,tgt,tgt_t,t1,risk,lot,exit_at,exit,reason,pts,r,gross,cost,net,status,late,cv';
+      const st = { lvl_levels: 's1', lvl_unfinished: 's2', lvl_levels_v1: 's1v', lvl_unfinished_v1: 's2v' }[lm[1]], cols = 'select=id,src,strat,d,s,side,lvl,lvl_p,hv,entry_at,entry,stop,tgt,tgt_t,t1,risk,lot,exit_at,exit,reason,pts,r,gross,cost,net,status,late,cv';
       const [s, paper, bt, cv, kv] = await Promise.all([
         sb.select('lab_strategies', `id=eq.${lm[1]}&select=*`),
         sb.select('lvl_trades', `src=eq.paper&strat=eq.${st}&status=neq.void&${cols}&order=entry_at.desc&limit=2000`),

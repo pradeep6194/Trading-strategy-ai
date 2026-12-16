@@ -19,7 +19,6 @@ export const SPACE = {
     t2R: [1.5, 2, 3, 4], maxDay: [1, 2, 3, 5], swing: [4, 6, 8, 12], wait: [8, 12, 20], drop: [0.3, 0.5, 1], win: WIN, eod: ['15:15', '14:50'],
     side: [0, 1, -1], riskX: [0, 2, 3, 4, 6], bufX: [1, 2, 3] },
 };
-const VRK = ['side', 'skip', 'riskX', 'bufX'];
 // "bare minimum": kharche ke baad fayda, profit factor, aur kaafi trades
 export const CRIT = { s1: { train: { n: 30, pf: 1.2 }, val: { n: 12, pf: 1.1 } }, s2: { train: { n: 12, pf: 1.2 }, val: { n: 5, pf: 1.1 } } };
 
@@ -30,9 +29,7 @@ export function mutate(st, p, rnd = Math.random) { const S = SPACE[st], v = { ..
 function fix(v) { if (v.eod < v.win[1]) v.eod = '15:15'; return v; }
 export const keyOf = (v) => JSON.stringify(v);
 // variant -> simDay/simDay2 ke options
-export function optsOf(v, day) { const rules = {}, vr = {};
-  for (const [k, x] of Object.entries(v)) { if (k === 'win') { rules.from = x[0]; rules.to = x[1]; } else if (VRK.includes(k)) vr[k] = x; else rules[k] = x; }
-  return { rules, vr: { side: vr.side || 0, skip: vr.skip || [], bufX: vr.bufX || 1, minRiskPts: vr.riskX ? vr.riskX * day.cp : 0 } }; }
+export function optsOf(v, day) { return V.varOpts(v, day.cp); }
 const medOf = (x, look) => ((x.meds ||= {})[look] ||= V.medsOf(x.bars, look));
 export function runVar(st, v, days) { const T = [];
   for (const x of days) { const o = v ? optsOf(v, x) : {}, r = st === 's1' ? V.simDay(x.bars, x.L, x.z, x.lot, { ...o, meds: medOf(x, o.rules?.look ?? V.LV_RULES.look) }) : V.simDay2(x.bars, x.L, x.z, x.lot, { ...o, c5: x.c5 });
@@ -83,7 +80,7 @@ export async function loadDays(nDays) {
 }
 
 // ── search ──
-export async function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random, budgetMs = Infinity, onRound = null } = {}) {
+export async function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random, budgetMs = Infinity, onRound = null, pinned = [] } = {}) {
   const sp = splitDays(days.map((x) => x.d)), part = (k) => days.filter((x) => sp[k].has(x.d)), TR = part('train'), VA = part('val'), LO = part('lock'), cr = CRIT[st], t0 = Date.now();
   const seen = new Set(), pool = [], cands = [], R = []; let tested = 0, passTrain = 0;
   for (let r = 1; r <= rounds && Date.now() - t0 < budgetMs; r++) {
@@ -100,18 +97,21 @@ export async function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.r
   cands.sort((a, b) => score(b) - score(a));
   const W = cands[0] ? { ...cands[0], lock: sm(runVar(st, cands[0].v, LO)), desc: describe(st, cands[0].v) } : null; // lockbox: sirf ek baar
   const base = { train: sm(runVar(st, null, TR)), val: sm(runVar(st, null, VA)), lock: sm(runVar(st, null, LO)) };
+  const pin = pinned.map((p) => ({ name: p.name, v: p.v, train: sm(runVar(st, p.v, TR)), val: sm(runVar(st, p.v, VA)), lock: sm(runVar(st, p.v, LO)) })); // live paper wale variant
+
   return { st, tested, rounds: R.length, passTrain, passBoth: cands.length, split: Object.fromEntries(Object.entries(sp.list).map(([k, l]) => [k, { from: l[0] || null, to: l.at(-1) || null, n: l.length }])),
-    crit: cr, base, winner: W, top: cands.slice(0, 10).map((c) => ({ ...c, desc: describe(st, c.v) })), bestTrain: pool.slice(0, 5).map((c) => ({ ...c, desc: describe(st, c.v) })), roundsLog: R, secs: Math.round((Date.now() - t0) / 1000) };
+    crit: cr, base, pinned: pin, winner: W, top: cands.slice(0, 10).map((c) => ({ ...c, desc: describe(st, c.v) })), bestTrain: pool.slice(0, 5).map((c) => ({ ...c, desc: describe(st, c.v) })), roundsLog: R, secs: Math.round((Date.now() - t0) / 1000) };
 }
 export async function search(st = 's1', rounds = 50, nDays = 60) {
   const { sb } = await import('./sb.js'); let q = Promise.resolve(); // save ek ke baad ek (purana save naye ke upar na aaye)
   const save = (v) => (q = q.then(() => sb.upsert('lab_kv', [{ k: 'lvl_search_' + st, v: { at: Date.now(), ...v }, updated_at: new Date().toISOString() }], 'k')).catch((e) => log('save fail', e.message)));
   await save({ st, running: true, target: rounds * 1000, note: 'data load ho raha hai' });
   const { days, per } = await loadDays(nDays); if (days.length < 20) { await save({ st, err: 'kaafi din ka data nahi: ' + days.length, per }); throw new Error('data kam: ' + days.length); }
-  const res = await searchOn(st, days, { rounds, budgetMs: 290 * 60e3, onRound: (x, nc) => { log(st, 'round', x.r, 'tested', x.tested, 'train paas', x.passTrain, 'dono paas', x.passBoth, 'kul candidates', nc); if (x.r % 5 === 0) save({ st, running: true, target: rounds * 1000, tested: x.tested, candidates: nc, per }); } });
-  const note = 'Train par chuna, validation par jaancha, lockbox (aakhri din) par sirf jeetne wala ek baar. Itne variant mein kuch kismat se achhe dikhte hain, isliye lockbox ka nateeja asli maano. Options levels: expire ho chuke weekly ki jagah agla chalu expiry.';
+  const B = V.LV_BEST[st], pinned = st === 's2' ? [0.3, 0.5, 1].map((d) => ({ name: 'live s2v, drop ' + d, v: { ...B, drop: d } })) : [{ name: 'live s1v', v: B }];
+  const res = await searchOn(st, days, { pinned, rounds, budgetMs: 290 * 60e3, onRound: (x, nc) => { log(st, 'round', x.r, 'tested', x.tested, 'train paas', x.passTrain, 'dono paas', x.passBoth, 'kul candidates', nc); if (x.r % 5 === 0) save({ st, running: true, target: rounds * 1000, tested: x.tested, candidates: nc, per }); } });
+  const note = 'Train par chuna, validation par jaancha, lockbox (aakhri din) par sirf jeetne wala ek baar. Itne variant mein kuch kismat se achhe dikhte hain, isliye lockbox ka nateeja asli maano. Dhyan: 15 Dec ke search ne yahi lockbox din ek baar dekhe the. Options levels: expire ho chuke weekly ki jagah agla chalu expiry.';
   await save({ ...res, target: rounds * 1000, per, note, done: true });
-  log(st, 'DONE', JSON.stringify({ tested: res.tested, passTrain: res.passTrain, passBoth: res.passBoth, base: res.base, winner: res.winner && { desc: res.winner.desc, train: res.winner.train, val: res.winner.val, lock: res.winner.lock }, split: res.split }));
+  log(st, 'DONE', JSON.stringify({ tested: res.tested, passTrain: res.passTrain, passBoth: res.passBoth, base: res.base, pinned: res.pinned, winner: res.winner && { v: res.winner.v, desc: res.winner.desc, train: res.winner.train, val: res.winner.val, lock: res.winner.lock }, split: res.split }));
   return res;
 }
 
