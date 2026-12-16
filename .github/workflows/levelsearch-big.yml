@@ -1,0 +1,112 @@
+name: level-search-big
+
+# PAPER ONLY. Lakhon/karodon variant ka search, free GitHub runners par (repo public hai).
+# prep: data ek baar Upstox se -> days.json. shard: har job apne variant (train + validation), lockbox nahi.
+# merge: sab shard ke candidates mein se jeetne wala, lockbox par sirf usko EK baar. Nateeja: lab_kv lvl_search_s1 / lvl_search_s2.
+# max-parallel kam rakha hai taaki live paper run (levelpaper) ke liye runner bache.
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: har strategy ke kitne shard
+        default: '20'
+      rounds:
+        description: har shard mein round (har round 1000 variant)
+        default: '250'
+      days:
+        description: kitne trading din ka data
+        default: '60'
+      parallel:
+        description: ek saath kitne shard job
+        default: '14'
+
+concurrency:
+  group: levelsearch-big
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      idx: ${{ steps.m.outputs.idx }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: m
+        run: echo "idx=$(node -e 'console.log(JSON.stringify([...Array(+process.argv[1]).keys()]))' "${SHARDS:-20}")" >> "$GITHUB_OUTPUT"
+        env:
+          SHARDS: ${{ inputs.shards }}
+      - name: Load data once
+        run: node --max-old-space-size=6144 lvl_search.js prep "${DAYS:-60}" days.json
+        env:
+          DAYS: ${{ inputs.days }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: days
+          path: days.json
+          retention-days: 3
+
+  shard:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel || '14') }}
+      matrix:
+        st: [s1, s2]
+        idx: ${{ fromJSON(needs.prep.outputs.idx) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: days
+      - name: Search shard
+        run: node --max-old-space-size=6144 lvl_search.js shard "${{ matrix.st }}" "${{ matrix.idx }}" "${ROUNDS:-250}" days.json
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-${{ matrix.st }}-${{ matrix.idx }}
+          path: shard-${{ matrix.st }}-${{ matrix.idx }}.json
+          retention-days: 3
+
+  merge:
+    needs: [prep, shard]
+    if: always() && needs.prep.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        st: [s1, s2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: days
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-${{ matrix.st }}-*
+          path: shards
+          merge-multiple: true
+      - name: Merge and check the winner once on the held-back days
+        run: node --max-old-space-size=6144 lvl_search.js merge "${{ matrix.st }}" days.json shards
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

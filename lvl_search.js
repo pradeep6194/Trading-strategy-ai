@@ -80,7 +80,7 @@ export async function loadDays(nDays) {
 }
 
 // ── search ──
-export async function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random, budgetMs = Infinity, onRound = null, pinned = [] } = {}) {
+export async function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.random, budgetMs = Infinity, onRound = null, pinned = [], final = true, keep = 50 } = {}) {
   const sp = splitDays(days.map((x) => x.d)), part = (k) => days.filter((x) => sp[k].has(x.d)), TR = part('train'), VA = part('val'), LO = part('lock'), cr = CRIT[st], t0 = Date.now();
   const seen = new Set(), pool = [], cands = [], R = []; let tested = 0, passTrain = 0;
   for (let r = 1; r <= rounds && Date.now() - t0 < budgetMs; r++) {
@@ -93,26 +93,65 @@ export async function searchOn(st, days, { rounds = 50, per = 1000, rnd = Math.r
     R.push({ r, tested, passTrain: nT, passBoth: nB, bestTrain: pool[0]?.train.net ?? null }); if (onRound) onRound(R.at(-1), cands.length);
     await new Promise((ok) => setImmediate(ok)); // beech ki progress save ho sake
   }
-  const nt = sp.list.train.length || 1, nv = sp.list.val.length || 1, score = (c) => Math.min(c.train.net / nt, c.val.net / nv);
-  cands.sort((a, b) => score(b) - score(a));
+  const secs = Math.round((Date.now() - t0) / 1000), head = { st, tested, rounds: R.length, passTrain };
+  if (!final) { // shard: lockbox nahi chhoona, sirf candidates wapas (merge job ek hi baar lockbox dekhega)
+    const sc = scoreOf(sp); cands.sort((a, b) => sc(b) - sc(a));
+    return { ...head, passBoth: cands.length, cands: cands.slice(0, keep), bestTrain: pool.slice(0, 5), roundsLog: R, secs }; }
+  return { ...finalize(st, days, cands, pinned), ...head, roundsLog: R, secs, bestTrain: pool.slice(0, 5).map((c) => ({ ...c, desc: describe(st, c.v) })) };
+}
+const scoreOf = (sp) => { const nt = sp.list.train.length || 1, nv = sp.list.val.length || 1; return (c) => Math.min(c.train.net / nt, c.val.net / nv); };
+// sab candidates mein se jeetne wala chuno, lockbox par sirf usko EK baar chalao
+export function finalize(st, days, cands, pinned = []) {
+  const sp = splitDays(days.map((x) => x.d)), part = (k) => days.filter((x) => sp[k].has(x.d)), TR = part('train'), VA = part('val'), LO = part('lock'), sc = scoreOf(sp);
+  cands = [...cands].sort((a, b) => sc(b) - sc(a));
   const W = cands[0] ? { ...cands[0], lock: sm(runVar(st, cands[0].v, LO)), desc: describe(st, cands[0].v) } : null; // lockbox: sirf ek baar
   const base = { train: sm(runVar(st, null, TR)), val: sm(runVar(st, null, VA)), lock: sm(runVar(st, null, LO)) };
   const pin = pinned.map((p) => ({ name: p.name, v: p.v, train: sm(runVar(st, p.v, TR)), val: sm(runVar(st, p.v, VA)), lock: sm(runVar(st, p.v, LO)) })); // live paper wale variant
-
-  return { st, tested, rounds: R.length, passTrain, passBoth: cands.length, split: Object.fromEntries(Object.entries(sp.list).map(([k, l]) => [k, { from: l[0] || null, to: l.at(-1) || null, n: l.length }])),
-    crit: cr, base, pinned: pin, winner: W, top: cands.slice(0, 10).map((c) => ({ ...c, desc: describe(st, c.v) })), bestTrain: pool.slice(0, 5).map((c) => ({ ...c, desc: describe(st, c.v) })), roundsLog: R, secs: Math.round((Date.now() - t0) / 1000) };
+  return { st, passBoth: cands.length, split: Object.fromEntries(Object.entries(sp.list).map(([k, l]) => [k, { from: l[0] || null, to: l.at(-1) || null, n: l.length }])),
+    crit: CRIT[st], base, pinned: pin, winner: W, top: cands.slice(0, 10).map((c) => ({ ...c, desc: describe(st, c.v) })) };
 }
+// data ek baar load, file mein; shard jobs wahi padhte hain (Upstox par 40 baar load nahi)
+export function dumpDays(days, per) { return JSON.stringify({ per, days: days.map((x) => ({ s: x.s, d: x.d, lot: x.lot, bars: x.bars, L: x.L, cp: x.cp })) }); }
+export function undumpDays(txt) { const j = JSON.parse(txt);
+  return { per: j.per, days: j.days.map((x) => { const z = V.LV_INS.find((q) => q.s === x.s); return { ...x, z, c5: V.fiveMin(x.bars, z) }; }) }; }
+const pinsOf = (st) => { const B = V.LV_BEST[st]; return st === 's2' ? [0.3, 0.5, 1].map((d) => ({ name: 'live s2v, drop ' + d, v: { ...B, drop: d } })) : [{ name: 'live s1v', v: B }]; };
+const NOTE = 'Train par chuna, validation par jaancha, lockbox (aakhri din) par sirf jeetne wala ek baar. Itne variant mein kuch kismat se achhe dikhte hain, isliye lockbox ka nateeja asli maano. Dhyan: 15 aur 16 Dec ke search ne yahi lockbox din pehle dekhe the. Options levels: expire ho chuke weekly ki jagah agla chalu expiry.';
+const saver = async (st) => { const { sb } = await import('./sb.js'); let q = Promise.resolve();
+  return (v) => (q = q.then(() => sb.upsert('lab_kv', [{ k: 'lvl_search_' + st, v: { at: Date.now(), ...v }, updated_at: new Date().toISOString() }], 'k')).catch((e) => log('save fail', e.message))); };
+
 export async function search(st = 's1', rounds = 50, nDays = 60) {
   const { sb } = await import('./sb.js'); let q = Promise.resolve(); // save ek ke baad ek (purana save naye ke upar na aaye)
   const save = (v) => (q = q.then(() => sb.upsert('lab_kv', [{ k: 'lvl_search_' + st, v: { at: Date.now(), ...v }, updated_at: new Date().toISOString() }], 'k')).catch((e) => log('save fail', e.message)));
   await save({ st, running: true, target: rounds * 1000, note: 'data load ho raha hai' });
   const { days, per } = await loadDays(nDays); if (days.length < 20) { await save({ st, err: 'kaafi din ka data nahi: ' + days.length, per }); throw new Error('data kam: ' + days.length); }
-  const B = V.LV_BEST[st], pinned = st === 's2' ? [0.3, 0.5, 1].map((d) => ({ name: 'live s2v, drop ' + d, v: { ...B, drop: d } })) : [{ name: 'live s1v', v: B }];
+  const pinned = pinsOf(st);
   const res = await searchOn(st, days, { pinned, rounds, budgetMs: 290 * 60e3, onRound: (x, nc) => { log(st, 'round', x.r, 'tested', x.tested, 'train paas', x.passTrain, 'dono paas', x.passBoth, 'kul candidates', nc); if (x.r % 5 === 0) save({ st, running: true, target: rounds * 1000, tested: x.tested, candidates: nc, per }); } });
-  const note = 'Train par chuna, validation par jaancha, lockbox (aakhri din) par sirf jeetne wala ek baar. Itne variant mein kuch kismat se achhe dikhte hain, isliye lockbox ka nateeja asli maano. Dhyan: 15 Dec ke search ne yahi lockbox din ek baar dekhe the. Options levels: expire ho chuke weekly ki jagah agla chalu expiry.';
+  const note = NOTE;
   await save({ ...res, target: rounds * 1000, per, note, done: true });
   log(st, 'DONE', JSON.stringify({ tested: res.tested, passTrain: res.passTrain, passBoth: res.passBoth, base: res.base, pinned: res.pinned, winner: res.winner && { v: res.winner.v, desc: res.winner.desc, train: res.winner.train, val: res.winner.val, lock: res.winner.lock }, split: res.split }));
   return res;
 }
 
-if (process.argv[1]?.split('/').pop() === 'lvl_search.js') search(process.argv[2] || 's1', +process.argv[3] || 50, +process.argv[4] || 60).catch((e) => { console.error(e); process.exit(1); });
+// ── bada search: prep (data ek baar) -> shards (parallel, lockbox nahi) -> merge (lockbox ek baar) ──
+export async function prep(nDays, file) { const fs = await import('node:fs'), { days, per } = await loadDays(nDays);
+  if (days.length < 20) throw new Error('data kam: ' + days.length); fs.writeFileSync(file, dumpDays(days, per)); log('prep', days.length, 'din ->', file); }
+export async function shard(st, idx, rounds, file, out) { const fs = await import('node:fs'), { days } = undumpDays(fs.readFileSync(file, 'utf8'));
+  const res = await searchOn(st, days, { rounds, final: false, budgetMs: 300 * 60e3, onRound: (x, nc) => { if (x.r % 10 === 0) log(st, 'shard', idx, 'round', x.r, 'tested', x.tested, 'dono paas', nc); } });
+  fs.writeFileSync(out, JSON.stringify({ idx, ...res })); log(st, 'shard', idx, 'DONE', res.tested, res.passTrain, res.passBoth, res.secs + 's'); }
+export async function merge(st, file, dir) { const fs = await import('node:fs'), path = await import('node:path'), { days, per } = undumpDays(fs.readFileSync(file, 'utf8'));
+  const parts = fs.readdirSync(dir).filter((f) => f.startsWith(`shard-${st}-`) && f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  const sum = (k) => parts.reduce((a, p) => a + (p[k] || 0), 0), seen = new Set(), cands = [];
+  for (const p of parts) for (const c of p.cands) { const k = keyOf(c.v); if (!seen.has(k)) { seen.add(k); cands.push(c); } }
+  const res = finalize(st, days, cands, pinsOf(st)), save = await saver(st);
+  const out = { ...res, tested: sum('tested'), passTrain: sum('passTrain'), passBoth: sum('passBoth'), shards: parts.length, secs: Math.max(0, ...parts.map((p) => p.secs || 0)), runnerSecs: sum('secs'), target: null, per, note: NOTE + ' Alag-alag shard ne apne variant khud chune, isliye kuch variant do baar bhi jaanche gaye ho sakte hain.', done: true };
+  await save(out);
+  log(st, 'MERGE', JSON.stringify({ shards: out.shards, tested: out.tested, passTrain: out.passTrain, passBoth: out.passBoth, base: out.base, pinned: out.pinned, winner: out.winner && { v: out.winner.v, desc: out.winner.desc, train: out.winner.train, val: out.winner.val, lock: out.winner.lock }, split: out.split }));
+  return out; }
+
+if (process.argv[1]?.split('/').pop() === 'lvl_search.js') {
+  const [m, a, b, c, d] = process.argv.slice(2), fail = (e) => { console.error(e); process.exit(1); };
+  if (m === 'prep') prep(+a || 60, b || 'days.json').catch(fail);
+  else if (m === 'shard') shard(a, +b, +c || 250, d || 'days.json', `shard-${a}-${b}.json`).catch(fail);
+  else if (m === 'merge') merge(a, b || 'days.json', c || 'shards').catch(fail);
+  else search(m || 's1', +a || 50, +b || 60).catch(fail);
+}

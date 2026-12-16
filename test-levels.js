@@ -189,7 +189,14 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished,lvl_levels
   ok(/sirf long/.test(S.describe('s1', v)) && S.describe('s1', null) === 'asli niyam', 'variant padhne layak');
   const b = flat(375); const day = (d) => ({ z, s: 'NIFTY', d, lot, bars: b, L: L0, c5: V.fiveMin(b, z), cp: 15 });
   const r = await S.searchOn('s1', Array.from({ length: 8 }, (_, i) => day(`2026-11-0${i + 1}`)), { rounds: 2, per: 20 });
-  ok(r.tested === 40 && r.rounds === 2 && r.split.lock.n === 2 && r.base.lock && (r.winner === null) === (r.passBoth === 0), 'search: 2 round x 20, lockbox alag'); }
+  ok(r.tested === 40 && r.rounds === 2 && r.split.lock.n === 2 && r.base.lock && (r.winner === null) === (r.passBoth === 0), 'search: 2 round x 20, lockbox alag');
+  const ds = Array.from({ length: 8 }, (_, i) => day(`2026-11-0${i + 1}`)), sh = await S.searchOn('s1', ds, { rounds: 1, per: 10, final: false });
+  ok(sh.tested === 10 && Array.isArray(sh.cands) && !('winner' in sh) && !('base' in sh), 'shard: lockbox nahi chhoota, sirf candidates');
+  const fake = { v: S.randVar('s1', () => 0.3), train: { n: 40, net: 100, pf: 2 }, val: { n: 20, net: 50, pf: 2 } }, better = { ...fake, v: { ...fake.v, heavy: 6 }, train: { ...fake.train, net: 900 }, val: { ...fake.val, net: 400 } };
+  const f = S.finalize('s1', ds, [fake, better]);
+  ok(f.passBoth === 2 && f.winner.v.heavy === 6 && f.winner.lock && f.top.length === 2 && f.base.lock, 'merge: sabse achha candidate chuna, lockbox sirf uspar');
+  const u = S.undumpDays(S.dumpDays(ds.slice(0, 2), { NIFTY: { days: 2 } }));
+  ok(u.days.length === 2 && u.days[0].z.s === 'NIFTY' && u.days[0].c5.length === ds[0].c5.length && u.per.NIFTY.days === 2 && JSON.stringify(S.runVar('s1', null, u.days)) === JSON.stringify(S.runVar('s1', null, ds.slice(0, 2))), 'data file: likha/padha, nateeja same'); }
 
 // 15) Search variant live: variant ke niyam simDay tak pahunchte hain
 { const b = shortDay(), S1v = V.LV_STRATS.find((x) => x.st === 's1v'), r = S1v.sim(b, L0, z, lot), base = V.simDay(b, L0, z, lot);
