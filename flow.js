@@ -296,7 +296,7 @@ function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, id
 
 // ───────────────────────── http ─────────────────────────
 const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url)), RANKS_PAGE = fs.readFileSync(new URL('./ranks.html', import.meta.url)), OF_PAGE = fs.readFileSync(new URL('./orderflow.html', import.meta.url));
-const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url)), ABSORB_PAGE = fs.readFileSync(new URL('./absorb.html', import.meta.url));
+const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url)), ABSORB_PAGE = fs.readFileSync(new URL('./absorb.html', import.meta.url)), STREAK_PAGE = fs.readFileSync(new URL('./streak.html', import.meta.url));
 const SW_JS = fs.readFileSync(new URL('./sw.js', import.meta.url));
 const PRC = new Map(); // /predict: index -> { at, rows, p } (roz ke close, 6 ghante cache; sirf page khulne par Upstox se)
 async function predRows(PM, s) {
@@ -424,6 +424,19 @@ export async function handleFlow(req, res) {
       const rows = await predRows(PM, s);
       send(req, res, { s, nm: PM.PRED_SYMS[s].nm, syms: Object.entries(PM.PRED_SYMS).map(([k, v]) => [k, v.nm]), live: !MOCK, ...PM.evaluate(rows, { win: q.get('w'), split: q.get('y') }) });
     } catch (e) { send(req, res, { error: e.message }, 502); }
+    return true; }
+  if (p === '/streak') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(STREAK_PAGE); return true; }
+  if (p === '/api/streak') { // lagaatar candle: runner (flow_paper.js) ka likha lab_kv stk_<din>. d= purana din
+    const q = new URLSearchParams((req.url || '').split('?')[1] || ''), now = Date.now(), today = istDay(now); let d = q.get('d') || '';
+    try { const STM = await import('./streak.js');
+      if (MOCK) { const days = [0, 1, 2, 3].map((i) => istDay(now - i * 864e5)); if (!days.includes(d)) d = days[0];
+        send(req, res, { days, rec: STM.mockStreak(d === today ? now : Date.parse(d + 'T15:00:00+05:30'), mockDay, SECTOR), note: STM.STK_NOTE }); return true; }
+      if (!SB()) { send(req, res, { days: [], rec: null, note: STM.STK_NOTE }); return true; }
+      const days = await ofhGet('stkdays', 60e3, async () => ((await sb.select('lab_kv', 'select=k&k=like.stk_2*&order=k.desc&limit=60')) || []).map((r) => r.k.slice(4)));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !days.includes(d)) d = days[0] || today;
+      const get = async () => (await sb.select('lab_kv', 'select=v&k=eq.stk_' + d))?.[0]?.v || null;
+      const rec = d < today ? await ofhGet('stk|' + d, 6 * 3600e3, get) : await get();
+      send(req, res, { days, rec, note: STM.STK_NOTE }); } catch (e) { send(req, res, { error: e.message }, 502); }
     return true; }
   if (p === '/ranks') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(RANKS_PAGE); return true; }
   if (p === '/churn' || p === '/churn-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(CHURN_PAGE); return true; }

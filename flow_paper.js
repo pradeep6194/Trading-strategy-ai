@@ -193,6 +193,11 @@ async function main() {
   const RL = RKM.rankLog((await sb.select('lab_kv', 'select=v&k=eq.flow_rank_log').catch(() => []))?.[0]?.v, Date.now());
   const rsave = () => sb.upsert('lab_kv', [{ k: 'flow_rank_log', v: RL.toJSON(), updated_at: new Date().toISOString() }], 'k').catch((e) => log('rank log fail', e.message));
   let lastRsave = 0;
+  // /streak: 09:15 se lagaatar hari / laal candle wale stocks (09:50-10:25 check). Sirf jaankari; apni Upstox calls trading loop ko nahi rokti (await nahi).
+  const STM = await import('./streak.js'), stkKey = 'stk_' + ist(Date.now()).date;
+  const STKT = STM.tracker({ get: async (eq) => F.candles((await F.upstoxGet('/v3/historical-candle/intraday/' + encodeURIComponent(eq) + '/minutes/5')).data?.candles).map((k) => k.slice(0, 6)),
+    save: (rec) => sb.upsert('lab_kv', [{ k: 'stk_' + rec.d, v: rec, updated_at: new Date().toISOString() }], 'k').catch((e) => log('streak save fail', e.message)),
+    log, sector: (s) => F.SECTOR?.[s] || '', saved: (await sb.select('lab_kv', 'select=v&k=eq.' + stkKey).catch(() => []))?.[0]?.v || null });
   for (;;) { // market khulne aur NIFTY ki aaj ki candle ka intezaar; nahi aayi to chhutti
     const p = ist(Date.now()); if (p.dow === 0 || p.dow === 6) { log('weekend'); return; } if (p.min >= P.end) { log('session khatam'); return; }
     if (p.min < 556) { await sleep(Math.min(5 * 60e3, (556 - p.min) * 60e3)); continue; }
@@ -223,6 +228,7 @@ async function main() {
     const restOk = S.live && S.date === ist(now).date && now - S.quotedAt < 150e3;
     if (S.phase === 'ready' && S.live && S.date === ist(now).date && (fl || restOk)) {
       const qOf = (sym) => { const x = S.st.get(sym); return x && x.ltp > 0 ? { ltp: x.ltp, bid: x.bid, ask: x.ask } : null; };
+      STKT.tick(S.st, now).catch((e) => log('[streak]', e.message));
       if (now - lastSweep >= 60e3 && (open.length || oopen.length || copen.length || coopen.length)) { lastSweep = now; // 1-min bars: beech mein chhua stop/target (aur restart ka gap)
         const B = new Map(); for (const sym of new Set([...open, ...oopen, ...copen, ...coopen].map((t) => t.sym))) { const x = S.st.get(sym); if (!x) continue; const bars = await F.bars1m(x.eq).catch((e) => (log('1m', sym, e.message), null)); if (bars) B.set(sym, bars.map((b) => b.slice(0, 5))); }
         for (const tr of open) { const bars = B.get(tr.sym); if (!bars) continue;

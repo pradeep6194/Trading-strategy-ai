@@ -148,6 +148,14 @@ Wahi Market Flow data. 09:30 se har scan par long/short rank #3 badla to log (sa
 
 **Options version (`/churn-opt`):** wahi churn log aur wahi mode, lekin trade futures ki jagah option: LONG = ATM CE, SHORT = ATM PE, nazdeek ki expiry (3 din se kam ho to agli), 1 lot, ask par; spread 15% se zyada = trade nahi. Naya trade 10:15 se 14:00 tak; exit stock ke spot stop / t2 par ya 14:00 par sab band (option bid par). Options ka poora kharcha. Trades `flow_churn_opt_trades`, report `lab_kv` `flow_churn_opt_paper`. Page `/churn-opt` (wahi `churn.html`, header ka FUTURES ⇄ / OPTIONS ⇄ dono ke beech); P&L premium ke % mein bhi.
 
+### Lagaatar candle (`/streak`, `streak.js` + `streak.html`)
+Sirf jaankari, koi trade nahi. F&O stocks (cash) mein 09:15 se koi laal candle nahi (lagaatar chadh rahe) ya koi hari nahi (lagaatar gir rahe), 5-min aur 10-min dono par (10-min 09:15 se, 5-min jod kar).
+- **09:50 par pehla check:** jinki 09:15 se ab tak ki saari poori candle ek hi rang ki, woh list mein. Phir 10:25 tak har 5 minute: pehli ulti candle aate hi "toota" (samay ke saath). Doji dono taraf chalti hai.
+- **10:25 ke baad:** list pakki; 10:25 ke bhav se abhi kitna, aur din ka high / low kab.
+- **Data:** PICK paper run (`flow_paper.js`) har check ke 20 sec baad Upstox se asli intraday 5-min candles laata hai: 09:50 par live feed se chhaante hue stocks ki (5-min par ek ulti ki chhoot, taaki feed ki candle ka thoda farak koi na chhoote), phir sirf tike hue ki, 10:25 par list ke sab ki. Uske baad live feed ki candles. Calls trading loop ko nahi rokti (await nahi). Har din `lab_kv` `stk_<din>`; page purane din bhi dikhata hai (`/streak?d=2026-12-17&tf=5`).
+- **API:** `/api/streak?d=`. `FLOW_MOCK=1` nakli din. Tests: `test-streak.js`.
+- Pichhle 3 mahine ka hisaab page par likha hai: 09:50 tak saari hari wale aage sirf 48% upar band hue; saari laal wale 63% aur neeche (30 din mein simta, pakka nahi).
+
 ### Rank #1-#20 log (`/ranks`, `flow_ranks.js`)
 Wahi PICK paper run, har scan (~15 sec, 09:30 se) par long aur short dono ki top 20 list. Kisi bhi rank par stock badla to log (samay, side, rank, pehle → ab); har rank ka din bhar ka badlav aur kitne alag stock aaye. **Tez riser:** jo stock pichhle 5 min (ya kam) mein usi side ki list mein 3 ya zyada rank upar aaya aur ab top 20 mein hai (jaise #13 → #10); ek stock+side 5 min mein ek hi baar. Log `lab_kv` `flow_rank_log` (aakhri 3000 badlav + din-wise 60 din), riser `flow_rank_risers` table mein (baad mein dekhne ke liye ki riser aage chale ya nahi). Page **`/ranks`**: dono side ki top 20 (▲ = pichhle 5 min ka riser), tez riser list, badlav log (side + rank filter), din-wise. Sirf record: koi trade nahi.
 
