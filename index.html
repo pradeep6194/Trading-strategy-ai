@@ -1,4 +1,4 @@
-<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Strategy Lab</title>
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Strategy Lab</title><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#0f1216"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/icon-192.png">
 <style>
 :root{--bg:#f6f7f9;--fg:#14171c;--card:#fff;--mut:#6b7380;--line:#e3e6eb;--g:#12945a;--y:#c98a00;--r:#d23b3b}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1216;--fg:#e8ebf0;--card:#181c22;--mut:#8b94a2;--line:#262b33;--g:#35c98a;--y:#e6b422;--r:#f0605d}}
@@ -95,4 +95,4 @@ function openHtml(d,sec){const lv=sec==='stk'?(d?.lv||[]):[],ot=(d?.other||[]).f
   +(n?'':'<p class="m">Abhi koi trade khula nahi.</p>')+'<small class="m">Paper trades · koi asli order nahi. Abhi ka P&L engine ke aakhri update par.</small>'}
 async function openView(){hdr.innerHTML='<a href="#">← Wapas</a>';app.innerHTML='<p class="m">Load ho raha hai…</p>';app.innerHTML=openHtml(await J('/api/open').catch(()=>null),sec)}
 const go=()=>location.hash==='#open'?openView():location.hash.startsWith('#s/lvl_')?lvDetail(location.hash.slice(3)):location.hash.startsWith('#s/')?detail(location.hash.slice(3)):home();addEventListener('hashchange',go);go();
-</script></body></html>
+</script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});</script></body></html>

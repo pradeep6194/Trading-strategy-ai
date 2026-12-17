@@ -5,6 +5,9 @@ import { handleOb } from './ob_view.js';
 import { handleFlow } from './flow.js';
 
 const page = fs.readFileSync(new URL('./index.html', import.meta.url));
+// Phone par "Install app" ke liye (Pradeep 17 Dec): manifest + icons. Inme kuch nijee nahi, isliye login se pehle.
+const PWA = { '/manifest.webmanifest': ['application/manifest+json', 'manifest.webmanifest'], '/icon-192.png': ['image/png', 'icon-192.png'], '/icon-512.png': ['image/png', 'icon-512.png'] };
+for (const k in PWA) PWA[k][1] = fs.readFileSync(new URL('./' + PWA[k][1], import.meta.url));
 const J = (res, value, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
@@ -13,6 +16,8 @@ const J = (res, value, status = 200) => {
 // Optional login: Render mein DASH_USER aur DASH_PASS env set karo to dashboard password se band ho jaata hai.
 const AUTH = process.env.DASH_PASS ? 'Basic ' + Buffer.from(`${process.env.DASH_USER || 'admin'}:${process.env.DASH_PASS}`).toString('base64') : null;
 http.createServer(async (req, res) => {
+  const pwa = PWA[req.url.split('?')[0]];
+  if (pwa) { res.writeHead(200, { 'content-type': pwa[0], 'cache-control': 'public, max-age=86400' }); return res.end(pwa[1]); }
   if (AUTH && req.headers.authorization !== AUTH) {
     res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Strategy Lab"' });
     return res.end('Login chahiye');
