@@ -1,18 +1,27 @@
 name: edge-fetch
-# PAPER RESEARCH ONLY: index candles ka itihaas download -> alag branch edge-data par commit. Koi order nahi. Sirf edge-research branch par push se chalta hai.
+# PAPER RESEARCH ONLY: expired options ka itihaas -> branch edge-data par file. Koi order nahi. Sirf edge-research branch par push se chalta hai.
 on:
   push:
     branches: [edge-research]
-    paths: [edge/probe.js]
+    paths: [edge/fetch_opt.js, .github/workflows/edgefetch.yml]
+concurrency: { group: edgefetch, cancel-in-progress: false }
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 340
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node edge/probe.js
+      - name: Fetch and save each index
         env:
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 -b edge-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/d
+          cd /tmp/d && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && cd -
+          for s in NIFTY SENSEX BANKNIFTY; do
+            node edge/fetch_opt.js $s || echo "FAILED $s"
+            if [ -f edge/data/${s}_opt.json.gz ]; then cp edge/data/${s}_opt.json.gz /tmp/d/ && (cd /tmp/d && git add . && git commit -qm "options $s" && git push -q origin edge-data); fi
+          done
