@@ -5,7 +5,7 @@
 // 10:25 ke baad live feed ki candles. Har din lab_kv stk_<din> mein. Page (Render) sirf padhta hai.
 import { ist } from './ob_lib.js';
 
-export const STK = { open: 555, from: 590, to: 625, end: 930, tfs: [5, 10] }; // 09:15, 09:50 (pehla check), 10:25 (aakhri check), 15:30
+export const STK = { open: 555, from: 590, to: 625, at2: 840, end: 930, tfs: [5, 10] }; // 09:15, 09:50 (pehla check), 10:25 (aakhri check), 14:00 (dopahar ka bhav), 15:30
 export const STK_NOTE = 'Pichhle 3 mahine (17 Sep-17 Dec 2026, 218 F&O stocks, 5-min): 09:50 tak saari candle hari wale 109 baar aaye; 09:50 ke baad sirf 48% aage upar band hue (average +0.14%). 4% se badi chaal wale 15 mein se 5 (33%) 2% se zyada palte. Saari candle laal wale 104 baar; 63% aur neeche band hue (average -0.61%), par yeh 30 dinon mein simta hai. Sirf jaankari, trade signal nahi.';
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
@@ -42,7 +42,8 @@ export function rowOf(s, c5, tf, nowMin, extra = {}) {
     mvNow: pct(till[till.length - 1]?.c, o), p1025: r2(p1025) };
   if (p1025 > 0 && nowMin > STK.to) { const af = b5.filter((b) => b.m >= STK.to); const last = fin(extra.ltp) && extra.ltp > 0 && nowMin < STK.end ? extra.ltp : lastBar?.c;
     if (af.length) { const hi = af.reduce((a, b) => (b.h > a.h ? b : a)), lo = af.reduce((a, b) => (b.l < a.l ? b : a));
-      r.after = { last: r2(last), pct: pct(last, p1025), hi: r2(hi.h), hiAt: hm(hi.m), hiPct: pct(hi.h, p1025), lo: r2(lo.l), loAt: hm(lo.m), loPct: pct(lo.l, p1025) }; } }
+      r.after = { last: r2(last), pct: pct(last, p1025), hi: r2(hi.h), hiAt: hm(hi.m), hiPct: pct(hi.h, p1025), lo: r2(lo.l), loAt: hm(lo.m), loPct: pct(lo.l, p1025) };
+      const p2 = nowMin >= STK.at2 ? at(STK.at2) : null; if (p2 > 0) { r.after.p1400 = r2(p2); r.after.pct1400 = pct(p2, p1025); } } } // 14:00 ka bhav = 13:55 wali candle ka close
   delete r.ltp; return r;
 }
 const sortRows = (a, d) => a.sort((x, y) => (x.alive === y.alive ? (d === 'up' ? y.mvNow - x.mvNow : x.mvNow - y.mvNow) : x.alive ? -1 : 1));

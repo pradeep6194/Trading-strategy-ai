@@ -32,6 +32,9 @@ ok(rA.n0950 === 7 && rA.sec === 'IT' && rA.ltp === undefined, '09:50 tak 7 candl
 ok(Math.abs(rA.p1025 - cA[13][4]) < 0.01 && rA.after && rA.after.last === 101 && Math.abs(rA.after.pct - ((101 / cA[13][4] - 1) * 100)) < 0.01, '10:25 ka bhav aur abhi (ltp) ka %');
 ok(rA.after.hiAt === '10:30' && rA.after.loAt === hmOf(cA, 14), '10:25 ke baad high/low ka samay');
 function hmOf(c, from) { let lo = Infinity, at = null; for (let j = from; j < c.length; j++) if (c[j][3] < lo) { lo = c[j][3]; at = K.hm(555 + 5 * j); } return at; }
+const cF = mk('G'.repeat(75)), rF = K.rowOf('FFF', cF, 10, 930), rF2 = K.rowOf('FFF', cF.slice(0, 50), 10, 800);
+ok(Math.abs(rF.after.p1400 - cF[56][4]) < 0.01 && Math.abs(rF.after.pct1400 - ((cF[56][4] / cF[13][4] - 1) * 100)) < 0.01, '2 baje ka bhav = 13:55 wali candle ka close, 10:25 se %');
+ok(rF2.after && rF2.after.p1400 === undefined, '14:00 se pehle 2 baje ka bhav nahi');
 const rLive = K.rowOf('AAA', cA.slice(0, 9), 5, 600);
 ok(rLive.alive && rLive.brokeAt === null && rLive.strip.length === 9 && rLive.p1025 === null && !rLive.after, '10:00 par: abhi tak tika, 10:25 ka bhav nahi');
 const r10 = K.rowOf('AAA', cA, 10, 680);
