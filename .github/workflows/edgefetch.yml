@@ -1,5 +1,5 @@
 name: edge-fetch
-# PAPER RESEARCH ONLY: index candles ka itihaas download, artifact mein. Koi order nahi. Sirf edge-research branch par push se chalta hai.
+# PAPER RESEARCH ONLY: index candles ka itihaas download -> alag branch edge-data par commit. Koi order nahi. Sirf edge-research branch par push se chalta hai.
 on:
   push:
     branches: [edge-research]
@@ -8,7 +8,7 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    permissions: { contents: read }
+    permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,5 +16,11 @@ jobs:
       - run: node edge/fetch.js
         env:
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      - uses: actions/upload-artifact@v4
-        with: { name: edge-data, path: edge/data, retention-days: 90 }
+      - name: Commit data to orphan branch edge-data
+        run: |
+          mkdir /tmp/d && cp edge/data/* /tmp/d/ && cd /tmp/d
+          git init -q -b edge-data && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git add . && git commit -qm "edge data $(date -u +%F)"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" edge-data
+        env:
+          GH_TOKEN: ${{ github.token }}
