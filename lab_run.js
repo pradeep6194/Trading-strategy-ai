@@ -17,6 +17,9 @@ export async function stageA(j, shards, budget, file, out) { const fs = await fs
     if (res.length % 10 === 0) log('A', j, 'strategies', res.length, 'last', id, r.passBoth); }
   fs.writeFileSync(out, JSON.stringify(res)); log('A', j, 'DONE', res.length); }
 export function rankA(all) { return [...all].sort((a, b) => b.passBoth - a.passBoth || (b.best?.score ?? -1e12) - (a.best?.score ?? -1e12) || b.passTrain - a.passTrain); }
+export async function ranks(dir, from, to) { const fs = await fsP, path = await pathP; // Pradeep 17 Dec: "Ab 20-40 pr karo" (rank 21-40)
+  const all = fs.readdirSync(dir).filter((f) => /^a-\d+\.json$/.test(f)).flatMap((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  return rankA(all).filter((x) => x.passBoth > 0).slice(from - 1, to).map((x) => x.id); }
 export async function pickA(dir, top, outIds) { const fs = await fsP, path = await pathP, { sb } = await import('./sb.js');
   const all = fs.readdirSync(dir).filter((f) => /^a-\d+\.json$/.test(f)).flatMap((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))), R = rankA(all);
   const ids = R.filter((x) => x.passBoth > 0).slice(0, top).map((x) => x.id); fs.writeFileSync(outIds, JSON.stringify(ids));
@@ -82,6 +85,7 @@ if (process.argv[1]?.split('/').pop() === 'lab_run.js') {
   else if (m === 'pick') pickA(a[0] || 'a', +a[1] || 10, a[2] || 'ids.json').catch(fail);
   else if (m === 'B') stageB(+a[0], +a[1], +a[2], +a[3] || 1e7, a[4] || 'known.json', `b-${a[0]}-${a[1]}.json`).catch(fail);
   else if (m === 'R') stageR(+a[0], +a[1], +a[2], +a[3] || 1e7, a[4] || 'known.json', a[5] || 'fresh.json', `r-${a[0]}-${a[1]}.json`, +a[6] || 100).catch(fail);
+  else if (m === 'ranks') ranks(a[0] || 'a', +a[1], +a[2]).then((ids) => console.log(JSON.stringify(ids))).catch(fail);
   else if (m === 'Rmerge') mergeR(a[0] || 'r').catch(fail);
   else if (m === 'final') final(a[0] || 'known.json', a[1] || 'fresh.json', a[2] || 'b').catch(fail);
 }

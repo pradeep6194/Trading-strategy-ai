@@ -11,8 +11,11 @@ on:
         description: strategy-lab run jiske known/fresh artifacts lene hain
         default: '49776790290'
       ids:
-        description: strategy ids (JSON)
+        description: strategy ids (JSON); ranks diya ho to andekha
         default: '[755,770,771,772,950,951,952,985,987,997]'
+      ranks:
+        description: 'stage A ranking ka hissa, jaise 21-40 (khaali = ids)'
+        default: ''
       total:
         description: har strategy ke variant
         default: '10000000'
@@ -32,14 +35,41 @@ permissions:
   actions: read
 
 jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      ids: ${{ steps.p.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        if: inputs.ranks != ''
+        with:
+          pattern: a-*
+          path: a
+          merge-multiple: true
+          run-id: ${{ inputs.data_run }}
+          github-token: ${{ github.token }}
+      - id: p
+        run: |
+          if [ -n "$RANKS" ]; then ids=$(node lab_run.js ranks a "${RANKS%-*}" "${RANKS#*-}" | tail -1); else ids="$IDS"; fi
+          echo "ids: $ids"; echo "ids=$ids" >> "$GITHUB_OUTPUT"
+        env:
+          RANKS: ${{ inputs.ranks }}
+          IDS: ${{ inputs.ids }}
+
   recheck:
+    needs: pick
     runs-on: ubuntu-latest
     timeout-minutes: 340
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.parallel || '16') }}
       matrix:
-        id: ${{ fromJSON(inputs.ids) }}
+        id: ${{ fromJSON(needs.pick.outputs.ids) }}
         j: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v4
