@@ -45,18 +45,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - name: Stage A artifacts (a-*)
         if: inputs.ranks != ''
-        with:
-          pattern: a-*
-          path: a
-          merge-multiple: true
-          run-id: ${{ inputs.data_run }}
-          github-token: ${{ github.token }}
+        run: |
+          mkdir -p a
+          for p in 1 2 3 4 5 6; do gh api "repos/${{ github.repository }}/actions/runs/${{ inputs.data_run }}/artifacts?per_page=100&page=$p" --jq '.artifacts[] | select(.name|test("^a-[0-9]+$")) | .id'; done | while read id; do gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > z.zip && unzip -oq z.zip -d a; done
+          ls a | head; ls a | wc -l
+        env:
+          GH_TOKEN: ${{ github.token }}
       - id: p
         run: |
           if [ -n "$RANKS" ]; then ids=$(node lab_run.js ranks a "${RANKS%-*}" "${RANKS#*-}" | tail -1); else ids="$IDS"; fi
-          echo "ids: $ids"; echo "ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "ids: $ids"; [ "$ids" != "" ] && [ "$ids" != "[]" ] || { echo "koi id nahi mili"; exit 1; }
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
         env:
           RANKS: ${{ inputs.ranks }}
           IDS: ${{ inputs.ids }}
