@@ -1,0 +1,20 @@
+name: edge-fetch
+# PAPER RESEARCH ONLY: index candles ka itihaas download, artifact mein. Koi order nahi. Sirf edge-research branch par push se chalta hai.
+on:
+  push:
+    branches: [edge-research]
+    paths: [edge/fetch.js, .github/workflows/edgefetch.yml]
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node edge/fetch.js
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with: { name: edge-data, path: edge/data, retention-days: 90 }
