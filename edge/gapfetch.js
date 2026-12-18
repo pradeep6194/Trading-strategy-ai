@@ -2,8 +2,19 @@
 // har din ke chhote features nikaal kar edge/gapout/<SYM>.json mein. Raw candles save nahi (bahut bade).
 // Row fields (FIELDS): bar index i = 09:15 se minute (i=80 -> 10:35 wala bar).
 import fs from 'node:fs'; import zlib from 'node:zlib';
-import { upstoxJson, limiter } from '../upstox.js';
-limiter.gap = +(process.env.GAPMS ?? 930); // ~1.07 req/s -> 2000 / 30 min ki seema ke andar
+// Apni queue: ~0.9 req/s (2000 / 30 min ki seema mein baaki workflows ke liye jagah). 429/5xx par 15-60 s ruk kar dobara, 30 min tak.
+const GAP = +(process.env.GAPMS ?? 950); let last = 0;
+async function upstoxJson(u) {
+  const t0 = Date.now();
+  for (let k = 0; ; k++) {
+    const w = last + GAP - Date.now(); if (w > 0) await new Promise((s) => setTimeout(s, w)); last = Date.now();
+    let r; try { r = await fetch(u, { headers: { Authorization: 'Bearer ' + process.env.UPSTOX_ANALYTICS_TOKEN, Accept: 'application/json' } }); } catch (e) { r = { ok: false, status: 599, text: async () => String(e) }; }
+    if (r.ok) return r.json();
+    if (r.status !== 429 && r.status < 500) throw new Error('upstox ' + r.status + ' ' + (await r.text()).slice(0, 160));
+    if (Date.now() - t0 > 30 * 60e3) throw new Error('upstox ' + r.status + ' 30 min tak nahi mila');
+    const wait = Math.min(60e3, 15e3 * (k + 1)); console.log(new Date().toISOString(), 'wait', r.status, wait / 1e3 + 's'); await new Promise((s) => setTimeout(s, wait));
+  }
+}
 const OUT = process.argv[2] || 'edge/gapout', LIST = JSON.parse(fs.readFileSync('edge/gaplist.json', 'utf8'));
 fs.mkdirSync(OUT, { recursive: true });
 const url = (k, u, i, to, from) => `https://api.upstox.com/v3/historical-candle/${encodeURIComponent(k)}/${u}/${i}/${to}/${from}`;
@@ -38,8 +49,8 @@ function feats(B, prevB, dd) {
   }
   return out;
 }
-async function get(u) { for (let t = 0; t < 4; t++) { try { return await upstoxJson(u); } catch (e) { if (/ 4\d\d /.test(e.message) && !/429/.test(e.message)) throw e; console.log('retry', t, e.message.slice(0, 80)); await new Promise((s) => setTimeout(s, 60e3)); } } throw new Error('failed ' + u); }
-const done = new Set(fs.readdirSync(OUT).map((f) => f.replace(/\.json\.gz$/, '')));
+const get = upstoxJson;
+const done = new Set(fs.readdirSync(OUT).filter((f) => f.endsWith(".json.gz")).map((f) => f.replace(/\.json\.gz$/, '')));
 let n = 0;
 for (const [s, k] of LIST) {
   if (done.has(s)) continue;

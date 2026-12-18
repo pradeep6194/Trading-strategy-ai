@@ -22,7 +22,7 @@ jobs:
         run: |
           git clone -q --depth 1 -b edge-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/d
           cd /tmp/d && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && mkdir -p gapout && cd -
-          save() { (cd /tmp/d && git add gapout && git commit -qm "gapout $(ls gapout | wc -l)" && git push -q origin edge-data) || true; }
+          save() { cp /tmp/log.txt /tmp/d/gapout/_log.txt 2>/dev/null; (cd /tmp/d && git add gapout && git commit -qm "gapout $(ls gapout | wc -l)" && (git push -q origin edge-data || (sleep 30; git push -q origin edge-data))) || true; }
           node edge/gapfetch.js /tmp/d/gapout > /tmp/log.txt 2>&1 &
           P=$!
           while kill -0 $P 2>/dev/null; do sleep 600; tail -2 /tmp/log.txt; save; done
