@@ -19,15 +19,21 @@ export function zOf(s, F, px) {
 export const CAP = 100000;
 // Pradeep ke kharche (18 Dec): brokerage ₹10 har order (flat), STT intraday 0.025% sirf bechne par. Baaki pehle jaise: NSE txn 0.00297% dono taraf,
 // SEBI ₹10/crore, stamp duty 0.003% kharid par, GST 18% (brokerage + txn + SEBI par).
-export function userCost(buy, sell) { const brk = 20, txn = 0.0000297 * (buy + sell), sebi = 1e-6 * (buy + sell); return brk + 0.00025 * sell + txn + sebi + 0.00003 * buy + 0.18 * (brk + txn + sebi); }
+// Kharche ke hisse alag: brokerage, STT, exchange (NSE txn + SEBI), stamp, GST.
+export function userCostParts(buy, sell) { const brk = 20, txn = 0.0000297 * (buy + sell), sebi = 1e-6 * (buy + sell), stt = 0.00025 * sell, stamp = 0.00003 * buy, gst = 0.18 * (brk + txn + sebi);
+  return { brk, stt, exch: txn + sebi, stamp, gst, total: brk + stt + txn + sebi + stamp + gst }; }
+export function userCost(buy, sell) { return userCostParts(buy, sell).total; }
+const HEADS = ['brk', 'stt', 'exch', 'stamp', 'gst'];
 export function sized(T, lev = 1, cap = CAP, costFn = eqCost) {
   const X = T.slice().sort((a, b) => a.atMs - b.atMs), out = []; let freeAt = 0, eq = cap, peak = cap, dd = 0;
   for (const t of X) { if (t.atMs < freeAt) continue; const qty = Math.floor((cap * lev) / t.entry); if (qty < 1) continue;
-    const dir = t.side === 'long' ? 1 : -1, gross = dir * (t.exit - t.entry) * qty, cost = costFn((dir > 0 ? t.entry : t.exit) * qty, (dir > 0 ? t.exit : t.entry) * qty), net = gross - cost;
-    eq += net; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); freeAt = t.xMs; out.push({ ...t, qty, gross, cost, net }); }
-  const sum = (k) => Math.round(out.reduce((a, t) => a + t[k], 0)), net = sum('net');
-  return { lev, n: out.length, win: out.filter((t) => t.net > 0).length, winPct: out.length ? Math.round((100 * out.filter((t) => t.net > 0).length) / out.length) : null, gross: sum('gross'), cost: sum('cost'), net, retPct: +((100 * net) / cap).toFixed(1), costPer: out.length ? Math.round(sum('cost') / out.length) : null, maxDD: Math.round(dd), maxDDPct: +((100 * dd) / cap).toFixed(1), end: Math.round(eq),
-    bySym: Object.fromEntries(STOCKS.map((s) => { const Y = out.filter((t) => t.s === s); return [s, [Y.length, Math.round(Y.reduce((a, t) => a + t.net, 0))]]; })) };
+    const dir = t.side === 'long' ? 1 : -1, gross = dir * (t.exit - t.entry) * qty, buy = (dir > 0 ? t.entry : t.exit) * qty, sell = (dir > 0 ? t.exit : t.entry) * qty;
+    const c = costFn === userCost ? userCostParts(buy, sell) : { total: costFn(buy, sell) }, cost = c.total, net = gross - cost;
+    eq += net; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); freeAt = t.xMs; out.push({ ...t, qty, gross, cost, net, ...Object.fromEntries(HEADS.map((h) => [h, c[h] || 0])) }); }
+  const agg = (Y) => { const r = (k) => Math.round(Y.reduce((a, t) => a + t[k], 0)); return { n: Y.length, win: Y.filter((t) => t.net > 0).length, gross: r('gross'), ...Object.fromEntries(HEADS.map((h) => [h, r(h)])), cost: r('cost'), net: r('net') }; };
+  const A = agg(out), net = A.net;
+  return { lev, ...A, winPct: out.length ? Math.round((100 * A.win) / out.length) : null, retPct: +((100 * net) / cap).toFixed(1), costPer: out.length ? Math.round(A.cost / out.length) : null, maxDD: Math.round(dd), maxDDPct: +((100 * dd) / cap).toFixed(1), end: Math.round(eq),
+    bySym: Object.fromEntries(STOCKS.map((s) => [s, agg(out.filter((t) => t.s === s))])) };
 }
 const strats = () => LV_STRATS.filter((S) => S.st === 's1' || S.st === 's1r');
 export async function run(nDays = 20) {
