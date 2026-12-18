@@ -73,6 +73,8 @@ export function simDay(bars, L, z, lot, { live = false, gate = null, vr = null, 
           let cv = null; if (gate) { const g = gate(dir, b[0] + 60e3); if (!g.ok) { p.e.st = 'conv: ' + g.why; continue; } cv = cvOf(g.c); }
           const tg = LV.filter((l) => dir * (l.p - entry) >= R.minR * risk).sort((a, c) => Math.abs(a.p - entry) - Math.abs(c.p - entry))[0];
           open = { dir, entry, stop, risk, tgt: tg ? tg.p : entry + dir * R.capR * risk, tgtT: tg ? tg.t : R.capR + 'R', lvl: p.lvl, ext: p.ext, hv: p.hv, hvAt: p.at, at: b[0], cv }; nDay++; p.e.st = 'entry';
+          // vr.rev (no. 1R, 18 Dec, user ki maang): wahi setup, par ulta trade. Purana stop = naya target, purana target = naya stop.
+          if (vr?.rev) { const e2 = b[4] * (1 - dir * R.slip), o = open; open = { ...o, dir: -dir, entry: e2, stop: o.tgt, tgt: o.stop, risk: Math.abs(o.tgt - e2), tgtT: 'purana stop' }; }
           for (const q of pend) q.e.st = 'chhoda'; pend.length = 0; break; } }
       if (!open && i >= R.minBars && t >= R.from && t <= R.to) { const med = meds ? meds[i] : median(bars.slice(Math.max(0, i - R.look), i).map((x) => x[5])), pc = bars[i - 1][4];
         if (med > 0 && b[5] >= R.heavy * med && b[4] !== pc) { const bought = b[4] > pc, dir = bought ? -1 : 1, ext = bought ? b[2] : b[3];
@@ -189,6 +191,9 @@ export const LV_STRATS = [
   { id: 'lvl_unfinished_v2', st: 's2v2', name: '2v2 · Unfinished low/high, 10M search variant · NIFTY, BANKNIFTY, SENSEX', sim: bestSim('s2b', simDay2),
     hyp: 'No. 2 ka variant: 10 million variant search (16 Dec, 5M no. 2) mein sabse achha. Lockbox (26 Nov-15 Dec) par 9 trades +22,670, 67% jeet (2v wahan -1,503). Sirf 9 trade aur lockbox teesri baar dekha, isliye saabit nahi; naye din dikhayenge.',
     rules: ['No. 2 ke hi unfinished low/high niyam, badlav ke saath:', 'Effort candle: volume 1.2 guna, delta -15% ya kam; flip candle delta +5% ya zyada, effort ke 4 candle ke andar.', 'Bounce 0.5 normal candle; wapsi low se 1 normal candle tak; swing 12 candle; setup 20 candle tak zinda; bina ruke 1 normal candle gira to setup khatam.', 'Din mein 3 trade tak, entry sirf 11:00-14:45, sab 14:50 par band. Target 2 = 1.5R ya agla level.', 'Stop purane low ke paar, buffer 3 guna, aur kam se kam 6 guna kharche jitna door. Futures, 2 lot.'] },
+  { id: 'lvl_levels_rev', st: 's1r', name: '1R · Level to level, ulta (stop aur target adla-badli) · NIFTY, BANKNIFTY, SENSEX', sim: (b, L, z, lot, o = {}) => simDay(b, L, z, lot, { ...o, vr: { ...(o.vr || {}), rev: true } }),
+    hyp: 'No. 1 ka ulta (18 Dec, user ki maang): no. 1 jahan trade leta hai wahin ulti disha mein. No. 1 ka stop yahan target hai aur no. 1 ka target yahan stop. Kharcha har trade par utna hi (~1 lot round trip).',
+    rules: ['No. 1 ke hi level, bhaari order aur 3 candle confirm wale niyam; wahi samay (09:30-14:45 entry, 15:15 band), din mein 7 tak.', 'No. 1 SHORT deta = yahan LONG, no. 1 LONG deta = yahan SHORT.', 'Target = no. 1 ka stop (level ke paar + buffer). Stop = no. 1 ka target (agla level ya 3R).', 'Futures 1 lot, sirf PAPER. Koi asli order nahi.'] },
 ];
 
 // ── report ──
