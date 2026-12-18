@@ -90,6 +90,14 @@ const api = JSON.parse((await call('/api/streak')).body);
 ok(api.days.length === 4 && api.rec && api.rec.tf && api.rec.d === api.days[0] && /3 mahine/.test(api.note), '/api/streak: din ki list + record + note');
 const api2 = JSON.parse((await call('/api/streak?d=' + api.days[2])).body);
 ok(api2.rec.d === api.days[2] && api2.rec.phase === 'done', '/api/streak?d= purana din');
+// 0.5%-5% chaal filter (page): 09:15 open se 10:25 (ya abhi tak) ki chaal
+const bR = { d: D, phase: 'done', tf: { 10: { up: [{ s: 'U0', mvNow: 0.49 }, { s: 'U1', mvNow: 0.5 }, { s: 'U3', mvNow: 3.2, alive: false }, { s: 'U5', mvNow: 5 }, { s: 'U6', mvNow: 5.01 }, { s: 'UN', mvNow: null }],
+  down: [{ s: 'D0', mvNow: -0.86 }, { s: 'DZ', mvNow: -0.3 }, { s: 'D1', mvNow: -1.73 }, { s: 'D8', mvNow: -8.08 }] }, 5: { up: [], down: [] } } };
+const bF = K.bandRec(bR);
+ok(bF.tf[10].up.map((r) => r.s).join() === 'U1,U3,U5' && bF.tf[10].down.map((r) => r.s).join() === 'D0,D1' && bF.tf[10].out.up === 3 && bF.tf[10].out.down === 2 && bF.tf[5].out.up === 0 && bF.band.lo === 0.5 && bF.band.hi === 5, 'bandRec: 0.5%-5% (dono sire shaamil), dono taraf, toote bhi; hataye ki ginti');
+ok(bR.tf[10].up.length === 6 && K.bandRec(null) === null, 'bandRec asli record nahi badalta');
+const apiB = JSON.parse((await call('/api/streak')).body);
+ok(Object.values(apiB.rec.tf).every((t) => [...t.up, ...t.down].every((r) => Math.abs(r.mvNow) >= 0.5 && Math.abs(r.mvNow) <= 5) && t.out), '/api/streak: sirf 0.5%-5% chaal wale');
 const html = (await import('node:fs')).readFileSync('./streak.html', 'utf8');
 try { new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]); ok(true, ''); } catch (e) { ok(false, 'page ka JS: ' + e.message); }
 

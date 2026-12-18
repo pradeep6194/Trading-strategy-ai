@@ -34,7 +34,7 @@ tr.off td{opacity:.55}
 .mh{display:none}
 @media(max-width:760px){main{padding:8px}nav{margin-left:0}.mh{display:block;margin-top:4px;font-size:10px}.hc{display:none}.sec{display:block;margin:2px 0 0}td{padding:6px 5px}}
 </style></head><body>
-<header><div class="brand">◢ LAGAATAR CANDLE<small>09:15 SE KOI LAAL / HARI CANDLE NAHI · 09:50 SE 10:25 TAK HAR 5 MIN CHECK · SIRF JAANKARI</small></div>
+<header><div class="brand">◢ LAGAATAR CANDLE<small>09:15 SE KOI LAAL / HARI CANDLE NAHI · 10:25 TAK CHAAL 0.5%–5% · 09:50 SE 10:25 TAK HAR 5 MIN CHECK · SIRF JAANKARI</small></div>
 <nav><a href="/orderflow">ORDER FLOW</a><a href="/absorb">ABSORPTION</a><a href="/ranks">RANK #1-#20</a><a href="/churn">CHURN</a><a href="/flow">MARKET FLOW</a><a href="/flow-opt">OPTIONS</a><a href="/ob">OPTION ENGINE</a></nav><span id="upd" class="mut"></span></header>
 <main id="m"><div class="card mut">Load ho raha hai…</div></main>
 <script>
@@ -55,7 +55,8 @@ function sec(r){const c=SECC[r.sec]||SECX;return r.sec?`<span class="sec"><i sty
 function haal(r,dir,phase){const bad=dir==='up'?'laal':'hari';
  if(!r.alive)return`<span class="or">${E(r.brokeAt)} par pehli ${bad}</span>`;
  return phase==='done'?`<span class="tag on ${dir==='up'?'g2':'r2'}">10:25 TAK SAARI ${dir==='up'?'HARI':'LAAL'}</span>`:`<span class="${dir==='up'?'g':'rr'}">abhi tak koi ${bad} nahi</span>`}
-function table(all,dir,phase){if(!all.length)return`<div class="empty">${phase==='wait'?'09:50 ke check ka intezaar.':'Is din koi stock 09:50 tak lagaatar '+(dir==='up'?'chadhta':'girta')+' nahi tha.'}</div>`;
+const band=()=>(D&&D.rec&&D.rec.band)||{lo:0.5,hi:5},bandTxt=()=>band().lo+'%–'+band().hi+'%';
+function table(all,dir,phase,out){if(!all.length)return`<div class="empty">${phase==='wait'?'09:50 ke check ka intezaar.':out?`09:50 tak lagaatar ${dir==='up'?'chadhne':'girne'} wale ${out} the, par kisi ki chaal ${phase==='done'?'10:25 tak':'abhi tak'} ${bandTxt()} ke beech nahi.`:'Is din koi stock 09:50 tak lagaatar '+(dir==='up'?'chadhta':'girta')+' nahi tha.'}</div>`;
  const nb=all.filter(r=>!r.alive).length,rows=showB?all:all.filter(r=>r.alive),aft=rows.some(r=>r.after);
  const btn=nb?`<div class="more"><button onclick="togB()">${showB?'Toote hue chhupao':nb+' toote hue bhi dikhao (09:50 ke baad ulti candle aayi)'}</button></div>`:'';
  if(!rows.length)return`<div class="empty">${phase==='done'?'Koi bhi 10:25 tak nahi tika.':'Ab koi tika nahi.'} 09:50 par ${all.length} the.</div>`+btn;
@@ -67,12 +68,12 @@ function render(){const m=$('#m'),rec=D&&D.rec,days=(D&&D.days)||[];
   <label>CANDLE</label><div class="tabs"><button class="${tf===10?'on':''}" onclick="setTf(10)">10 MIN</button><button class="${tf===5?'on':''}" onclick="setTf(5)">5 MIN</button></div></div>`;
  if(!D||D.error||!rec){m.innerHTML=`<div class="card">${ctl}<div class="st mut">${D&&D.error?'Error: '+E(D.error):'Abhi koi din save nahi hua. Market ke din 09:50 se banta hai (PICK paper run).'}</div></div>`+note();return}
  $('#upd').textContent=dname(rec.d)+' · update '+tms(rec.at||Date.now());
- const T=(rec.tf||{})[tf]||{up:[],down:[]},ph=rec.phase,aU=T.up.filter(r=>r.alive).length,aD=T.down.filter(r=>r.alive).length;
+ const T=(rec.tf||{})[tf]||{up:[],down:[]},O=T.out||{up:0,down:0},ph=rec.phase,aU=T.up.filter(r=>r.alive).length,aD=T.down.filter(r=>r.alive).length;
  const st=ph==='wait'?'<b class="or">09:50 par pehla check hoga.</b>':ph==='live'?`<b class="or">CHECK CHAL RAHA HAI</b> · agla check <b>${E(rec.next||'')}</b> · 10:25 par list pakki`:'<b>10:25 tak ki list pakki.</b> <span class="mut">Ab sirf 10:25 ke baad ka bhav badalta hai.</span>';
  m.innerHTML=`<div class="card">${ctl}<div class="st">${st}</div>
-  <div class="sum"><span>Lagaatar chadhte (09:50): <b class="g">${T.up.length}</b>${T.up.length?` · ${ph==='done'?'10:25 tak tike':'abhi tak tike'} <b class="g">${aU}</b>`:''}</span><span>Lagaatar girte (09:50): <b class="rr">${T.down.length}</b>${T.down.length?` · ${ph==='done'?'10:25 tak tike':'abhi tak tike'} <b class="rr">${aD}</b>`:''}</span><span>${rec.n||0} F&amp;O stocks (cash) dekhe</span></div></div>
- <div class="card"><h2 class="g">LAGAATAR CHADH RAHE · 09:15 SE KOI LAAL CANDLE NAHI (${tf} MIN)</h2>${table(T.up,'up',ph)}</div>
- <div class="card"><h2 class="rr">LAGAATAR GIR RAHE · 09:15 SE KOI HARI CANDLE NAHI (${tf} MIN)</h2>${table(T.down,'down',ph)}</div>`+note()}
-function note(){return`<div class="card rules"><b>Niyam:</b> F&amp;O stocks ka cash chart. 09:50 par jinki 09:15 se ab tak ki saari poori candle hari (ya saari laal) thi, woh list mein aate hain. Phir 10:25 tak har 5 minute check: pehli ulti candle aate hi "toota" (samay ke saath), list mein rehta hai par fika. 10-min candle 09:15 se gini jaati hai (09:15, 09:25 …), aakhri 10:15–10:25. Bina badlav wali (doji) candle dono taraf chalti hai. 10-min par 09:50 tak sirf 3 candle poori hoti hain, isliye 09:50 ki list lambi hoti hai aur zyaadatar baad mein toot jaate hain; kaam ke woh hain jo 10:25 tak tike. 10:25 ke baad: 2 baje (14:00) ka bhav aur 10:25 se kitna badla, aur 10:25 se abhi (din khatam hone par close) kitna.<br><br>${E((D&&D.note)||'')}</div>`}
+  <div class="sum"><span>Lagaatar chadhte (09:50, chaal ${bandTxt()}): <b class="g">${T.up.length}</b>${T.up.length?` · ${ph==='done'?'10:25 tak tike':'abhi tak tike'} <b class="g">${aU}</b>`:''}</span><span>Lagaatar girte (09:50, chaal ${bandTxt()}): <b class="rr">${T.down.length}</b>${T.down.length?` · ${ph==='done'?'10:25 tak tike':'abhi tak tike'} <b class="rr">${aD}</b>`:''}</span><span>${rec.n||0} F&amp;O stocks (cash) dekhe</span>${O.up+O.down?`<span>${bandTxt()} chaal ke bahar, hataye: <b>${O.up+O.down}</b></span>`:''}</div></div>
+ <div class="card"><h2 class="g">LAGAATAR CHADH RAHE · 09:15 SE KOI LAAL CANDLE NAHI (${tf} MIN)</h2>${table(T.up,'up',ph,O.up)}</div>
+ <div class="card"><h2 class="rr">LAGAATAR GIR RAHE · 09:15 SE KOI HARI CANDLE NAHI (${tf} MIN)</h2>${table(T.down,'down',ph,O.down)}</div>`+note()}
+function note(){return`<div class="card rules"><b>Niyam:</b> F&amp;O stocks ka cash chart. 09:50 par jinki 09:15 se ab tak ki saari poori candle hari (ya saari laal) thi, woh list mein aate hain. Phir 10:25 tak har 5 minute check: pehli ulti candle aate hi "toota" (samay ke saath), list mein rehta hai par fika. 10-min candle 09:15 se gini jaati hai (09:15, 09:25 …), aakhri 10:15–10:25. Bina badlav wali (doji) candle dono taraf chalti hai. Chaal ka filter: 09:15 ke open se 10:25 tak ki chaal (10:25 se pehle: abhi tak ki) 0.5% se kam ya 5% se zyada ho to stock yahan nahi aata, chadhte aur girte dono mein, toote hue bhi; isliye 10:25 se pehle koi stock beech mein aa ya ja sakta hai. 10-min par 09:50 tak sirf 3 candle poori hoti hain, isliye 09:50 ki list lambi hoti hai aur zyaadatar baad mein toot jaate hain; kaam ke woh hain jo 10:25 tak tike. 10:25 ke baad: 2 baje (14:00) ka bhav aur 10:25 se kitna badla, aur 10:25 se abhi (din khatam hone par close) kitna.<br><br>${E((D&&D.note)||'')}</div>`}
 load();
 </script></body></html>

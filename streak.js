@@ -57,6 +57,16 @@ export function dayRecord(date, stocks, nowMin, at = Date.now()) {
     out.tf[tf] = { up: sortRows(up, 'up'), down: sortRows(down, 'down') }; }
   return out;
 }
+// page ka filter (sirf dikhane ke liye, runner ka record nahi badalta): 09:15 ke open se 10:25 tak (10:25 se pehle: abhi tak) ki chaal
+// 0.5% se kam ya 5% se zyada ho to stock list mein nahi aata. Chadhte / girte, tike / toote sab par. Hataye hue ki ginti out mein.
+export const BAND = { lo: 0.5, hi: 5 };
+export const inBand = (r) => fin(r?.mvNow) && Math.abs(r.mvNow) >= BAND.lo && Math.abs(r.mvNow) <= BAND.hi;
+export function bandRec(rec) {
+  if (!rec || !rec.tf) return rec;
+  const tf = {}; for (const [k, t] of Object.entries(rec.tf)) { const up = (t.up || []).filter(inBand), down = (t.down || []).filter(inBand);
+    tf[k] = { ...t, up, down, out: { up: (t.up || []).length - up.length, down: (t.down || []).length - down.length } }; }
+  return { ...rec, tf, band: BAND };
+}
 // runner ko kin stocks ki candles dobara chahiye: jo kisi tf mein abhi bhi lagaatar hain (toote hue ka record pakka ho chuka)
 export const aliveSyms = (rec) => [...new Set(Object.values(rec?.tf || {}).flatMap((t) => [...t.up, ...t.down].filter((r) => r.alive).map((r) => r.s)))];
 export const inRec = (rec) => [...new Set(Object.values(rec?.tf || {}).flatMap((t) => [...t.up, ...t.down].map((r) => r.s)))];
