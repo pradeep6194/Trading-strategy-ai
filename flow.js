@@ -308,13 +308,45 @@ async function predRows(PM, s) {
 }
 const GXC = new Map(); // gamma box: symbol -> { at, v } (2 min cache) ; GXP: symbol -> chal raha Upstox fetch (ek saath aaye requests ek hi call)
 const GXP = new Map();
-async function gexGet(GM, s, now) {
+async function gexGet(GM, s, now, und = null) {
   const c = GXC.get(s); if (c && now - c.at < GM.GEX.cacheMs) return c.v;
   let pr = GXP.get(s);
-  if (!pr) { pr = GM.fetchGex(s, upGet, now).then((v) => ({ s, ...v })).catch((e) => ({ s, error: e.message })).finally(() => GXP.delete(s)); GXP.set(s, pr); }
+  if (!pr) { pr = GM.fetchGex(s, upGet, now, und).then((v) => ({ s, ...v })).catch((e) => ({ s, error: e.message })).finally(() => GXP.delete(s)); GXP.set(s, pr); }
   const v = await pr;
   if (!v.error || v.na) { GXC.set(s, { at: Date.now(), v }); return v; }
   return c ? { ...c.v, stale: v.error } : v; // naya fail: pichhla dikhao, saath mein galti
+}
+// ───────── order flow: search kiya stock (OF_SYMS ke bahar, koi bhi NSE F&O stock). Sirf page khulne par Upstox REST, koi background kaam nahi ─────────
+let OFU = null; // universe (flow_universe: har F&O stock ka near-month future + NSE share), din mein ek baar
+const mockUni = () => ({ list: Object.keys(SECTOR).sort().map((s) => ({ s, nm: s + ' LTD', eq: 'NSE_EQ|' + s, fut: 'NSE_FO|' + s, lot: 500 })) });
+async function ofUniverse(now = Date.now()) {
+  const d = ist(now).date; if (OFU?.u && OFU.d === d) return OFU.u; if (OFU?.p) return OFU.p;
+  const p = (MOCK ? Promise.resolve(mockUni()) : loadUniverse(now)).then((u) => { OFU = { d, u }; return u; })
+    .catch((e) => { OFU = OFU?.u ? { d: OFU.d, u: OFU.u } : null; if (OFU?.u) return OFU.u; throw e; });
+  OFU = { ...(OFU || {}), p }; return p;
+}
+const ofSym = (s) => (typeof s === 'string' && /^[A-Z0-9&-]{1,20}$/.test(s) ? s : null);
+async function ofFind(s) { const x = ofSym(s) && (await ofUniverse()).list.find((y) => y.s === s); if (!x) throw Object.assign(new Error((s || '?') + ' NSE F&O stock list mein nahi mila'), { code: 404 }); return x; }
+const OFR = new Map(); // search stock -> { c, cAt, cOk, daily, dDay, q, qAt, p } (max 12 yaad)
+const mktOpen = (now) => { const dw = new Date(now + 19800e3).getUTCDay(), m = Math.floor(((now + 19800e3) % 864e5) / 60e3); return dw > 0 && dw < 6 && m >= 555 && m <= 931; };
+async function ofRest(OFM, x, now) {
+  let c = OFR.get(x.s); if (!c) { c = { cAt: 0, qAt: 0, dDay: '' }; OFR.set(x.s, c); while (OFR.size > 12) OFR.delete(OFR.keys().next().value); }
+  if (c.p) await c.p.catch(() => {});
+  const open = mktOpen(now), today = ist(now).date;
+  c.p = (async () => {
+    if (MOCK) { if (!c.c || now - c.cAt > 30e3) { const B = OFM.mockBooks(now, [x.s])[0], dj = B.dayJSON(now); c.c = dj.bars.map((a) => a.slice(0, 6)); c.daily = dj.prev ? [[Date.parse(addD(dj.date, -1) + 'T09:15:00+05:30'), 0, dj.prev.h, dj.prev.l, dj.prev.c, 0]] : []; const L = c.c[c.c.length - 1]?.[4] || 1000, tk = 0.05;
+      c.q = { last_price: L, net_change: dj.prev ? +(L - dj.prev.c).toFixed(2) : 0, total_buy_quantity: 412000, total_sell_quantity: 388000, timestamp: new Date(now).toISOString(),
+        depth: { buy: [0, 1, 2, 3, 4].map((i) => ({ price: +(L - (i + 1) * tk).toFixed(2), quantity: 500 * (i + 2), orders: i + 1 })), sell: [0, 1, 2, 3, 4].map((i) => ({ price: +(L + (i + 1) * tk).toFixed(2), quantity: 600 * (i + 1), orders: i + 1 })) } };
+      c.cAt = c.qAt = now; } return; }
+    if (!c.c || now - c.cAt > (c.cOk === today && open ? 30e3 : 10 * 60e3)) {
+      let c1 = await bars1m(x.fut);
+      if (!c1.some((k) => ist(k[0]).date === today)) c1 = candles((await upGet(`/v3/historical-candle/${enc(x.fut)}/minutes/1/${today}/${addD(today, -7)}`)).data?.candles);
+      c.c = c1; c.cAt = now; c.cOk = c1.some((k) => ist(k[0]).date === today) ? today : ''; }
+    if (c.dDay !== today) { c.daily = await daily(x.fut, addD(today, -20), today); c.dDay = today; }
+    if (now - c.qAt > (open ? 4000 : 60e3)) { c.q = (await quotes([x.fut])).get(x.fut) || null; c.qAt = now; }
+  })().finally(() => { c.p = null; });
+  await c.p;
+  return OFM.restBook({ s: x.s, key: x.fut, lot: x.lot, c1m: c.c || [], daily: c.daily || [], q: c.q, now });
 }
 const OFC = new Map(); // order flow: symbol -> { at, day, live } (3 sec cache, Supabase par kam bojh)
 const OFH = new Map(); // purane din: 's|d' -> din ka data (badalta nahi; 24 tak yaad), aur 'days|s' -> taareekhon ki list (60 sec)
@@ -357,7 +389,7 @@ async function pushApi(req, res, p) {
       if (st === 404 || st === 410) await sb.patch('push_subs', q, { fails: 99, updated_at: now }).catch(() => {});
       send(req, res, { ok: st < 300, status: st, ...(st === 404 || st === 410 ? { error: 'is phone ka subscription khatam ho gaya; BAND KARO, phir CHALU KARO' } : st >= 300 ? { error: 'push service ne mana kiya (' + st + ')' } : {}) }, st < 300 ? 200 : 502); return true; }
     send(req, res, { error: 'nahi mila' }, 404);
-  } catch (e) { console.log('[push] galti ' + p + ': ' + e.message); send(req, res, { error: e.message }, 502); }
+  } catch (e) { console.log('[push] galti ' + p + ': ' + e.message); send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
   return true;
 }
 export async function handleFlow(req, res) {
@@ -375,29 +407,48 @@ export async function handleFlow(req, res) {
       else if (SB()) { past = (await ofhGet('vol|past|' + today, 10 * 60e3, async () => sb.select('of_days', 'select=s,d,vol&and=(d.gte.' + since + ',d.lt.' + today + ')&order=d.desc'))) || [];
         td = (await ofhGet('vol|today', 60e3, async () => sb.rpc('of_vol_today'))) || []; }
       send(req, res, { today, at: new Date(now).toISOString(), rows: OFM.volTable(past, td, now) });
-    } catch (e) { OFH.delete('vol|today'); send(req, res, { error: e.message }, 502); }
+    } catch (e) { OFH.delete('vol|today'); send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
+    return true; }
+  if (p === '/api/orderflow/search') { // search icon: saare NSE F&O stock (near-month future). fixed = jo live record hote hain (footprint ke saath)
+    try { const OFM = await import('./orderflow.js'), u = await ofUniverse();
+      send(req, res, { fixed: OFM.OF_SYMS, list: u.list.map((x) => ({ s: x.s, nm: x.nm, lot: x.lot })) });
+    } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/api/orderflow/gex') { // GAMMA box: Upstox option chain se net GEX + zero gamma (gamma.js). Sirf page khulne par, 2 min cache
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
-    try { const GM = await import('./gamma.js'), OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], now = Date.now();
+    try { const GM = await import('./gamma.js'), OFM = await import('./orderflow.js'), qs = q.get('s'), now = Date.now();
+      if (ofSym(qs) && !OFM.OF_SYMS.includes(qs)) { // search kiya F&O stock: uska NSE share (option chain wahi se)
+        const x = await ofFind(qs), und = { key: x.eq, nm: x.s };
+        if (MOCK) { const ex = [istDay(now + 864e5), istDay(now + 8 * 864e5)]; send(req, res, { s: x.s, und: x.s, ...GM.gexOf(ex.map((e) => ({ expiry: e, data: GM.mockChain(1000, e, { flipK: 990, step: 10 }) })), now) }); return true; }
+        if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
+        const v = await gexGet(GM, x.s, now, und); send(req, res, v, v.error && !v.na ? 502 : 200); return true; }
+      const s = OFM.OF_SYMS.includes(qs) ? qs : OFM.OF_SYMS[0];
       if (!GM.GEX_UND[s]) { send(req, res, { s, ...await GM.fetchGex(s, null, now) }); return true; }
       if (MOCK) { const ex = [istDay(now + 864e5), istDay(now + 8 * 864e5)];
         send(req, res, { s, und: GM.GEX_UND[s].nm, ...GM.gexOf(ex.map((e) => ({ expiry: e, data: GM.mockChain(25900, e, { flipK: 25800 }) })), now) }); return true; }
       if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
       const v = await gexGet(GM, s, now); send(req, res, v, v.error && !v.na ? 502 : 200);
-    } catch (e) { send(req, res, { error: e.message }, 502); }
+    } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/api/orderflow/days') { // jis din ka footprint save hai (of_days), naya pehle
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
-    try { const OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], today = istDay();
+    try { const OFM = await import('./orderflow.js'), today = istDay();
+      if (ofSym(q.get('s')) && !OFM.OF_SYMS.includes(q.get('s'))) { send(req, res, { s: q.get('s'), today, days: [] }); return true; } // search stock: purane din save nahi hote
+      const s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0];
       const days = MOCK ? [1, 2, 3, 4, 5, 6, 7].map((i) => istDay(Date.now() - i * 864e5)).filter((d) => ![0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay()))
         : !SB() ? [] : await ofhGet('days|' + s, 60e3, async () => ((await sb.select('of_days', 'select=d&s=eq.' + s + '&order=d.desc&limit=400')) || []).map((r) => r.d));
       send(req, res, { s, today, days: days.filter((d) => d < today) });
-    } catch (e) { send(req, res, { error: e.message }, 502); }
+    } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/api/orderflow') { // runner (flow_paper.js / ofmcx.js) ka likha of_day_/of_live_ padho, hisaab yahan (orderflow.js view). d= purana din (of_days)
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
-    try { const OFM = await import('./orderflow.js'), s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0], now = Date.now(), d = q.get('d') || '';
+    try { const OFM = await import('./orderflow.js'), now = Date.now(), d = q.get('d') || '';
+      if (ofSym(q.get('s')) && !OFM.OF_SYMS.includes(q.get('s'))) { // search kiya stock: REST (footprint nahi)
+        const x = await ofFind(q.get('s'));
+        if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
+        const R = await ofRest(OFM, x, now), V = OFM.view(R.day, R.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') });
+        send(req, res, { ...V, s: x.s, nm: x.nm, syms: OFM.OF_SYMS, rest: true, notes: [OFM.OF_REST_NOTE, ...(V.notes || []).slice(1)], ...(R.past ? { past: true, date: R.day.date } : {}) }); return true; }
+      const s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0];
       if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d < istDay(now)) {
         const day = MOCK ? OFM.mockBooks(Date.parse(d + 'T23:55:00+05:30'), [s])[0].dayJSON(Date.parse(d + 'T23:56:00+05:30'))
           : !SB() ? null : await ofhGet(s + '|' + d, 6 * 3600e3, async () => (await sb.select('of_days', 'select=v&s=eq.' + s + '&d=eq.' + d))?.[0]?.v || null);
@@ -410,11 +461,11 @@ export async function handleFlow(req, res) {
         if (now - c.lAt > 4000) { c.live = (await sb.select('lab_kv', 'select=v&k=eq.of_live_' + s))?.[0]?.v || null; c.lAt = now; } }
       OFC.set(s, c);
       send(req, res, { ...OFM.view(c.day, c.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') }), s, syms: OFM.OF_SYMS });
-    } catch (e) { send(req, res, { error: e.message }, 502); }
+    } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/absorb') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(ABSORB_PAGE); return true; }
   if (p === '/api/absorb') { // absorption + context (FULL) paper record: runner (absorb.js, absorbpaper.yml) ka likha lab_kv absorb_paper
-    let v = null; try { if (MOCK) v = (await import('./absorb.js')).mockAbsorb(+new URLSearchParams((req.url || '').split('?')[1] || '').get('t') || Date.now()); else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.absorb_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+    let v = null; try { if (MOCK) v = (await import('./absorb.js')).mockAbsorb(+new URLSearchParams((req.url || '').split('?')[1] || '').get('t') || Date.now()); else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.absorb_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   if (p === '/predict') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PREDICT_PAGE); return true; }
   if (p === '/api/predict') { // "AI kal ka bhav batata hai" ki jaanch: roz ke close + model ka hisaab (predict.js)
@@ -423,7 +474,7 @@ export async function handleFlow(req, res) {
       if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
       const rows = await predRows(PM, s);
       send(req, res, { s, nm: PM.PRED_SYMS[s].nm, syms: Object.entries(PM.PRED_SYMS).map(([k, v]) => [k, v.nm]), live: !MOCK, ...PM.evaluate(rows, { win: q.get('w'), split: q.get('y') }) });
-    } catch (e) { send(req, res, { error: e.message }, 502); }
+    } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/streak') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(STREAK_PAGE); return true; }
   if (p === '/api/streak') { // lagaatar candle: runner (flow_paper.js) ka likha lab_kv stk_<din>. d= purana din
@@ -436,7 +487,7 @@ export async function handleFlow(req, res) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !days.includes(d)) d = days[0] || today;
       const get = async () => (await sb.select('lab_kv', 'select=v&k=eq.stk_' + d))?.[0]?.v || null;
       const rec = d < today ? await ofhGet('stk|' + d, 6 * 3600e3, get) : await get();
-      send(req, res, { days, rec, note: STM.STK_NOTE }); } catch (e) { send(req, res, { error: e.message }, 502); }
+      send(req, res, { days, rec, note: STM.STK_NOTE }); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/ranks') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(RANKS_PAGE); return true; }
   if (p === '/churn' || p === '/churn-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(CHURN_PAGE); return true; }
@@ -446,18 +497,18 @@ export async function handleFlow(req, res) {
     if (MOCK) { if (!S.date) mockInit(Date.now()); send(req, res, mockPrev()); return true; }
     if (S.date && PV.for !== S.date && !PV.busy && S.phase === 'ready') PV.busy = loadPrev().catch(() => {}).finally(() => { PV.busy = null; });
     send(req, res, PV.for === S.date && PV.m ? { pd: PV.pd, for: PV.for, m: PV.m } : { pending: true }); return true; }
-  if (p === '/api/flow/optpaper') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), FO = await import('./flow_opt.js'); v = FP.reportOf(FO.mockOptTrades(), Date.now(), { rules: FO.OPT_RULES }); } else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+  if (p === '/api/flow/optpaper') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), FO = await import('./flow_opt.js'); v = FP.reportOf(FO.mockOptTrades(), Date.now(), { rules: FO.OPT_RULES }); } else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/churn') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), CH = await import('./flow_churn.js'); v = { ...FP.reportOf(FP.mockTrades(), Date.now(), { rules: CH.CH_RULES }), churn: CH.mockChurn() }; }
-      else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_churn_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+      else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_churn_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/churnopt') { let v = null; try { if (MOCK) { const FP = await import('./flow_paper.js'), FO = await import('./flow_opt.js'), CH = await import('./flow_churn.js'); v = { ...FP.reportOf(FO.mockOptTrades(), Date.now(), { rules: CH.CH_OPT_RULES }), churn: { ...CH.mockChurn(), rules: CH.CH_OPT_RULES } }; }
-      else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_churn_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+      else if (SB()) v = (await sb.select('lab_kv', 'select=v&k=eq.flow_churn_opt_paper'))?.[0]?.v; } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   if (p === '/api/flow/ranks') { let v = null; try { if (MOCK) v = (await import('./flow_ranks.js')).mockRanks();
-      else if (SB()) { const RKM = await import('./flow_ranks.js'), j = (await sb.select('lab_kv', 'select=v&k=eq.flow_rank_log'))?.[0]?.v; if (j) v = RKM.rankView(RKM.rankLog(j, Date.parse(j.d + 'T12:00:00+05:30'))); } } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+      else if (SB()) { const RKM = await import('./flow_ranks.js'), j = (await sb.select('lab_kv', 'select=v&k=eq.flow_rank_log'))?.[0]?.v; if (j) v = RKM.rankView(RKM.rankLog(j, Date.parse(j.d + 'T12:00:00+05:30'))); } } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); return true; }
     send(req, res, v || { empty: true }); return true; }
-  if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, 502); return true; }
+  if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   const m = p.match(/^\/api\/flow\/s\/([^/]+)$/);
   if (m) { const d = detail(decodeURIComponent(m[1])); send(req, res, d || { error: 'stock nahi mila / data abhi load ho raha hai' }, d ? 200 : 404); return true; }

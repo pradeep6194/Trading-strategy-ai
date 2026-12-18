@@ -74,8 +74,8 @@ export function gexOf(raw, now = Date.now()) {
 }
 // network: upGet = flow.js upGet (Upstox, token wala). Expiry list din mein ek baar (EXP cache).
 const EXP = new Map();
-export async function fetchGex(s, upGet, now = Date.now()) {
-  const u = GEX_UND[s]; if (!u) return { na: true, error: s + ' ke liye gamma nahi: sirf NSE (NIFTY, BANKNIFTY, HDFCBANK, RELIANCE, ICICIBANK). MCX ka option chain yahan nahi aata.' };
+export async function fetchGex(s, upGet, now = Date.now(), und = null) { // und = search kiye F&O stock ka { key: NSE_EQ|..., nm }
+  const u = und || GEX_UND[s]; if (!u) return { na: true, error: s + ' ke liye gamma nahi: sirf NSE (NIFTY, BANKNIFTY, HDFCBANK, RELIANCE, ICICIBANK). MCX ka option chain yahan nahi aata.' };
   const today = new Date(now + 19800e3).toISOString().slice(0, 10);
   let ex = EXP.get(s); if (!ex || ex.d !== today) {
     const c = (await upGet(`/v2/option/contract?instrument_key=${encodeURIComponent(u.key)}`)).data || [];

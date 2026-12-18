@@ -217,4 +217,21 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
   const cvf = src ? new Function('$', 'window', src + ';return cv;')(() => el, { devicePixelRatio: 2.625 }) : null, hs = cvf ? [1, 2, 3, 4].map(() => cvf('#ch')[2]) : [];
   ok(hs.length === 4 && hs.every((h) => h === 480) && el.style.height === '480px' && el.height === 1260, 'page: dpr 2.6 par 4 refresh ke baad bhi chart 480px (pehle har refresh guna hota tha)');
 }
+// search kiya stock (fixed list ke bahar): REST se day/live, footprint nahi
+{ const now = Date.parse('2026-12-18T11:00:00+05:30'), d0 = Date.parse('2026-12-18T09:15:00+05:30'), y0 = Date.parse('2026-12-17T09:15:00+05:30');
+  const c1m = [...[0, 1, 2].map((i) => [y0 + i * 60e3, 800, 801, 799, 800, 100, 0]), ...Array.from({ length: 90 }, (_, i) => [d0 + i * 60e3, 805 + i * 0.1, 805.4 + i * 0.1, 804.8 + i * 0.1, 805.2 + i * 0.1, 1000 + i, 5])];
+  const daily = [[Date.parse('2026-12-16T00:00:00+05:30'), 790, 795, 785, 792, 1e6], [Date.parse('2026-12-17T00:00:00+05:30'), 792, 810, 790, 801.5, 1e6], [Date.parse('2026-12-18T00:00:00+05:30'), 805, 815, 804, 814, 1e6]];
+  const q = { last_price: 814.2, net_change: 12.7, total_buy_quantity: 5000, total_sell_quantity: 4000, timestamp: '2026-12-18T11:00:00+05:30', depth: { buy: [{ price: 814.15, quantity: 300 }, { price: 814.1, quantity: 200 }], sell: [{ price: 814.25, quantity: 250 }] } };
+  const R = O.restBook({ s: 'SBIN', key: 'NSE_FO|X', lot: 750, c1m, daily, q, now }), V = O.view(R.day, R.live, { tf: 5 });
+  ok(!R.past && R.day.date === '2026-12-18' && R.day.bars.length === 90 && R.day.prev.h === 810 && R.day.prev.c === 801.5 && R.day.bars.every((b) => b[8] === null), 'restBook: aaj ki candles, pichla din daily se (aaj wala nahi), footprint null');
+  ok(R.live.px === 814.2 && R.live.cp === 801.5 && R.live.bid === 814.15 && R.live.ask === 814.25 && R.live.lvl[0][1] === 300 && R.live.lvl[1][3] === 0 && R.live.dep.length === 1, 'restQuote: depth 5 level, prev close = ltp - net_change');
+  ok(V.s === 'SBIN' && V.bars.length === 18 && V.fp.every((f) => f[1] === null) && V.abs.length === 0 && V.lv.some((l) => l.k === 'POC') && V.lv.some((l) => l.k === 'PDH' && l.p === 810) && V.px === 814.2, 'view: REST stock par chart + levels, absorption/footprint khaali');
+  const W = O.restBook({ s: 'SBIN', key: 'NSE_FO|X', lot: 750, c1m: c1m.slice(0, 3), daily, q, now: Date.parse('2026-12-19T11:00:00+05:30') });
+  ok(W.past && W.day.date === '2026-12-17' && W.live === null && W.day.prev.c === 792 && W.day.bars.length === 3, 'restBook: aaj candle nahi (bazaar band) to aakhri session, live nahi');
+  ok(O.restQuote(null) === null && O.restQuote({ last_price: 0 }) === null, 'restQuote: khaali quote = null');
+  const fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
+  ok(/'\/api\/orderflow\/search'/.test(fl) && /ofFind\(q\.get\('s'\)\)/.test(fl) && /\^\[A-Z0-9&-\]\{1,20\}\$/.test(fl) && /e\.code === 404 \? 404 : 502/.test(fl), 'Render: search list, sirf F&O list ka symbol (warna 404)');
+  ok(/gexGet\(GM, x\.s, now, und\)/.test(fl) && /und = \{ key: x\.eq, nm: x\.s \}/.test(fl), 'Render: search stock ka gamma uske NSE share ke option chain se');
+  ok(/data-q="1"/.test(pg) && /fetch\('\/api\/orderflow\/search'\)/.test(pg) && /function pickSym\(s\)/.test(pg) && /of_recent/.test(pg) && /id="sqi"/.test(pg), 'page: 🔍 button, search list, aakhri 3 yaad');
+}
 console.log(`test-of: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

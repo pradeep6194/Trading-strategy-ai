@@ -223,6 +223,30 @@ export function view(day, live, o = {}) {
   };
 }
 
+// ───────────────────────── search kiya stock (fixed list ke bahar): REST se ─────────────────────────
+// Live runner sirf OF_SYMS record karta hai. Baaki NSE F&O stock ke liye Render page khulne par Upstox REST se laata hai:
+// near-month future ki 1-min candles (aaj, ya bazaar band ho to aakhri session), pichhle din ka H/L/C, aur ek full quote (5 level depth).
+// Kharid/bikri ka bantwara nahi milta (footprint, delta, absorption khaali); chart, profile, levels, TPO, depth, gamma chalte hain.
+export const OF_REST_NOTE = 'Yeh stock live record nahi hota (footprint sirf upar ke fixed buttons ka). Yahan Upstox REST se 1-min candles + depth hai: kharid/bikri ka bantwara nahi, isliye footprint, delta aur absorption khaali hain. Chart, key levels, volume profile, TPO, depth aur gamma chalte hain.';
+// q = Upstox /v2/market-quote/quotes ka ek item (full). Lauta: page ke live jaisa chhota hissa.
+export function restQuote(q) {
+  if (!q || !(q.last_price > 0)) return null;
+  const B = q.depth?.buy || [], S = q.depth?.sell || [], lvl = [0, 1, 2, 3, 4].map((i) => [r2(B[i]?.price) || 0, B[i]?.quantity || 0, r2(S[i]?.price) || 0, S[i]?.quantity || 0]);
+  const cp = fin(q.net_change) ? r2(q.last_price - q.net_change) : r2(q.ohlc?.close) || null, t = Date.parse(q.timestamp || '') || null;
+  return { px: r2(q.last_price), bid: lvl[0][0] || null, ask: lvl[0][2] || null, lvl: lvl.some((l) => l[1] || l[3]) ? lvl : null, bq: q.total_buy_quantity || 0, aq: q.total_sell_quantity || 0, cp, qt: t };
+}
+// c1m = flow.js candles [t,o,h,l,c,v,oi] (koi bhi din), daily = roz ki candles (pichla din). Lauta { day, live } jo view() samajhta hai.
+export function restBook({ s, key, lot = 1, c1m = [], daily = [], q = null, now = Date.now() }) {
+  const today = istDate(now), dates = [...new Set(c1m.map((c) => istDate(c[0])))].sort(), date = dates.includes(today) ? today : dates[dates.length - 1] || today;
+  const bars = c1m.filter((c) => istDate(c[0]) === date && c[5] > 0).map((c) => [c[0], r2(c[1]), r2(c[2]), r2(c[3]), r2(c[4]), Math.round(c[5]), 0, 0, null, 0, 0]);
+  const pd = daily.filter((c) => istDate(c[0]) < date).sort((a, b) => a[0] - b[0]).pop(), prev = pd ? { h: r2(pd[2]), l: r2(pd[3]), c: r2(pd[4]) } : null;
+  const Q = restQuote(q), px = Q?.px || (bars.length ? bars[bars.length - 1][4] : null), step = px ? rowStep(px) : 1, at = new Date(now).toISOString();
+  const day = { v: 1, s, key, lot, step, date, prev, at, bars, rest: true };
+  const live = date === today && Q ? { v: 1, s, key, lot, step, date, at, qt: Q.qt, px: Q.px, bid: Q.bid, ask: Q.ask, lvl: Q.lvl, bq: Q.bq, aq: Q.aq, cp: Q.cp || prev?.c || null,
+    cur: [], dep: Q.lvl ? [[now, Q.lvl, Q.bq, Q.aq]] : [], big: [], ticks: 0, trades: 0 } : null;
+  return { day, live, past: date !== today };
+}
+
 // ───────────────────────── aam volume (aathon symbol, lots mein) ─────────────────────────
 // Din ke bars se 5-min IST bucket mein lots. Database mein yahi SQL of_volq() karta hai (of_days.vol, of_vol_today()); yeh JS MOCK aur test ke liye.
 export function volQ(day) {
