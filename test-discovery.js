@@ -53,7 +53,7 @@ console.log('diagnosis ok:', adv.length, 'advice lines');
 if (SPACE !== spaceSize()) { console.log('FAIL: SPACE', SPACE, spaceSize()); process.exit(1); }
 { const seenI = new Uint8Array(SPACE), seenH = new Set();
   for (let c = 0; c < SPACE; c++) { const i = permuted(c); if (seenI[i]) { console.log('FAIL: permutation repeat', c); process.exit(1); } seenI[i] = 1; }
-  for (let i = 0; i < SPACE; i += 7) { const sp = specAt(i), h = hash(sp); if (seenH.has(h) || sp.atoms.length < 2) { console.log('FAIL: specAt', i); process.exit(1); } seenH.add(h); }
+  for (let i = 0, step = Math.max(7, Math.floor(SPACE / 300000)) | 1; i < SPACE; i += step) { const sp = specAt(i), h = hash(sp); if (seenH.has(h) || sp.atoms.length < 2) { console.log('FAIL: specAt', i); process.exit(1); } seenH.add(h); }
   console.log('enumeration ok:', SPACE, 'specs'); }
 console.log('experiments', runs, 'ms/exp', ((Date.now() - t0) / runs).toFixed(1), 'blocks used', keys.size, JSON.stringify(stages));
 console.log(passed ? 'FAIL: random data pe candidate stability tak pass hua' : 'OK: random data pe discovery sab reject');

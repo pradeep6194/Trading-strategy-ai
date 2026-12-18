@@ -30,8 +30,9 @@ const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,5
  gapdn:[.01,.02],tom:[25,28],dow:[1,5],rsi2:[5,10],volcon:[.7,.8],crossup:[50,200],off52:[.6,.75],
  squeeze:[.6,.75],hl:[3,4],engulf:[0],fthru:[0],gapfill:[.005,.01],upstreak:[3,5],vixfall:[.05,.08],quiet:[.5,.7],
  below:[10,20,50],lowclose:[.2,.3],wr:[1.5,2],nup:[.005,.01],ndn:[.005,.01],ext:[.05,.1],outside:[0],ll:[10,20]};
-// Cycle s7: sirf woh combinations jinme kam se kam ek NAYA (v7) block ho. Purane combos s3-s6 mein poore dekhe ja chuke;
+// Cycle s8: sirf 4-block combinations. 2 aur 3 block wale saare combos s3-s7 mein poore dekhe ja chuke;
 // unhe dobara chalana = wahi data dobara khodna. Har naya cycle validation looks badhata hai, to pass ka bar (t) aur sakht hota hai.
+// NEWK = sabse naye (v7) blocks, sirf test-discovery.js ki sanity jaanch ke liye.
 export const NEWK=new Set(['below','lowclose','wr','nup','ndn','ext','outside','ll']);
 const EX={stopATR:[1.5,2,3],targetATR:[2,3,5],hold:[5,10,20]};
 export const hash=sp=>createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0,10);
@@ -39,9 +40,12 @@ export const atomsOf=sp=>sp.atoms.map(a=>a.k+':'+a.v).join('|'),exOf=e=>`${e.sto
 export function sample(R,w={}){const ks=Object.keys(A),n=R()<.3?2:3,at=[];
  while(at.length<n){const left=ks.filter(k=>!at.some(x=>x.k===k));let r=R()*left.reduce((s,k)=>s+(w[k]||1),0),k=left[left.length-1];for(const c of left){r-=w[c]||1;if(r<=0){k=c;break}}at.push({k,v:pick(PV[k],R)})}
  at.sort((a,b)=>a.k<b.k?-1:1);return{atoms:at,exit:{stopATR:pick(EX.stopATR,R),targetATR:pick(EX.targetATR,R),hold:pick(EX.hold,R)}}}
-// Kitne unique specs possible hain (2 ya 3 blocks x values x exits)
-export function spaceSize(){const ks=Object.keys(PV),m=ks.map(k=>PV[k].length),nw=ks.map(k=>NEWK.has(k)),ex=EX.stopATR.length*EX.targetATR.length*EX.hold.length;let s2=0,s3=0;
- for(let a=0;a<m.length;a++)for(let b=a+1;b<m.length;b++){if(nw[a]||nw[b])s2+=m[a]*m[b];for(let c=b+1;c<m.length;c++)if(nw[a]||nw[b]||nw[c])s3+=m[a]*m[b]*m[c]}return(s2+s3)*ex}
+// Ek saath kabhi sach na hone wale blocks (jaise Nifty 50-SMA ke upar AUR neeche): aise combo kabhi signal nahi dete, unhe chhodo.
+export const CLASH=[['mkt','mktdn'],['rsilo','rsihi'],['nup','ndn'],['vixdn','vixhi'],['inside','outside'],['dn','upstreak'],['gap','gapdn'],['gap','gapfill']];
+export const clash=ks=>CLASH.some(([a,b])=>ks.includes(a)&&ks.includes(b));
+// Kitne unique specs possible hain (4 blocks x values x exits), clash wale combos chhodkar
+export function spaceSize(){const ks=Object.keys(PV),m=ks.map(k=>PV[k].length),ex=EX.stopATR.length*EX.targetATR.length*EX.hold.length;let s4=0;
+ for(let a=0;a<m.length;a++)for(let b=a+1;b<m.length;b++)for(let c=b+1;c<m.length;c++)for(let d=c+1;d<m.length;d++)if(!clash([ks[a],ks[b],ks[c],ks[d]]))s4+=m[a]*m[b]*m[c]*m[d];return s4*ex}
 const cache=new Map();
 export function signals(D,sp){const out={};for(const s in D.S){const x=D.S[s],g=new Uint8Array(D.cal.length);
  const ar=sp.atoms.map(a=>{const key=`${a.k}|${a.v}|${s}`;let v=cache.get(key);if(!v){v=new Uint8Array(D.cal.length);for(let i=1;i<v.length;i++)v[i]=A[a.k](D,x,a.v,i)?1:0;cache.set(key,v)}return v});
@@ -121,10 +125,10 @@ async function lockboxPhase(D){const{N,lb}=span(D),lbFrom=D.cal[lb],FL=await fam
 //    na ki saare screen specs par (jinhone validation data kabhi dekha hi nahi). Power test: test-power.js.
 // 3) LOCKBOX: family-level, ek window mein ek baar. Cycle tab tak dobara nahi chalta jab tak VER na badle ya
 //    ~6 mahine naya data (naya unseen lockbox window) na aa jaaye. Usse zyada chalana = same data ko baar baar khodna.
-export const VER='s7'; // s7: naye v7 blocks (below, lowclose, wr, nup, ndn, ext, outside, ll). s6: naye v6 blocks (squeeze, hl, engulf, fthru, gapfill, upstreak, vixfall, quiet). s5: t ab hafte-wise clustered (ek event ke saath jude trades = ek observation) // engine/universe/gates badlein to badlo: poora cycle naye sire se
+export const VER='s8'; // s8: sirf 4-block combinations (clash wale chhodkar). s7: naye v7 blocks (below, lowclose, wr, nup, ndn, ext, outside, ll). s6: naye v6 blocks (squeeze, hl, engulf, fthru, gapfill, upstreak, vixfall, quiet). s5: t ab hafte-wise clustered (ek event ke saath jude trades = ek observation) // engine/universe/gates badlein to badlo: poora cycle naye sire se
 const KEYS=Object.keys(PV).sort(),EXL=[];for(const s of EX.stopATR)for(const t of EX.targetATR)for(const h of EX.hold)EXL.push({stopATR:s,targetATR:t,hold:h});
-const COMBOS=[];{let off=0;const add=ks=>{if(!ks.some(k=>NEWK.has(k)))return;const size=ks.reduce((p,k)=>p*PV[k].length,1)*EXL.length;COMBOS.push({ks,off,size});off+=size};
- for(let a=0;a<KEYS.length;a++)for(let b=a+1;b<KEYS.length;b++){add([KEYS[a],KEYS[b]]);for(let c=b+1;c<KEYS.length;c++)add([KEYS[a],KEYS[b],KEYS[c]])}}
+const COMBOS=[];{let off=0;const add=ks=>{if(clash(ks))return;const size=ks.reduce((p,k)=>p*PV[k].length,1)*EXL.length;COMBOS.push({ks,off,size});off+=size};
+ for(let a=0;a<KEYS.length;a++)for(let b=a+1;b<KEYS.length;b++)for(let c=b+1;c<KEYS.length;c++)for(let d=c+1;d<KEYS.length;d++)add([KEYS[a],KEYS[b],KEYS[c],KEYS[d]])}
 export const SPACE=COMBOS.reduce((s,c)=>s+c.size,0);
 export function specAt(idx){let lo=0,hi=COMBOS.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(COMBOS[m].off<=idx)lo=m;else hi=m-1}
  const C=COMBOS[lo];let r=idx-C.off;const exit=EXL[r%EXL.length];r=Math.floor(r/EXL.length);
