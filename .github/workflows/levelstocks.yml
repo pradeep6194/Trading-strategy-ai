@@ -1,0 +1,19 @@
+name: level-stocks-test
+# BACKTEST ONLY. Pradeep (18 Dec): no. 1 aur 1R stocks par kaisa chalega. Sirf branch claude/level-stocks-test par push se; main ko nahi chhoota, kuch save nahi karta.
+on:
+  push:
+    branches: [claude/level-stocks-test]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node stock_levels.js 20
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}

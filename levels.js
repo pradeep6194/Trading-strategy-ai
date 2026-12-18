@@ -429,3 +429,6 @@ if (process.argv[1]?.split('/').pop() === 'levels.js') {
   const run = m === 'variant' ? async () => variantTest(+process.argv[3] || 20) : m === 'conv' ? async () => { const { sb } = await import('./sb.js'); await convTrial(+process.argv[3] || 5); await syncCard(sb); } : m === 'backtest' ? async () => { const { sb } = await import('./sb.js'); await backtest(+process.argv[3] || 20); await syncCard(sb); } : m === 'card' ? async () => syncCard((await import('./sb.js')).sb) : live;
   run().catch((e) => { console.error(e); process.exit(1); });
 }
+
+// ── sirf test branch claude/level-stocks-test: stock_levels.js ke liye andar ke helper ──
+export const _lv = { dayCtx, dayBars };
