@@ -1,0 +1,25 @@
+name: stock-755-test
+# PAPER ONLY. Pradeep (18 Dec): "755 ko stocks pr try karo". Sirf branch claude/stock-755-test par push se chalta hai; main ko nahi chhoota.
+on:
+  push:
+    branches: [claude/stock-755-test]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test-stock755.mjs
+      - run: node --max-old-space-size=6144 stock_755.js 140 | tee out.txt
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock755
+          path: out.txt
+          retention-days: 7
