@@ -73,6 +73,7 @@ export function simDay(bars, L, z, lot, { live = false, gate = null, vr = null, 
           let cv = null; if (gate) { const g = gate(dir, b[0] + 60e3); if (!g.ok) { p.e.st = 'conv: ' + g.why; continue; } cv = cvOf(g.c); }
           const tg = LV.filter((l) => dir * (l.p - entry) >= R.minR * risk).sort((a, c) => Math.abs(a.p - entry) - Math.abs(c.p - entry))[0];
           open = { dir, entry, stop, risk, tgt: tg ? tg.p : entry + dir * R.capR * risk, tgtT: tg ? tg.t : R.capR + 'R', lvl: p.lvl, ext: p.ext, hv: p.hv, hvAt: p.at, at: b[0], cv }; nDay++; p.e.st = 'entry';
+          if (vr?.tgtR) { open.tgt = entry + dir * vr.tgtR * risk; open.tgtT = vr.tgtR + 'R'; } // sirf test branch: target zabardasti N guna door
           // vr.rev (no. 1R, 18 Dec, user ki maang): wahi setup, par ulta trade. Purana stop = naya target, purana target = naya stop.
           if (vr?.rev) { const e2 = b[4] * (1 - dir * R.slip), o = open; open = { ...o, dir: -dir, entry: e2, stop: o.tgt, tgt: o.stop, risk: Math.abs(o.tgt - e2), tgtT: 'purana stop' }; }
           for (const q of pend) q.e.st = 'chhoda'; pend.length = 0; break; } }

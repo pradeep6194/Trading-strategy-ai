@@ -1,7 +1,8 @@
 // PAPER/BACKTEST ONLY, sirf branch claude/level-stocks-test. Pradeep (18 Dec): "Ye stocks me kesha performance degi" (no. 1 aur 1R).
 // 10 stock futures (front contract, 1 lot), pichhle N din, wahi simDay. Index ke level/buffer bhav ke anupaat mein (NIFTY ke hisaab se).
 // Kuch bhi Supabase mein nahi likhta; nateeja log mein "RESULT {json}".
-import { stats, LV_STRATS, masters, _int, _lv } from './levels.js';
+import { stats, LV_STRATS, masters, simDay, _int, _lv } from './levels.js';
+import { GRID, key } from './worse_levels.js';
 import { eqCost } from './flow_paper.js';
 const { futsOf, idxDays, dt, addD } = _int, { dayCtx, dayBars } = _lv;
 export const STOCKS = ['RELIANCE', 'HDFCBANK', 'ICICIBANK', 'INFY', 'TCS', 'SBIN', 'AXISBANK', 'KOTAKBANK', 'LT', 'BHARTIARTL'];
@@ -36,7 +37,10 @@ export function sized(T, lev = 1, cap = CAP, costFn = eqCost) {
   return { lev, ...A, winPct: out.length ? Math.round((100 * A.win) / out.length) : null, retPct: +((100 * net) / cap).toFixed(1), costPer: out.length ? Math.round(A.cost / out.length) : null, maxDD: Math.round(dd), maxDDPct: +((100 * dd) / cap).toFixed(1), end: Math.round(eq),
     bySym: Object.fromEntries(STOCKS.map((s) => [s, agg(out.filter((t) => t.s === s))])) };
 }
-const ONLY = (process.env.STRATS || 's1,s1r').split(','), strats = () => LV_STRATS.filter((S) => ONLY.includes(S.st));
+const ONLY = (process.env.STRATS || 's1,s1r').split(',');
+// GRID=1 (18 Dec, "us se bhi bura ... stocks pr"): no. 1 ke versions, stop paas (bufX) aur target door (tgtR), har ek ulta bhi.
+const strats = () => process.env.GRID ? GRID.flatMap((v) => [false, true].map((rev) => ({ st: key(v) + (rev ? '_rev' : ''), sim: (b, L, z, lot) => simDay(b, L, z, lot, { vr: { bufX: v.bufX, tgtR: v.tgtR, rev } }) })))
+  : LV_STRATS.filter((S) => ONLY.includes(S.st));
 export async function run(nDays = 20) {
   const today = dt(Date.now()), M = await masters(), T = [], per = {};
   for (const s of STOCKS) {
