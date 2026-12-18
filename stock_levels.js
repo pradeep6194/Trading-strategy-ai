@@ -2,6 +2,7 @@
 // 10 stock futures (front contract, 1 lot), pichhle N din, wahi simDay. Index ke level/buffer bhav ke anupaat mein (NIFTY ke hisaab se).
 // Kuch bhi Supabase mein nahi likhta; nateeja log mein "RESULT {json}".
 import { stats, LV_STRATS, masters, _int, _lv } from './levels.js';
+import { eqCost } from './flow_paper.js';
 const { futsOf, idxDays, dt, addD } = _int, { dayCtx, dayBars } = _lv;
 export const STOCKS = ['RELIANCE', 'HDFCBANK', 'ICICIBANK', 'INFY', 'TCS', 'SBIN', 'AXISBANK', 'KOTAKBANK', 'LT', 'BHARTIARTL'];
 const NIFTY = { px: 25900, bin: 5, tol: 6, buf: 3 };
@@ -11,6 +12,19 @@ export function zOf(s, F, px) {
   const ks = [...new Set(F.filter((x) => (x.instrument_type === 'CE') && Math.abs(+x.strike_price / px - 1) < 0.1).map((x) => +x.strike_price))].sort((a, b) => a - b);
   let step = Infinity; for (let i = 1; i < ks.length; i++) { const g = +(ks[i] - ks[i - 1]).toFixed(2); if (g > 0 && g < step) step = g; }
   return { s, idx: fut?.underlying_key, seg: 'NSE_FO', mst: 'NSE', us: s, bin: rnd(NIFTY.bin * k), tol: rnd(NIFTY.tol * k), buf: rnd(NIFTY.buf * k), step: Number.isFinite(step) ? step : 10, band: 0.08 };
+}
+
+// ₹1,00,000 capital (Pradeep, 18 Dec). Itne mein stock futures ka 1 lot nahi aata, isliye stock ka intraday cash (MIS) maana:
+// qty = floor(capital x leverage / entry bhav), ek waqt mein ek hi position (sab 10 stock mila kar), kharcha eqCost (intraday equity).
+export const CAP = 100000;
+export function sized(T, lev = 1, cap = CAP) {
+  const X = T.slice().sort((a, b) => a.atMs - b.atMs), out = []; let freeAt = 0, eq = cap, peak = cap, dd = 0;
+  for (const t of X) { if (t.atMs < freeAt) continue; const qty = Math.floor((cap * lev) / t.entry); if (qty < 1) continue;
+    const dir = t.side === 'long' ? 1 : -1, gross = dir * (t.exit - t.entry) * qty, cost = eqCost((dir > 0 ? t.entry : t.exit) * qty, (dir > 0 ? t.exit : t.entry) * qty), net = gross - cost;
+    eq += net; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); freeAt = t.xMs; out.push({ ...t, qty, gross, cost, net }); }
+  const sum = (k) => Math.round(out.reduce((a, t) => a + t[k], 0)), net = sum('net');
+  return { lev, n: out.length, win: out.filter((t) => t.net > 0).length, winPct: out.length ? Math.round((100 * out.filter((t) => t.net > 0).length) / out.length) : null, gross: sum('gross'), cost: sum('cost'), net, retPct: +((100 * net) / cap).toFixed(1), maxDD: Math.round(dd), maxDDPct: +((100 * dd) / cap).toFixed(1), end: Math.round(eq),
+    bySym: Object.fromEntries(STOCKS.map((s) => { const Y = out.filter((t) => t.s === s); return [s, [Y.length, Math.round(Y.reduce((a, t) => a + t.net, 0))]]; })) };
 }
 const strats = () => LV_STRATS.filter((S) => S.st === 's1' || S.st === 's1r');
 export async function run(nDays = 20) {
@@ -28,7 +42,7 @@ export async function run(nDays = 20) {
     } catch (e) { if (/401/.test(e.message)) throw e; per[s] = { err: e.message.slice(0, 160) }; console.log(s, 'fail', e.message); } }
   const sm = (X) => { const x = stats(X); return { n: x.n, win: X.filter((t) => t.net > 0).length, gross: Math.round(X.reduce((a, t) => a + t.gross, 0)), cost: Math.round(X.reduce((a, t) => a + t.cost, 0)), net: Math.round(X.reduce((a, t) => a + t.net, 0)), pf: x.pf }; };
   const ds = [...new Set(T.map((t) => t.d))].sort(), out = { from: ds[0], to: ds.at(-1), per };
-  for (const S of strats()) { const X = T.filter((t) => t.st === S.st); out[S.st] = { all: sm(X), bySym: Object.fromEntries(STOCKS.map((s) => [s, sm(X.filter((t) => t.s === s))])) }; }
+  for (const S of strats()) { const X = T.filter((t) => t.st === S.st); out[S.st] = { all: sm(X), bySym: Object.fromEntries(STOCKS.map((s) => [s, sm(X.filter((t) => t.s === s))])), cap1: sized(X, 1), cap5: sized(X, 5) }; }
   console.log('RESULT ' + JSON.stringify(out)); return out;
 }
 if (process.argv[1]?.endsWith('stock_levels.js')) run(+process.argv[2] || 20).catch((e) => { console.error(e); process.exit(1); });
