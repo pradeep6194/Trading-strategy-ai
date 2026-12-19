@@ -1,0 +1,31 @@
+name: bar5-fetch
+# PAPER RESEARCH ONLY: 218 F&O stocks ke 1-min (Dec 2025 se) -> 5-min candles -> branch edge-data/bar5. Koi order nahi.
+# Sirf edge-research branch par edge/bar5run.txt ya is file ke push se chalta hai. Adhoora chhoota to dobara chalne par wahin se aage.
+on:
+  push:
+    branches: [edge-research]
+    paths: [edge/bar5run.txt, .github/workflows/bar5fetch.yml]
+concurrency: { group: bar5fetch, cancel-in-progress: false }
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Fetch stocks, save 5-min bars
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 -b edge-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/d
+          cd /tmp/d && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && mkdir -p bar5 && cd -
+          save() { cp /tmp/log.txt /tmp/d/bar5/_log.txt 2>/dev/null; (cd /tmp/d && git add bar5 && git commit -qm "bar5 $(ls bar5 | wc -l)" && (git push -q origin edge-data || (sleep 30; git push -q origin edge-data))) || true; }
+          node edge/bar5fetch.js /tmp/d/bar5 > /tmp/log.txt 2>&1 &
+          P=$!
+          while kill -0 $P 2>/dev/null; do sleep 600; tail -2 /tmp/log.txt; save; done
+          wait $P || echo "node exit $?"
+          cat /tmp/log.txt | tail -40
+          save
