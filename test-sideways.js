@@ -46,6 +46,17 @@ const v = K.view(rec, 750);
 ok(v.till === 750 && v.phase === 'done' && v.rows.length === 2 && v.rows[0].rng <= v.rows[1].rng && v.rows.find((r) => r.s === 'CUB').after.brk === 'up', 'view: 12:30, range ke kram mein');
 ok(K.view(rec, 999).till === 750 && K.view(K.dayRec('d', [{ s: 'CUB', c5: CUB.slice(0, 22) }], 662), 750).phase === 'live', 'view: galat samay = 12:30; 11:02 par live');
 
+// roz ki range (ATR) se tulna
+const dl = [['2026-12-04', 102, 98, 100], ['2026-12-07', 101, 99, 100], ['2026-12-08', 103, 97, 100], ['2026-12-09', 102, 100, 100], ['2026-12-10', 101, 100, 100], ['2026-12-18', 150, 50, 100]];
+ok(K.atrOf(dl, '2026-12-18') === 3 && K.atrOf(dl, '2026-12-09') === null, 'atrOf: din se pehle ke din ka average (18 Dec wala nahi gina); 5 se kam din = null');
+const recA = K.dayRec('2026-12-18', [{ s: 'CUB', c5: CUB }, { s: 'TRND', c5: mk((j) => 100 + j * 0.045) }], 930, 1, { CUB: 3.32 }), vA = K.view(recA, 750), cq = vA.rows.find((r) => r.s === 'CUB');
+ok(cq.atr === 3.32 && near(cq.q, 50, 0.2) && vA.rows[0].s === 'CUB' && vA.rows[1].q === null, 'view: q = range / roz ki range %; q wale pehle');
+ok(K.isSide(cq, 2, 0.5, 50) && !K.isSide(cq, 2, 0.5, 40) && K.isSide(cq, -1, -1, -1) && !K.isSide(vA.rows[1], -1, -1, 50), 'isSide: roz ki range ki had; q na ho to us had mein nahi');
+const late = K.statOf([...CUB.slice(0, 74).map((k) => [...k]), [T0 + 74 * 300e3, 207, 300, 207, 300, 1]], 750, 930);
+ok(late.after.brkAt === '13:20', 'todna 15:30 se pehle ki candle se');
+const flat = K.statOf([...mk((j) => 100 + (j % 2) * 0.3), [T0 + 75 * 300e3, 100, 120, 100, 120, 1]], 750, 930);
+ok(flat.after.brk === null && flat.after.last === 120, '15:30 ke baad ki closing candle todna nahi ginti');
+
 // http (FLOW_MOCK)
 const { handleFlow } = await import('./flow.js');
 const call = (url) => new Promise((resolve) => { const res = { st: 0, body: '', writeHead(s) { this.st = s; }, end(b) { this.body = String(b ?? ''); resolve({ handled: true, st: this.st, body: this.body }); }, setHeader() {} };
@@ -53,7 +64,7 @@ const call = (url) => new Promise((resolve) => { const res = { st: 0, body: '', 
 const pg = await call('/sideways');
 ok(pg.handled && pg.st === 200 && /SIDEWAYS TILL 12:30/.test(pg.body) && /\/api\/sideways/.test(pg.body), '/sideways page');
 const api = JSON.parse((await call('/api/sideways')).body);
-ok(api.days.length >= 5 && api.d === api.days[0] && api.till === 750 && api.rows.length > 100 && /Sideways =/.test(api.note) && api.def.rng === 2, '/api/sideways: din ki list + 12:30 ke rows');
+ok(api.days.length >= 5 && api.d === api.days[0] && api.till === 750 && api.rows.length > 100 && /Sideways =/.test(api.note) && api.def.rng === 2 && api.rows.every((r) => r.q > 0), '/api/sideways: din ki list + 12:30 ke rows (roz ki range ke saath)');
 const api2 = JSON.parse((await call('/api/sideways?d=' + api.days[2] + '&t=780')).body);
 ok(api2.d === api.days[2] && api2.till === 780 && api2.rows.length > 100 && api2.rows.every((r) => r.after) && !api2.live, '/api/sideways: purana din, 13:00');
 

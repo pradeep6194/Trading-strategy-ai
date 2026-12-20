@@ -5,7 +5,7 @@
 // Data: flow.js ki state (aaj ka session ya market band ho to pichhla), purane din Upstox 5-min candles se (flow.js). Sirf jaankari, koi trade nahi.
 import { ist } from './ob_lib.js';
 
-export const SW = { open: 555, end: 930, skip: 15, till: 750, tills: [690, 720, 750, 780, 810], rng: 2, vwd: 0.5 }; // 09:15, 15:30, 09:30 se, 12:30
+export const SW = { open: 555, end: 930, skip: 15, till: 750, tills: [690, 720, 750, 780, 810], rng: 2, vwd: 0.5, q: -1, atrN: 10 }; // 09:15, 15:30, 09:30 se, 12:30
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
 export const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
@@ -33,7 +33,7 @@ export function statOf(c5, till = SW.till, nowMin = SW.end, ltp = null) {
   const r = { o: r2(o), px: r2(px), hi: r2(hi), lo: r2(lo), hiAt: hm(hiAt), loAt: hm(loAt), rng: r2(((hi - lo) / px) * 100), vw: r2(vw), vwd: pct(px, vw), mv: pct(px, o), x, n: win.length, upto: hm(win[win.length - 1].m + 5) };
   if (nowMin > till) { const af = bs.filter((b) => b.m >= till && (b.m + 5 <= nowMin || nowMin >= SW.end)), cur = bs.filter((b) => b.m >= till);
     const last = fin(ltp) && ltp > 0 && nowMin < SW.end ? ltp : (cur[cur.length - 1] || win[win.length - 1]).c;
-    const br = af.find((b) => b.c > hi || b.c < lo);
+    const br = af.find((b) => b.m < SW.end && (b.c > hi || b.c < lo)); // 15:30 ke baad ki closing candle todna nahi
     r.after = { last: r2(last), pct: pct(last, px), brk: br ? (br.c > hi ? 'up' : 'down') : null, brkAt: br ? hm(br.m) : null, brkPx: br ? r2(br.c) : null };
     if (cur.length) { const H = cur.reduce((a, b) => (b.h > a.h ? b : a)), L = cur.reduce((a, b) => (b.l < a.l ? b : a));
       Object.assign(r.after, { hi: r2(H.h), hiAt: hm(H.m), hiPct: pct(H.h, px), lo: r2(L.l), loAt: hm(L.m), loPct: pct(L.l, px) }); } }
@@ -41,19 +41,28 @@ export function statOf(c5, till = SW.till, nowMin = SW.end, ltp = null) {
 }
 
 // din ka record: stocks = [{ s, sec, c5, ltp }]. Har samay (tills) ke liye sab stocks ke aankde; filter (range %, VWAP %) page par.
-export function dayRec(date, stocks, nowMin = SW.end, at = Date.now()) {
+// atr = s -> pichhle 10 din ki roz ki range ka average % (atrOf), na ho to null.
+export function dayRec(date, stocks, nowMin = SW.end, at = Date.now(), atr = null) {
   const rows = [];
   for (const x of stocks) { const T = {}; for (const t of SW.tills) { const st = statOf(x.c5, t, nowMin, x.ltp); if (st) T[t] = st; }
-    if (Object.keys(T).length) rows.push({ s: x.s, sec: x.sec || '', T }); }
+    if (Object.keys(T).length) rows.push({ s: x.s, sec: x.sec || '', atr: fin(atr?.[x.s]) ? atr[x.s] : null, T }); }
   return { d: date, at, nowMin, live: nowMin < SW.end, n: stocks.length, rows };
 }
 // page ka chhota record: ek samay (till) ke rows, range ke kram mein (sabse patli pehle)
 export function view(rec, till = SW.till) {
   if (!rec || !rec.rows) return rec;
   const t = SW.tills.includes(+till) ? +till : SW.till;
-  const rows = rec.rows.map((r) => (r.T[t] ? { s: r.s, sec: r.sec, ...r.T[t] } : null)).filter(Boolean).sort((a, b) => a.rng - b.rng);
-  return { d: rec.d, at: rec.at, nowMin: rec.nowMin, live: rec.live, n: rec.n, till: t, tills: SW.tills, phase: rec.nowMin < t ? 'live' : 'done', def: { skip: SW.skip, rng: SW.rng, vwd: SW.vwd }, rows };
+  const rows = rec.rows.map((r) => (r.T[t] ? { s: r.s, sec: r.sec, atr: r.atr ?? null, ...r.T[t], q: r.atr > 0 ? r2((r.T[t].rng / r.atr) * 100) : null } : null)).filter(Boolean)
+    .sort((a, b) => (a.q ?? 1e9) - (b.q ?? 1e9) || a.rng - b.rng);
+  return { d: rec.d, at: rec.at, nowMin: rec.nowMin, live: rec.live, n: rec.n, till: t, tills: SW.tills, phase: rec.nowMin < t ? 'live' : 'done', def: { skip: SW.skip, rng: SW.rng, vwd: SW.vwd, q: SW.q, days: SW.atrN }, rows };
 }
-export const isSide = (r, rng = SW.rng, vwd = SW.vwd) => fin(r?.rng) && r.rng <= rng && (!(vwd >= 0) || (fin(r.vwd) && Math.abs(r.vwd) <= vwd));
+// sideways: range % <= rng (-1 = koi bhi), VWAP se doori <= vwd (-1 = koi bhi), range apni roz ki range (ATR) ka <= q % (-1 = koi bhi)
+export const isSide = (r, rng = SW.rng, vwd = SW.vwd, q = SW.q) => fin(r?.rng) && (!(rng >= 0) || r.rng <= rng) && (!(vwd >= 0) || (fin(r.vwd) && Math.abs(r.vwd) <= vwd))
+  && (!(q >= 0) || (fin(r.q) && r.q <= q));
+// roz ki candles [[din, h, l, c], ...] -> din d se pehle ke n din ki (high-low)/close ka average %. 5 se kam din = null
+export function atrOf(dl, d, n = SW.atrN) {
+  const p = (dl || []).filter((k) => k[0] < d && k[3] > 0 && k[1] >= k[2]).sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-n);
+  return p.length >= 5 ? r2(p.reduce((s, k) => s + ((k[1] - k[2]) / k[3]) * 100, 0) / p.length) : null;
+}
 
 export const SW_NOTE = 'Sideways = 09:30 se 12:30 tak ki range (sabse oonche aur sabse neeche bhav ka farq) 12:30 ke bhav ka 2% ya kam, aur 12:30 par bhav din ke VWAP se 0.5% ke andar. 09:15-09:30 ki pehli 15 min ginti mein nahi (khulne ka jhatka). Dono hadein upar badal sakte ho. "Toda" = 12:30 ke baad pehli 5-min candle jo range ke upar ya neeche band hui. Sirf jaankari, trade signal nahi; patli range ke baad chaal kisi bhi taraf ho sakti hai, ya na bhi ho.';
