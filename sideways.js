@@ -1,11 +1,13 @@
-// sideways.js — /sideways page: kaun se F&O stock (cash) dopahar tak (default 12:30) ek patli range mein, VWAP ke paas atke rahe.
+// sideways.js — /sideways page: kaun se F&O stock (cash) dopahar tak (default 1 baje, Pradeep 20 Dec) ek patli range mein, VWAP ke paas atke rahe.
 // Pradeep (20 Dec): CUB 18 Dec ko 12:30 tak flat raha (09:30-12:30 range 1.66%, VWAP ke paas), 13:20 par upar toda aur +7.6% band hua.
-// Sideways ka matlab (page par badal sakte ho): 09:15 ki pehli 15 min chhod kar 09:30 se 12:30 tak ki range (high-low) bhav ka 2% tak,
-// aur 12:30 par bhav din ke VWAP se 0.5% tak. 12:30 ke baad: pehli 5-min candle jo range ke upar / neeche band hui (todna) aur 12:30 se kitna chala.
+// Sideways ka matlab (page par badal sakte ho): 09:15 ki pehli 15 min chhod kar 09:30 se 13:00 tak ki range (high-low) bhav ka 2% tak,
+// woh range stock ki pichhle 10 din ki roz ki range ka 50% tak, aur 13:00 par bhav din ke VWAP se 0.25% tak.
+// 18 Dec 2026 par in hadon se 218 mein se 36 stock (CUB samet; sirf 2% + VWAP 0.5% se 135 aate the).
+// Samay ke baad: pehli 5-min candle jo range ke upar / neeche band hui (todna) aur us samay se kitna chala.
 // Data: flow.js ki state (aaj ka session ya market band ho to pichhla), purane din Upstox 5-min candles se (flow.js). Sirf jaankari, koi trade nahi.
 import { ist } from './ob_lib.js';
 
-export const SW = { open: 555, end: 930, skip: 15, till: 750, tills: [690, 720, 750, 780, 810], rng: 2, vwd: 0.5, q: -1, atrN: 10 }; // 09:15, 15:30, 09:30 se, 12:30
+export const SW = { open: 555, end: 930, skip: 15, till: 780, tills: [690, 720, 750, 780, 810], rng: 2, vwd: 0.25, q: 50, atrN: 10 }; // 09:15, 15:30, 09:30 se, 1 baje (13:00)
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
 export const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
@@ -65,4 +67,4 @@ export function atrOf(dl, d, n = SW.atrN) {
   return p.length >= 5 ? r2(p.reduce((s, k) => s + ((k[1] - k[2]) / k[3]) * 100, 0) / p.length) : null;
 }
 
-export const SW_NOTE = 'Sideways = 09:30 se 12:30 tak ki range (sabse oonche aur sabse neeche bhav ka farq) 12:30 ke bhav ka 2% ya kam, aur 12:30 par bhav din ke VWAP se 0.5% ke andar. 09:15-09:30 ki pehli 15 min ginti mein nahi (khulne ka jhatka). Dono hadein upar badal sakte ho. "Toda" = 12:30 ke baad pehli 5-min candle jo range ke upar ya neeche band hui. Sirf jaankari, trade signal nahi; patli range ke baad chaal kisi bhi taraf ho sakti hai, ya na bhi ho.';
+export const SW_NOTE = 'Sideways (shuru ki hadein, upar badal sakte ho) = 09:30 se 1 baje tak ki range (sabse oonche aur sabse neeche bhav ka farq) 1 baje ke bhav ka 2% ya kam; yeh range us stock ki pichhle 10 din ki roz ki range ka 50% ya kam (yaani apne hisaab se bhi patla); aur 1 baje bhav din ke VWAP se 0.25% ke andar. 09:15-09:30 ki pehli 15 min ginti mein nahi (khulne ka jhatka). Sirf jaankari, trade signal nahi: patli range ke baad chaal kisi bhi taraf ho sakti hai, ya na bhi ho.';

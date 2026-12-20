@@ -16,7 +16,8 @@ const c = K.statOf(CUB, 750, 930);
 ok(c.hi === 195.42 && c.lo === 192.2 && c.hiAt === '11:25' && c.loAt === '10:25', 'CUB: 09:30-12:30 ka high 195.42 (11:25), low 192.2 (10:25); 09:15 ki 196.24 nahi gini');
 ok(c.px === 193.55 && near(c.rng, 1.66) && c.n === 36, 'CUB: 12:30 bhav 193.55 (12:25 wali ka close), range 1.66%, 36 candle');
 ok(Math.abs(c.vwd) <= 0.5 && near(c.mv, -1.25), 'CUB: VWAP se 0.5% ke andar, 09:15 ke open se -1.25%');
-ok(K.isSide(c) && !K.isSide(c, 1.5) && K.isSide(c, 2, -1), 'CUB: default hadon mein sideways; 1.5% range par nahi; VWAP "koi bhi" chalta hai');
+ok(K.isSide(c, 2, 0.5, -1) && !K.isSide(c, 1.5, 0.5, -1) && K.isSide(c, 2, -1, -1), 'CUB: 2% + VWAP 0.5% mein sideways; 1.5% range par nahi; VWAP "koi bhi" chalta hai');
+ok(K.isSide({ ...K.statOf(CUB, 780, 930), q: 42 }), 'CUB 1 baje tak: default hadon (2%, roz ka 50%, VWAP 0.25%) mein');
 ok(c.after && c.after.brk === 'up' && c.after.brkAt === '13:20' && c.after.brkPx === 195.53, 'CUB: 12:30 ke baad pehla todna upar, 13:20 (close 195.53)');
 ok(c.after.last === 209 && near(c.after.pct, 7.98) && c.after.hi === 209 && c.after.hiAt === '15:35', 'CUB: 12:30 se close +7.98%, baad ka high 209');
 ok(c.x >= 1, 'CUB: VWAP cross gine');
@@ -37,14 +38,14 @@ const mk = (f) => Array.from({ length: 75 }, (_, j) => { const o = f(j), cl = f(
 const dn = K.statOf(mk((j) => (j < 43 ? 100 + (j % 2) * 0.3 : 100 - (j - 42) * 0.2)), 750, 930);
 ok(dn.rng < 1 && dn.after.brk === 'down' && dn.after.brkAt === '12:45' && dn.after.pct < -5, 'patli range ke baad neeche toda');
 const tr = K.statOf(mk((j) => 100 + j * 0.045), 750, 930);
-ok(tr.rng < 2 && Math.abs(tr.vwd) > 0.5 && !K.isSide(tr) && K.isSide(tr, 2, -1), 'dheere chadhta stock: range kam par VWAP se door = sideways nahi');
+ok(tr.rng < 2 && Math.abs(tr.vwd) > 0.5 && !K.isSide(tr, 2, 0.5, -1) && K.isSide(tr, 2, -1, -1), 'dheere chadhta stock: range kam par VWAP se door = sideways nahi');
 
 // dayRec + view
 const rec = K.dayRec('2026-12-18', [{ s: 'CUB', sec: '', c5: CUB }, { s: 'TRND', c5: mk((j) => 100 + j * 0.045) }, { s: 'NONE', c5: [] }], 930, 1);
 ok(rec.rows.length === 2 && rec.rows[0].T[750] && rec.rows[0].T[690] && rec.n === 3 && !rec.live, 'dayRec: har samay ke aankde, khaali stock bahar');
 const v = K.view(rec, 750);
 ok(v.till === 750 && v.phase === 'done' && v.rows.length === 2 && v.rows[0].rng <= v.rows[1].rng && v.rows.find((r) => r.s === 'CUB').after.brk === 'up', 'view: 12:30, range ke kram mein');
-ok(K.view(rec, 999).till === 750 && K.view(K.dayRec('d', [{ s: 'CUB', c5: CUB.slice(0, 22) }], 662), 750).phase === 'live', 'view: galat samay = 12:30; 11:02 par live');
+ok(K.view(rec, 999).till === 780 && K.view(K.dayRec('d', [{ s: 'CUB', c5: CUB.slice(0, 22) }], 662), 750).phase === 'live', 'view: galat samay = 12:30; 11:02 par live');
 
 // roz ki range (ATR) se tulna
 const dl = [['2026-12-04', 102, 98, 100], ['2026-12-07', 101, 99, 100], ['2026-12-08', 103, 97, 100], ['2026-12-09', 102, 100, 100], ['2026-12-10', 101, 100, 100], ['2026-12-18', 150, 50, 100]];
@@ -62,9 +63,9 @@ const { handleFlow } = await import('./flow.js');
 const call = (url) => new Promise((resolve) => { const res = { st: 0, body: '', writeHead(s) { this.st = s; }, end(b) { this.body = String(b ?? ''); resolve({ handled: true, st: this.st, body: this.body }); }, setHeader() {} };
   handleFlow({ url, headers: {} }, res).then((h) => { if (!h) resolve({ handled: false }); }); });
 const pg = await call('/sideways');
-ok(pg.handled && pg.st === 200 && /SIDEWAYS TILL 12:30/.test(pg.body) && /\/api\/sideways/.test(pg.body), '/sideways page');
+ok(pg.handled && pg.st === 200 && /SIDEWAYS <span id="bt">1 BAJE/.test(pg.body) && /\/api\/sideways/.test(pg.body), '/sideways page');
 const api = JSON.parse((await call('/api/sideways')).body);
-ok(api.days.length >= 5 && api.d === api.days[0] && api.till === 750 && api.rows.length > 100 && /Sideways =/.test(api.note) && api.def.rng === 2 && api.rows.every((r) => r.q > 0), '/api/sideways: din ki list + 12:30 ke rows (roz ki range ke saath)');
+ok(api.days.length >= 5 && api.d === api.days[0] && api.till === 780 && api.rows.length > 100 && /1 baje/.test(api.note) && api.def.rng === 2 && api.def.q === 50 && api.def.vwd === 0.25 && api.rows.every((r) => r.q > 0), '/api/sideways: din ki list + 12:30 ke rows (roz ki range ke saath)');
 const api2 = JSON.parse((await call('/api/sideways?d=' + api.days[2] + '&t=780')).body);
 ok(api2.d === api.days[2] && api2.till === 780 && api2.rows.length > 100 && api2.rows.every((r) => r.after) && !api2.live, '/api/sideways: purana din, 13:00');
 
