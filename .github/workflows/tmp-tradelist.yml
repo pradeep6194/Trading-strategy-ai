@@ -1,0 +1,27 @@
+name: tmp-tradelist
+# Temporary, read-only: s8 idea 1596124 ke trades print. Kaam ke baad branch delete hogi.
+on:
+  push:
+    branches: [tmp-tradelist]
+concurrency:
+  group: tmp-tradelist
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Restore stock data cache (read only, no save)
+        uses: actions/cache/restore@v4
+        with:
+          path: stockdata
+          key: stockdata-none
+          restore-keys: stockdata-
+      - run: node tmp/tradelist.mjs
