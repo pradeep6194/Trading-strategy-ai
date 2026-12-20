@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sideways 12:30 · Market Flow</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--cy:#3ad7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.35 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}.cy{color:var(--cy)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--cy);text-shadow:0 0 8px rgba(58,215,255,.55);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+#upd{font-size:10px}
+main{max-width:1180px;margin:0 auto;padding:12px;display:grid;gap:12px;grid-template-columns:1fr}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.ctl span{display:inline-flex;align-items:center;gap:6px}
+.ctl label{font-size:10px;letter-spacing:.08em;color:var(--mut)}
+select,input{background:#0b141a;color:var(--tx);border:1px solid var(--ln);font:inherit;font-size:11px;padding:3px 6px;border-radius:4px}
+input{width:110px;text-transform:uppercase}
+.st{font-size:13px;margin-top:10px}.st b{font-weight:800}
+.sum{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px;font-size:11px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:11px}th{color:var(--mut);font-weight:400;text-align:left;padding:4px 6px;border-bottom:1px solid var(--ln);white-space:nowrap}
+td{padding:5px 6px;border-bottom:1px solid #0b141a;white-space:nowrap;vertical-align:middle}td.n,th.n{text-align:right}
+tr.off td{opacity:.5}
+.scroll{overflow-x:auto}
+.sec{font-size:9.5px;color:var(--mut);margin-left:6px}.sec i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:0}
+.bar{display:inline-block;height:6px;border-radius:3px;background:var(--cy);vertical-align:middle;margin-left:6px;opacity:.8}
+.tag{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;background:#0b141a}
+.tag.up{background:var(--g);color:var(--bg);font-weight:700}.tag.dn{background:var(--r);color:var(--bg);font-weight:700}
+.empty{color:var(--mut);padding:8px 2px}
+.rules{font-size:10px;color:var(--mut);line-height:1.5}
+.prog{height:4px;background:#0b141a;border-radius:2px;margin-top:8px;overflow:hidden}.prog i{display:block;height:100%;background:var(--cy)}
+.mh{display:none}
+@media(max-width:760px){main{padding:8px}nav{margin-left:0}.mh{display:block;margin-top:3px;font-size:10px}.hc{display:none}.sec{display:block;margin:2px 0 0}td{padding:6px 5px}.bar{display:none}}
+</style></head><body>
+<header><div class="brand">◢ SIDEWAYS TILL 12:30<small>09:30 SE 12:30 TAK PATLI RANGE · VWAP KE PAAS · PHIR KISNE TODA · SIRF JAANKARI</small></div>
+<nav><a href="/flow">MARKET FLOW</a><a href="/orderflow">ORDER FLOW</a><a href="/streak">LAGAATAR CANDLE</a><a href="/absorb">ABSORPTION</a><a href="/ranks">RANK #1-#20</a><a href="/churn">CHURN</a></nav><span id="upd" class="mut"></span></header>
+<main id="m"><div class="card mut">Load ho raha hai…</div></main>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fin=x=>typeof x==='number'&&Number.isFinite(x);
+const SECC={'IT':'64,156,255','BANK':'255,196,0','FINANCE':'255,140,0','CAPITAL MKT':'255,105,180','INSURANCE':'199,125,255','PHARMA':'0,229,255','HEALTHCARE':'128,255,219','AUTO':'255,120,90','FMCG':'173,255,47','METAL':'176,190,197','OIL & GAS':'210,140,90','POWER':'255,255,90','CAPITAL GOODS':'0,200,150','INFRA':'255,170,120','CONSUMER':'255,90,200','CEMENT':'150,150,255','REALTY':'255,215,160','TELECOM':'120,255,120','CHEMICALS':'230,80,255'},SECX='140,150,160';
+const qs=new URLSearchParams(location.search);let D=null,day=qs.get('d')||'',till=+qs.get('t')||750,R=+qs.get('r')||2,V=qs.has('v')?+qs.get('v'):0.5,find=(qs.get('s')||'').toUpperCase(),srt=qs.get('o')||'rng',timer=null;
+const RS=[1,1.5,2,2.5,3,4],VS=[[0.25,'0.25%'],[0.5,'0.5%'],[1,'1%'],[-1,'koi bhi']],OS=[['rng','sabse patli range'],['brk','pehle toda'],['aft','12:30 ke baad chaal']];
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),tms=t=>new Date(+t+19800000).toISOString().slice(11,16);
+const dname=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const pc=x=>fin(x)?(x>0?'+':'')+x.toFixed(2)+'%':'–',pcc=x=>fin(x)?(x>0?'g':x<0?'rr':'mut'):'mut',px=x=>fin(x)?x.toLocaleString('en-IN',{maximumFractionDigits:2}):'–';
+const side=r=>fin(r.rng)&&r.rng<=R&&(V<0||(fin(r.vwd)&&Math.abs(r.vwd)<=V));
+async function load(){clearTimeout(timer);let wait=120000;try{const r=await fetch('/api/sideways?t='+till+(day?'&d='+encodeURIComponent(day):''),{cache:'no-store'});D=await r.json();if(D.d)day=D.d;render();wait=D.loading?3000:D.live?30000:120000}catch(e){$('#upd').textContent='error: '+e.message;wait=15000}timer=setTimeout(load,wait)}
+function setUrl(){const u=new URL(location.href);u.searchParams.set('d',day);u.searchParams.set('t',String(till));u.searchParams.set('r',String(R));u.searchParams.set('v',String(V));u.searchParams.set('o',srt);if(find)u.searchParams.set('s',find);else u.searchParams.delete('s');history.replaceState(null,'',u)}
+function pick(d){day=d;setUrl();load()}function setT(t){till=+t;setUrl();load()}function setR(x){R=+x;setUrl();render()}function setV(x){V=+x;setUrl();render()}function setO(x){srt=x;setUrl();render()}
+function setF(x){find=String(x||'').trim().toUpperCase();setUrl();render();const i=$('#fi');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}
+const sel=(fn,opts,cur)=>`<select onchange="${fn}(this.value)">${opts.map(([v,t])=>`<option value="${E(v)}" ${String(v)===String(cur)?'selected':''}>${E(t)}</option>`).join('')}</select>`;
+function sec(r){const c=SECC[r.sec]||SECX;return r.sec?`<span class="sec"><i style="background:rgb(${c})"></i>${E(r.sec)}</span>`:''}
+function toda(r){const a=r.after;if(!a)return'<span class="mut">'+(D.phase==='live'?'abhi '+E(hm(D.till))+' nahi hua':'–')+'</span>';
+ return a.brk?`<span class="tag ${a.brk==='up'?'up':'dn'}">${a.brk==='up'?'▲ UPAR':'▼ NEECHE'} ${E(a.brkAt)}</span>`:'<span class="mut">nahi toda</span>'}
+const closed=()=>!D.live;
+function sorted(rows){const a=[...rows];if(srt==='brk')a.sort((x,y)=>{const p=x.after&&x.after.brkAt,q=y.after&&y.after.brkAt;return p&&q?(p<q?-1:p>q?1:x.rng-y.rng):p?-1:q?1:x.rng-y.rng});
+ else if(srt==='aft')a.sort((x,y)=>Math.abs((y.after&&y.after.pct)||0)-Math.abs((x.after&&x.after.pct)||0));return a}
+function table(rows,maxR){const aft=rows.some(r=>r.after),T=hm(D.till);
+ return`<div class="scroll"><table><tr><th>STOCK</th><th class="n">RANGE ${E(D.def?hm(555+D.def.skip):'09:30')}–${E(T)}</th><th class="n hc">VWAP SE</th><th class="n hc">09:15 SE</th><th class="n hc" title="kitni baar 5-min close VWAP ke is paar se us paar gaya">VWAP CROSS</th><th class="n">${E(T)} BHAV</th>${aft?`<th>TODA</th><th class="n">${E(T)} SE ${closed()?'CLOSE':'ABHI'}</th><th class="n hc">BAAD KA HIGH / LOW</th>`:''}</tr>
+ ${rows.map(r=>{const a=r.after,ok=side(r);return`<tr class="${ok?'':'off'}"><td><b>${E(r.s)}</b>${sec(r)}<div class="mh mut">VWAP ${pc(r.vwd)} · cross ${r.x}</div></td>
+  <td class="n"><b class="cy">${fin(r.rng)?r.rng.toFixed(2)+'%':'–'}</b><span class="bar" style="width:${Math.max(3,Math.min(60,(r.rng/maxR)*60))}px"></span><div class="mut" style="font-size:9.5px">${px(r.lo)}–${px(r.hi)}</div></td>
+  <td class="n hc ${Math.abs(r.vwd)<=0.25?'cy':'mut'}">${pc(r.vwd)}</td><td class="n hc ${pcc(r.mv)}">${pc(r.mv)}</td><td class="n hc">${r.x}</td><td class="n">${px(r.px)}</td>
+  ${aft?`<td>${toda(r)}</td><td class="n ${pcc(a&&a.pct)}"><b>${pc(a&&a.pct)}</b></td><td class="n hc">${a&&fin(a.hiPct)?`<span class="g">${pc(a.hiPct)}</span> ${E(a.hiAt)} / <span class="rr">${pc(a.loPct)}</span> ${E(a.loAt)}`:'–'}</td>`:''}</tr>`}).join('')}</table></div>`}
+function render(){const m=$('#m'),days=(D&&D.days)||[];
+ const ctl=`<div class="ctl"><span><label>DIN</label><select onchange="pick(this.value)">${(days.length?days:[day]).filter(Boolean).map(d=>`<option value="${E(d)}" ${d===day?'selected':''}>${d===day&&D&&D.live?'AAJ · LIVE':E(dname(d))}</option>`).join('')}</select></span>
+  <span><label>KAB TAK</label>${sel('setT',((D&&D.tills)||[690,720,750,780,810]).map(t=>[t,hm(t)]),till)}</span>
+  <span><label>RANGE ≤</label>${sel('setR',RS.map(x=>[x,x+'%']),R)}</span><span><label>VWAP SE ≤</label>${sel('setV',VS,V)}</span>
+  <span><label>KRAM</label>${sel('setO',OS,srt)}</span><span><label>STOCK</label><input id="fi" value="${E(find)}" placeholder="jaise CUB" oninput="setF(this.value)"></span></div>`;
+ if(!D||D.error){m.innerHTML=`<div class="card">${ctl}<div class="st rr">${D&&D.error?'Error: '+E(D.error):'Data nahi mila.'}</div></div>`+note();return}
+ if(D.loading){const p=D.total?Math.round(D.done/D.total*100):0;m.innerHTML=`<div class="card">${ctl}<div class="st or">${D.other?E(dname(D.other))+' ka data aa raha hai, uske baad yeh din.':E(dname(D.d||day))+' ke sab F&amp;O stocks ki 5-min candles aa rahi hain'} (${D.done||0}/${D.total||'…'}). Pehli baar ~1 minute; phir yaad rehta hai.</div><div class="prog"><i style="width:${p}%"></i></div></div>`+note();return}
+ $('#upd').textContent=dname(D.d)+' · update '+tms(D.at||Date.now());
+ const all=sorted(D.rows||[]),hit=all.filter(side),T=hm(D.till),f=find?all.filter(r=>r.s.includes(find)):null,maxR=Math.max(R,0.5);
+ const up=hit.filter(r=>r.after&&r.after.brk==='up').length,dn=hit.filter(r=>r.after&&r.after.brk==='down').length,aftOn=hit.some(r=>r.after);
+ const st=D.phase==='live'?`<b class="or">ABHI ${E(hm(D.nowMin))} TAK KI RANGE</b> <span class="mut">· ${E(T)} par list pakki</span>`:`<b>${E(T)} tak ki list pakki.</b>${D.live?' <span class="mut">Ab sirf '+E(T)+' ke baad ka hisaab badalta hai.</span>':''}`;
+ m.innerHTML=`<div class="card">${ctl}<div class="st">${st}</div>
+  <div class="sum"><span>Sideways (range ≤ ${R}%${V>=0?`, VWAP se ≤ ${V}%`:''}): <b class="cy">${hit.length}</b></span>${aftOn?`<span>${E(T)} ke baad upar toda <b class="g">${up}</b> · neeche <b class="rr">${dn}</b> · nahi toda <b>${hit.length-up-dn}</b></span>`:''}<span>${D.rows.length} / ${D.n||0} F&amp;O stocks (cash) dekhe</span></div></div>
+ ${f?`<div class="card"><h2 class="cy">"${E(find)}" KE NATIJE · fike = hadon ke bahar</h2>${f.length?table(f.slice(0,20),maxR):'<div class="empty">Is naam ka F&amp;O stock nahi mila.</div>'}</div>`:''}
+ <div class="card"><h2 class="cy">${E(T)} TAK SIDEWAYS · ${R}% RANGE${V>=0?' · VWAP '+V+'%':''}</h2>${hit.length?table(hit,maxR):`<div class="empty">Is din koi stock in hadon mein nahi aaya. Range ya VWAP ki had badha kar dekho.</div>`}</div>`+note()}
+function note(){return`<div class="card rules"><b>Niyam:</b> ${E((D&&D.note)||'')}<br><br>Range % = (09:30 se ${E(hm(till))} tak ka sabse ooncha − sabse neecha) ÷ ${E(hm(till))} ka bhav. VWAP din ka (09:15 se). VWAP CROSS = 5-min close kitni baar VWAP ke ek taraf se doosri taraf gaya (zyada = upar-neeche jhool raha tha). TODA = ${E(hm(till))} ke baad pehli 5-min candle jiska close range ke high ke upar (▲) ya low ke neeche (▼). ${E(hm(till))} SE CLOSE = ${E(hm(till))} ke bhav se din ke close (market khula ho to abhi) tak. F&amp;O stocks ka cash chart; aaj ka din chalu ho to har 30 sec naya hisaab.</div>`}
+load();
+</script></body></html>
