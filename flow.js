@@ -414,6 +414,8 @@ async function swDaily(days) {
   return m;
 }
 const swAtr = (SWM, d) => (SWA.m ? Object.fromEntries(Object.entries(SWA.m).map(([s, dl]) => [s, SWM.atrOf(dl, d)])) : null);
+// Market Flow (/flow) ka rank: s -> [side 'b'|'r', rank, kitne mein se] (snapshot() wala, wahi jo flow page dikhata hai)
+const swRanks = () => { const sn = S.snap || (S.snap = snapshot()); return Object.fromEntries(sn.st.map((r) => [r.s, [r.sd, r.rk, r.of]])); };
 const swStocks = (st) => [...st.values()].map((x) => ({ s: x.s, sec: SECTOR[x.s] || '', c5: x.c, ltp: x.ltp }));
 async function swLoad(SWM, d) { // purana din: Upstox se, phir lab_kv
   const uni = (await loadUniverse(Date.now())).list; Object.assign(SWP, { d, done: 0, total: uni.length, err: null });
@@ -427,10 +429,11 @@ async function swLoad(SWM, d) { // purana din: Upstox se, phir lab_kv
 async function swApi(SWM, d, t) {
   const now = Date.now(), today = istDay(now);
   if (MOCK) { if (!S.date) mockInit(now); const days = await swDays(now); if (!days.includes(d)) d = days[0];
-    const m = d === today ? { st: S.st } : mockDay(Date.parse(d + 'T15:40:00+05:30'), 7 + days.indexOf(d)), p = ist(now);
+    const m = d === days[0] ? { st: S.st } : mockDay(Date.parse(d + 'T15:40:00+05:30'), 7 + days.indexOf(d)), p = ist(now);
     const nowMin = d === today && p.min >= SW_OPEN && p.min < CLOSE ? p.min : 930;
     const atr = Object.fromEntries([...m.st.keys()].map((s, i) => [s, 1.5 + (i % 7) * 0.35])); // nakli roz ki range
-    return { days, note: SWM.SW_NOTE, ...SWM.view(SWM.dayRec(d, swStocks(m.st), nowMin, now, atr), t) }; }
+    const rec = SWM.dayRec(d, swStocks(m.st), nowMin, now, atr); if (d === days[0]) rec.fr = swRanks(); // nakli: sabse naya din = flow state
+    return { days, note: SWM.SW_NOTE, ...SWM.view(rec, t) }; }
   if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
   await refresh(now); const days = await swDays(now);
   if (!SWA.m || SWA.for !== days[0]) { // ATR ke liye roz ki candles: pehle yeh (ek baar)
@@ -439,7 +442,7 @@ async function swApi(SWM, d, t) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !days.includes(d)) d = S.date && S.phase === 'ready' ? S.date : days[0];
   if (d === S.date) { // aaj / pichhla session: flow state se (har call par naya hisaab)
     if (S.phase !== 'ready') return { days, d, loading: true, done: S.done, total: S.total, note: SWM.SW_NOTE };
-    const p = ist(now), live = S.live && isOpen(now) && S.date === p.date, rec = SWM.dayRec(d, swStocks(S.st), live ? p.min : 930, S.quotedAt || now, swAtr(SWM, d)); rec.n = S.st.size;
+    const p = ist(now), live = S.live && isOpen(now) && S.date === p.date, rec = SWM.dayRec(d, swStocks(S.st), live ? p.min : 930, S.quotedAt || now, swAtr(SWM, d)); rec.n = S.st.size; rec.fr = swRanks(); // din khatam = closing rank, lab_kv mein bhi
     if (!live && SB() && !SWS.has(d) && (d < today || p.min >= CLOSE + 5)) { SWS.add(d); sb.upsert('lab_kv', [{ k: 'sw_' + d, v: rec, updated_at: new Date().toISOString() }], 'k').catch(() => SWS.delete(d)); } // poora din: yaad rakho
     return { days, note: SWM.SW_NOTE, ...SWM.view(rec, t) }; }
   let rec = OFH.get('sw|' + d)?.v || null;

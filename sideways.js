@@ -7,7 +7,7 @@
 // Data: flow.js ki state (aaj ka session ya market band ho to pichhla), purane din Upstox 5-min candles se (flow.js). Sirf jaankari, koi trade nahi.
 import { ist } from './ob_lib.js';
 
-export const SW = { open: 555, end: 930, skip: 15, till: 780, tills: [690, 720, 750, 780, 810], rng: 2, vwd: 0.25, q: 50, atrN: 10 }; // 09:15, 15:30, 09:30 se, 1 baje (13:00)
+export const SW = { open: 555, end: 930, skip: 15, till: 780, tills: [690, 720, 750, 780, 810], rng: 2, vwd: 0.25, q: 50, atrN: 10, top: 10 }; // 09:15, 15:30, 09:30 se, 1 baje (13:00)
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
 export const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
@@ -54,9 +54,11 @@ export function dayRec(date, stocks, nowMin = SW.end, at = Date.now(), atr = nul
 export function view(rec, till = SW.till) {
   if (!rec || !rec.rows) return rec;
   const t = SW.tills.includes(+till) ? +till : SW.till;
-  const rows = rec.rows.map((r) => (r.T[t] ? { s: r.s, sec: r.sec, atr: r.atr ?? null, ...r.T[t], q: r.atr > 0 ? r2((r.T[t].rng / r.atr) * 100) : null } : null)).filter(Boolean)
+  const F = rec.fr || {}; // Market Flow rank (sirf jis din ka flow state tha / save hua): s -> [side, rank, kitne mein se]
+  const rows = rec.rows.map((r) => (r.T[t] ? { s: r.s, sec: r.sec, atr: r.atr ?? null, ...r.T[t], q: r.atr > 0 ? r2((r.T[t].rng / r.atr) * 100) : null,
+    fs: F[r.s]?.[0] ?? null, fr: F[r.s]?.[1] ?? null } : null)).filter(Boolean)
     .sort((a, b) => (a.q ?? 1e9) - (b.q ?? 1e9) || a.rng - b.rng);
-  return { d: rec.d, at: rec.at, nowMin: rec.nowMin, live: rec.live, n: rec.n, till: t, tills: SW.tills, phase: rec.nowMin < t ? 'live' : 'done', def: { skip: SW.skip, rng: SW.rng, vwd: SW.vwd, q: SW.q, days: SW.atrN }, rows };
+  return { d: rec.d, at: rec.at, nowMin: rec.nowMin, live: rec.live, n: rec.n, till: t, tills: SW.tills, phase: rec.nowMin < t ? 'live' : 'done', rk: !!rec.fr, def: { skip: SW.skip, rng: SW.rng, vwd: SW.vwd, q: SW.q, days: SW.atrN, top: SW.top }, rows };
 }
 // sideways: range % <= rng (-1 = koi bhi), VWAP se doori <= vwd (-1 = koi bhi), range apni roz ki range (ATR) ka <= q % (-1 = koi bhi)
 export const isSide = (r, rng = SW.rng, vwd = SW.vwd, q = SW.q) => fin(r?.rng) && (!(rng >= 0) || r.rng <= rng) && (!(vwd >= 0) || (fin(r.vwd) && Math.abs(r.vwd) <= vwd))

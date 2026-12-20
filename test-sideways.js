@@ -69,5 +69,9 @@ ok(api.days.length >= 5 && api.d === api.days[0] && api.till === 780 && api.rows
 const api2 = JSON.parse((await call('/api/sideways?d=' + api.days[2] + '&t=780')).body);
 ok(api2.d === api.days[2] && api2.till === 780 && api2.rows.length > 100 && api2.rows.every((r) => r.after) && !api2.live, '/api/sideways: purana din, 13:00');
 
+ok(api.rk === true && api.rows.some((r) => r.fr === 1) && api.rows.every((r) => r.fr > 0 && (r.fs === 'b' || r.fs === 'r')) && api2.rk === false && api2.rows.every((r) => r.fr === null), '/api/sideways: aaj ke din Market Flow rank, purane (bina save) din par nahi');
+const vF = K.view({ ...recA, fr: { CUB: ['b', 15, 121] } }, 780);
+ok(vF.rk && vF.rows.find((r) => r.s === 'CUB').fr === 15 && vF.rows.find((r) => r.s === 'CUB').fs === 'b' && vF.rows.find((r) => r.s === 'TRND').fr === null, 'view: rank map se fr / fs');
+ok(/SIDEWAYS SE MARKET FLOW TOP/.test(pg.body), 'page: laal top box');
 console.log(`test-sideways: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);
