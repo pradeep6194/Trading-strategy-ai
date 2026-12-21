@@ -300,6 +300,7 @@ const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url))
 const SIDEWAYS_PAGE = fs.readFileSync(new URL('./sideways.html', import.meta.url));
 const SETUPS_PAGE = fs.readFileSync(new URL('./setups.html', import.meta.url));
 const MOVERS_PAGE = fs.readFileSync(new URL('./movers.html', import.meta.url));
+const A1030_PAGE = fs.readFileSync(new URL('./after1030.html', import.meta.url));
 const SW_JS = fs.readFileSync(new URL('./sw.js', import.meta.url));
 const PRC = new Map(); // /predict: index -> { at, rows, p } (roz ke close, 6 ghante cache; sirf page khulne par Upstox se)
 async function predRows(PM, s) {
@@ -596,6 +597,65 @@ async function mvChart(s, d) {
   return { s, d, c5: await ofhGet('mvc|' + s + '|' + d, 24 * 3600e3, async () => (await hist5(x.eq, d, d)).filter((k) => ist(k[0]).date === d)) };
 }
 
+// ───────────────────────── /after1030 (after1030.js): 10:30 ke baad 2%+ chale F&O stocks ─────────────────────────
+// Aaj / pichhla session: flow state ki 5-min candles (chalti candle bhi), 15 sec cache. Purana din: har stock ki us din ki 5-min candles
+// (~220 calls, ~1-2 min, ek baar), phir lab_kv a1_<din>. Saath mein 09:30 movers list ka number (mv_<din> ya wahin ganit). Koi order nahi.
+const A1C = { at: 0, v: null }, A1H = { v: null, saved: new Set() }, A1P = { d: null, done: 0, total: 0, err: null, errAt: 0, busy: null };
+const mvTopOf = (rows) => (rows?.length ? Object.fromEntries(rows.map((r) => [r.s, r.rk])) : null);
+const a1Sum = (d, R) => ({ d, n: R.sum?.n || 0, hit: R.sum?.hit || 0, up: R.sum?.up || 0, dn: R.sum?.dn || 0, b3: R.sum?.b3 || 0, back: R.sum?.back || 0, mv: R.sum?.mv || null });
+async function a1Load(AM, MVM, d) {
+  const uni = (await loadUniverse(Date.now())).list; Object.assign(A1P, { d, done: 0, total: uni.length, err: null });
+  const items = [];
+  for (const x of uni) { try { const c = (await hist5(x.eq, d, d)).filter((k) => ist(k[0]).date === d); if (c.length) items.push({ s: x.s, sec: SECTOR[x.s] || '', c5: c }); } catch (e) { if (/401/.test(e.message)) throw e; } A1P.done++; }
+  if (items.length < 20) throw new Error(d + ' ki candles nahi mili (' + items.length + ' stock)');
+  let mv = OFH.get('mv|' + d)?.v || null;
+  if (!mv && SB()) try { mv = (await sb.select('lab_kv', 'select=v&k=eq.mv_' + d))?.[0]?.v || null; } catch {}
+  if (!mv && SWA.m) { const R = MVM.rank(items.map((x) => ({ ...x, dl: SWA.m[x.s] || null })), d, CLOSE); // movers wala hi hisaab; uska din bhi save (us page par dobara load nahi)
+    if (R.rows.length) { mv = { d, n: items.length, at: Date.now(), ...R }; OFH.set('mv|' + d, { at: Date.now(), v: mv });
+      if (SB()) sb.upsert('lab_kv', [{ k: 'mv_' + d, v: mv, updated_at: new Date().toISOString() }], 'k').catch(() => {}); } }
+  const rec = { d, n: items.length, at: Date.now(), ...AM.scan(items, CLOSE, mvTopOf(mv?.rows)) };
+  if (SB()) sb.upsert('lab_kv', [{ k: 'a1_' + d, v: rec, updated_at: new Date().toISOString() }], 'k').catch(() => {});
+  OFH.set('a1|' + d, { at: Date.now(), v: rec }); return rec;
+}
+async function a1Hist(D, R, done) {
+  if (!MOCK && SB() && !A1H.v) try { A1H.v = (await sb.select('lab_kv', 'select=v&k=eq.a1_hist'))?.[0]?.v || []; } catch { A1H.v = null; }
+  let hist = Array.isArray(A1H.v) ? A1H.v : [];
+  if (done && R?.sum && !hist.some((h) => h.d === D) && !A1H.saved.has(D)) {
+    hist = [a1Sum(D, R), ...hist].sort((a, b) => (a.d < b.d ? 1 : -1)).slice(0, 60); A1H.v = hist; A1H.saved.add(D);
+    if (!MOCK && SB()) sb.upsert('lab_kv', [{ k: 'a1_hist', v: hist, updated_at: new Date().toISOString() }], 'k').catch(() => A1H.saved.delete(D)); }
+  return hist;
+}
+async function a1Api(AM, MVM, want) {
+  const now = Date.now(), base = { note: AM.A10_NOTE, th: AM.A10.th };
+  if (MOCK) { if (!S.date) mockInit(now); }
+  else { if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai'); await refresh(now); }
+  if (S.phase !== 'ready') return { ...base, loading: true, done: S.done, total: S.total, err: S.err };
+  const days = await swDays(now); if (S.date && !days.includes(S.date)) days.unshift(S.date);
+  const p = ist(now), d = /^\d{4}-\d{2}-\d{2}$/.test(want || '') && days.includes(want) && want !== S.date ? want : S.date;
+  // roz ki candles (sirf 09:30 list ke number ke liye): na hon to peeche shuru, page nahi rukta
+  if (!MOCK && (!SWA.m || SWA.for !== days[0]) && !SWA.busy && !(SWA.err && now - SWA.errAt < 60e3)) SWA.busy = swDaily(days).catch((e) => { SWA.err = e.message; SWA.errAt = Date.now(); }).finally(() => { SWA.busy = null; });
+  if (d !== S.date) { // purana din
+    let rec = OFH.get('a1|' + d)?.v || null;
+    if (!rec && SB()) { rec = (await sb.select('lab_kv', 'select=v&k=eq.a1_' + d))?.[0]?.v || null; if (rec) OFH.set('a1|' + d, { at: now, v: rec }); }
+    if (!rec && MOCK) { const m = mockDay(Date.parse(d + 'T15:40:00+05:30'), 7 + days.indexOf(d)), it = [...m.st.values()].map((x) => ({ s: x.s, sec: SECTOR[x.s] || '', c5: x.c }));
+      const mv = MVM.rank(it.map((x, i) => ({ ...x, dl: mockDl(x.s, d, [...m.st.values()][i].prev || 100) })), d, CLOSE);
+      rec = { d, n: it.length, at: now, ...AM.scan(it, CLOSE, mvTopOf(mv.rows)) }; OFH.set('a1|' + d, { at: now, v: rec }); }
+    if (rec) { const hist = await a1Hist(d, rec, true); return { ...base, days, date: d, live: false, nowMin: CLOSE, at: new Date(rec.at || now).toISOString(), ...rec, hist }; }
+    if (A1P.busy && A1P.d !== d) return { ...base, days, d, loading: true, other: A1P.d, done: A1P.done, total: A1P.total };
+    if (!A1P.busy) { if (A1P.err && A1P.d === d && now - A1P.errAt < 60e3) throw new Error(A1P.err);
+      A1P.busy = a1Load(AM, MVM, d).catch((e) => { A1P.err = e.message; A1P.errAt = Date.now(); }).finally(() => { A1P.busy = null; }); }
+    return { ...base, days, d, loading: true, done: A1P.done, total: A1P.total }; }
+  if (A1C.v && A1C.v.date === S.date && now - A1C.at < 15e3) return { ...A1C.v, days };
+  const D = S.date, live = S.live && isOpen(now) && D === p.date, nowMin = live ? p.min : CLOSE;
+  const items = [...S.st.values()].map((x) => ({ s: x.s, sec: SECTOR[x.s] || '', c5: x.c }));
+  let mv = null; try { const dl = (x) => (MOCK ? mockDl(x.s, D, S.st.get(x.s)?.prev || x.c5?.[0]?.[1] || 100) : SWA.m?.[x.s] || null);
+    if (MOCK || SWA.m) mv = mvTopOf(MVM.rank(items.map((x) => ({ ...x, dl: dl(x) })), D, Math.max(nowMin, MVM.MV.b0end)).rows); } catch {}
+  const R = AM.scan(items, nowMin, mv), done = !!mv && !live && (D < p.date || p.min >= CLOSE + 5);
+  const hist = await a1Hist(D, R, done);
+  const v = { ...base, days, date: D, live, nowMin, at: new Date(live ? now : S.quotedAt || now).toISOString(), n: S.st.size, ...R, mvWait: !mv, hist };
+  Object.assign(A1C, { at: now, v }); return v;
+}
+
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
   if (p === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(SW_JS); return true; }
@@ -709,6 +769,9 @@ export async function handleFlow(req, res) {
     try { send(req, res, await mvApi(await import('./movers.js'), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
   if (p === '/api/movers/c') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { send(req, res, await mvChart(String(q.get('s') || '').toUpperCase(), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
+  if (p === '/after1030') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(A1030_PAGE); return true; }
+  if (p === '/api/after1030') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { send(req, res, await a1Api(await import('./after1030.js'), await import('./movers.js'), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
   if (p === '/setups') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(SETUPS_PAGE); return true; }
   if (p === '/api/setups') { // breakout + reversal setup (setups.js): stocks flow state se, NIFTY/BANKNIFTY future order flow record se
     try { send(req, res, await suApi(await import('./setups.js'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }

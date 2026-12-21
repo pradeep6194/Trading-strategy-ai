@@ -1,0 +1,41 @@
+// test-after1030.js — /after1030 (after1030.js): 10:30 ke bhav se 2% paar ki pehchaan (kab, disha, dono, wapas, 3%), live mein chalti candle,
+// 09:30 list ka number aur ginti, aur /api/after1030 + /after1030 (FLOW_MOCK).
+process.env.FLOW_MOCK = '1'; delete process.env.SUPABASE_URL;
+const A = await import('./after1030.js');
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const t0 = Date.parse('2026-12-21T09:15:00+05:30'), M = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+// 75 candle, sab 100 par; badlav: { 'HH:MM': [o, h, l, c] }
+const day = (ch = {}) => Array.from({ length: 75 }, (_, i) => { const m = 555 + i * 5, k = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), v = ch[k] || [100, 100.3, 99.7, 100];
+  return [t0 + i * 300e3, ...v, 1000]; });
+const up = A.move(day({ '10:25': [100, 100.2, 99.8, 100], '11:05': [100, 102.1, 99.9, 101.8] }));
+ok(up.base === 100 && up.dir === 'up' && up.t === M('11:05') && up.up === 2.1 && up.tDn === null, 'upar 2%: 11:05 wali candle, base = 10:25 candle ka close');
+const pre = A.move(day({ '10:00': [100, 104, 99, 103] }));
+ok(pre.dir === null && pre.up === 0.3, '10:30 se pehle ki chaal nahi ginti');
+const dn = A.move(day({ '10:25': [100, 100, 99, 99], '13:40': [99, 99, 96, 97] }));
+ok(dn.base === 99 && dn.dir === 'dn' && dn.t === M('13:40') && dn.t3 === M('13:40') && dn.dn === -3.03, 'neeche 2%+ (3% bhi) 10:30 ke bhav 99 se');
+const both = A.move(day({ '10:40': [100, 102.5, 99.9, 102], '14:00': [100, 100, 97.5, 98] }));
+ok(both.dir === 'up' && both.tUp === M('10:40') && both.tDn === M('14:00'), 'dono taraf: pehli disha upar');
+const same = A.move(day({ '11:00': [100, 102.2, 97.9, 98.5] }));
+ok(same.dir === 'dn', 'ek hi candle mein dono: close jis taraf');
+const live = A.move(day({ '11:00': [100, 102.5, 99.9, 102] }), M('11:02'));
+ok(live.dir === 'up' && live.t === M('11:00') && live.nb === 7, 'live: chalti candle (11:00) bhi gini');
+ok(A.move(day(), M('10:31')).nb === 1 && A.move(day().filter((k) => k[0] > t0 + 20 * 300e3)) === null, '10:30 ke baad ki pehli candle; 10:15-10:30 ki candle nahi to null');
+const items = [{ s: 'UPR', c5: day({ '11:05': [100, 102.1, 99.9, 101.8], '15:25': [101.8, 102, 101.5, 101.9] }) }, { s: 'NEE', c5: day({ '10:45': [100, 100, 97.6, 97.8], '15:00': [99, 99.5, 98.9, 99.5] }) },
+  { s: 'PAAS', c5: day({ '12:00': [100, 101.7, 99.9, 101] }) }, { s: 'SHANT', c5: day() }, { s: 'KAM', c5: day().slice(0, 10) }];
+const R = A.scan(items, 930, { UPR: 3, NEE: 40, PAAS: 1, SHANT: 2 });
+ok(R.rows.map((r) => r.s).join() === 'NEE,UPR,PAAS,SHANT' && R.skip === 1, 'kram: pehle 2%+ (jaldi paar wala upar), phir baaki badi chaal se');
+ok(R.sum.hit === 2 && R.sum.up === 1 && R.sum.dn === 1 && R.sum.b3 === 0 && R.sum.n === 4 && R.sum.pAll === 50, 'ginti: 2 mein 1 upar 1 neeche');
+ok(R.rows[0].back === 1 && R.rows[1].back === 0, 'WAPAS: neeche 2% jaake close 10:30 ke 0.5% andar');
+ok(R.sum.mv.t20n === 3 && R.sum.mv.t20hit === 1 && R.sum.mv.p20 === 33 && R.sum.mv.inT20 === 1 && R.sum.mv.inT50 === 2, '09:30 list: top 20 ke 3 mein se 1 chala, 2%+ wale mein 1 top 20');
+ok(A.scan(items, M('10:25')).pre === true && A.scan(items, 930, null).sum.mv === null, '10:30 se pehle pre; list nahi to mv null');
+// api + page (mock)
+const F = await import('./flow.js');
+const call = (url) => new Promise((res) => { const out = { code: 200, body: '' }; F.handleFlow({ url, headers: {} }, { writeHead: (c) => { out.code = c; }, setHeader() {}, end: (b) => { out.body = String(b ?? ''); res(out); } }); });
+const j = JSON.parse((await call('/api/after1030')).body);
+ok(Array.isArray(j.rows) && j.rows.length > 10 && j.sum && j.sum.n === j.rows.length && j.note?.length >= 4 && j.date === j.days[0], '/api/after1030: aaj (' + (j.sum?.hit) + '/' + (j.sum?.n) + ' 2%+)');
+ok(j.rows.every((r, i, x) => i === 0 || x[i - 1].hit >= r.hit) && j.sum.mv && j.rows.some((r) => r.mv === 1), '/api/after1030: 2%+ pehle, 09:30 list ka number');
+const old = j.days[2], j2 = JSON.parse((await call('/api/after1030?d=' + old)).body);
+ok(j2.date === old && j2.live === false && j2.rows.length > 10 && Array.isArray(j2.hist), '/api/after1030?d=purana din (' + old + ')');
+const pg = await call('/after1030'); ok(pg.code === 200 && /10:30 KE BAAD 2%/.test(pg.body) && /function chart\(/.test(pg.body) && /\/api\/after1030/.test(pg.body), '/after1030 page');
+console.log(`test-after1030: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

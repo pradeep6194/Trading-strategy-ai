@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>10:30 ke baad 2% · Market Flow</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--cy:#3ad7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.4 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}.cy{color:var(--cy)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--cy);text-shadow:0 0 8px rgba(58,215,255,.55);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+#upd{font-size:10px}
+main{max-width:980px;margin:0 auto;padding:12px;display:grid;gap:10px;grid-template-columns:1fr}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:10px 12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ctl span{display:inline-flex;align-items:center;gap:6px}
+.ctl label{font-size:10px;letter-spacing:.08em;color:var(--mut)}
+select,input{background:#0b141a;color:var(--tx);border:1px solid var(--ln);font:inherit;font-size:11px;padding:4px 6px;border-radius:4px}
+input{width:110px;text-transform:uppercase}
+.sum{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:11px;color:var(--mut)}
+.chip{cursor:pointer;border:1px solid var(--ln);border-radius:12px;padding:3px 10px;font-size:10.5px;color:var(--mut);background:#0b141a}
+.chip.on{color:var(--bg);background:var(--cy);border-color:var(--cy);font-weight:700}
+.row{border:1px solid var(--ln);border-radius:6px;padding:8px 10px;background:#04090c}
+.row.T{border-left:3px solid var(--cy)}.row.P{border-left:3px solid var(--or)}.row.F{border-left:3px solid #3a4650;opacity:.72}
+.row.ix{box-shadow:0 0 0 1px rgba(58,215,255,.35)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.sym{font-weight:800;font-size:13px}
+.tag{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;white-space:nowrap}
+.tag.up{background:var(--g);color:var(--bg)}.tag.dn{background:var(--r);color:var(--bg)}
+.tag.T{background:var(--cy);color:var(--bg)}.tag.P{background:var(--or);color:var(--bg)}.tag.F{background:#26323b;color:var(--mut)}
+.px{margin-left:auto;text-align:right;white-space:nowrap}
+.lv{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:5px;font-size:11.5px}
+.lv b{font-weight:800}
+.why{margin-top:4px;font-size:11px;color:#b9c6cf}
+.sec{font-size:9.5px;color:var(--mut)}
+.rk{display:inline-block;padding:0 5px;border-radius:3px;font-size:9.5px;font-weight:700}.rk.b{color:var(--bg);background:var(--g)}.rk.r{color:var(--bg);background:var(--r)}
+.list{display:grid;gap:8px}
+.empty{color:var(--mut);padding:8px 2px}
+.rules{font-size:10.5px;color:var(--mut);line-height:1.55}.rules li{margin:3px 0}
+.prog{height:4px;background:#0b141a;border-radius:2px;margin-top:8px;overflow:hidden}.prog i{display:block;height:100%;background:var(--cy)}
+.more{margin-top:8px;text-align:center}.more button{background:#0b141a;color:var(--cy);border:1px solid var(--ln);border-radius:4px;font:inherit;font-size:11px;padding:6px 14px;cursor:pointer}
+.tb{width:100%;border-collapse:collapse;font-size:11.5px}.tb th{font-size:9.5px;color:var(--mut);text-align:right;font-weight:700;padding:4px;border-bottom:1px solid var(--ln);white-space:nowrap}.tb td{padding:5px 4px;border-bottom:1px solid #0c171e;text-align:right;white-space:nowrap}.tb td.l,.tb th.l{text-align:left}.tb tr.t20 td:first-child{color:var(--cy);font-weight:800}.w{font-size:10px;color:#9fb0ba;white-space:normal!important;text-align:left!important;padding-top:0!important}
+.bar{display:inline-block;height:6px;background:var(--cy);border-radius:2px;vertical-align:middle;margin-right:4px}
+.ck{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}.ck div{border:1px solid var(--ln);border-radius:5px;padding:6px 8px}.ck b{font-size:15px}
+select{background:#0b141a;color:var(--tx);border:1px solid var(--ln);font:inherit;font-size:11px;padding:4px 6px;border-radius:4px}
+.sl{cursor:pointer;text-decoration:underline dotted #3a4650;text-underline-offset:3px}
+#sh{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:20;display:none;align-items:flex-end;justify-content:center}
+#sh.on{display:flex}#sh .pn{background:var(--card);border:1px solid var(--ln);border-radius:10px 10px 0 0;width:100%;max-width:820px;padding:10px 12px 16px;max-height:92vh;overflow:auto}
+#sh .hd{display:flex;align-items:center;gap:8px}#sh .hd b{font-size:14px}#sh .x{margin-left:auto;background:#0b141a;color:var(--tx);border:1px solid var(--ln);border-radius:4px;font:inherit;padding:4px 10px;cursor:pointer}
+#cv{width:100%;height:300px;display:block;margin-top:8px}
+@media(max-width:560px){.tb .hs{display:none}.tb td,.tb th{padding:5px 3px}.ck{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:760px){main{padding:8px}nav{margin-left:0}.brand{font-size:13px}}
+</style></head><body>
+<header><div class="brand">◢ 10:30 KE BAAD 2%<small>F&amp;O STOCKS · 10:30 KE BHAV SE 2%+ UPAR / NEECHE · LIVE · SIRF JAANKARI</small></div>
+<nav><a href="/flow">MARKET FLOW</a><a href="/movers">AAJ CHALENGE</a><a href="/orderflow">ORDER FLOW</a><a href="/setups">BREAKOUT</a><a href="/sideways">SIDEWAYS</a><a href="/streak">LAGAATAR CANDLE</a></nav><span id="upd" class="mut"></span></header>
+<div id="sh" onclick="shut()"></div><main id="m"><div class="card mut">Load ho raha hai…</div></main>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fin=x=>typeof x==='number'&&Number.isFinite(x);
+const qs=new URLSearchParams(location.search);let D=null,DAY=qs.get('d')||'',SH=qs.get('sh')||'hit',TH=qs.get('th')||'2',SO=qs.get('so')||'t',find=(qs.get('s')||'').toUpperCase(),timer=null;
+const hm=m=>fin(m)?String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'):'–',tms=t=>{const v=(typeof t==='string'?Date.parse(t):+t);return fin(v)?new Date(v+19800000).toISOString().slice(11,16):''};
+const dname=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+const f2=x=>fin(x)?x.toFixed(2):'–',pc=x=>fin(x)?(x>0?'+':'')+x.toFixed(2)+'%':'–',pcc=x=>fin(x)?(x>0?'g':x<0?'rr':'mut'):'mut';
+async function load(){clearTimeout(timer);let wait=60000;try{const r=await fetch('/api/after1030'+(DAY?'?d='+encodeURIComponent(DAY):''),{cache:'no-store'});D=await r.json();render();wait=D.loading?4000:D.live?30000:120000}catch(e){$('#upd').textContent='error: '+e.message;wait=15000}timer=setTimeout(load,wait)}
+function setUrl(){const u=new URL(location.href);if(DAY)u.searchParams.set('d',DAY);else u.searchParams.delete('d');u.searchParams.set('sh',SH);u.searchParams.set('th',TH);u.searchParams.set('so',SO);if(find)u.searchParams.set('s',find);else u.searchParams.delete('s');history.replaceState(null,'',u)}
+function setD(x){DAY=x;setUrl();D={...(D||{}),loading:true,done:0,total:0,err:null};render();load()}
+function setH(x){SH=x;setUrl();render()}function setT(x){TH=x;setUrl();render()}function setO(x){SO=x;setUrl();render()}
+function setF(x){find=String(x||'').trim().toUpperCase();setUrl();render();const i=$('#fi');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}
+const chips=(fn,opts,cur)=>opts.map(([v,t])=>`<span class="chip ${v===cur?'on':''}" onclick="${fn}('${v}')">${E(t)}</span>`).join('');
+function note(){return`<div class="card"><h2>YEH KAISE BANA · SEEMAYEIN</h2><ul class="rules">${((D&&D.note)||[]).map(t=>`<li>${E(t)}</li>`).join('')}</ul></div>`}
+const mvTag=r=>fin(r.mv)?(r.mv<=20?`<span class="tag T" title="09:30 list mein number">09:30 #${r.mv}</span>`:r.mv<=50?`<span class="tag F" title="09:30 list mein number">09:30 #${r.mv}</span>`:''):'';
+function render(){const m=$('#m');
+ const dd=(D&&D.days)||[],cur=DAY||(D&&(D.date||D.d))||'',dsel=dd.length?`<span><label>DIN</label><select onchange="setD(this.selectedIndex===0?'':this.value)">${dd.map((d,i)=>`<option value="${E(d)}" ${d===cur?'selected':''}>${E(dname(d))}${i===0?' (taaza)':''}</option>`).join('')}</select></span>`:'';
+ const ctl=`<div class="ctl">${dsel}<span>${chips('setT',[['2','2%+'],['3','3%+']],TH)}</span><span>${chips('setH',[['hit','SAB'],['up','UPAR'],['dn','NEECHE'],['near','PAAS (1.5%+)']],SH)}</span><span>${chips('setO',[['t','KAB'],['big','SABSE ZYADA'],['mv','09:30 LIST']],SO)}</span><span><label>STOCK</label><input id="fi" value="${E(find)}" placeholder="jaise HAL" oninput="setF(this.value)"></span></div>`;
+ if(!D||D.error){m.innerHTML=`<div class="card">${ctl}<div class="empty rr">${D&&D.error?'Error: '+E(D.error):'Data nahi mila.'}</div></div>`+note();return}
+ if(D.loading){const p=D.total?Math.round(D.done/D.total*100):0;m.innerHTML=`<div class="card">${ctl}<div class="empty or">${D.err?'Error: '+E(D.err):(D.other?'Pehle '+E(dname(D.other))+' load ho raha hai, phir yeh din':D.d&&D.days&&D.d!==D.days[0]?E(dname(D.d))+' ki sab stocks ki 5-min candles aa rahi hain (pehli baar ~1-2 minute)':'Sab F&amp;O stocks ki aaj ki 5-min candles aa rahi hain')+' ('+(D.done||0)+'/'+(D.total||'…')+'). 2-3 minute.'}</div><div class="prog"><i style="width:${p}%"></i></div></div>`+note();return}
+ $('#upd').textContent=(D.live?'LIVE · ':'BAND · ')+dname(D.date)+' · '+tms(D.at||Date.now());
+ if(D.pre){const prev=dd.find(x=>x!==D.date);m.innerHTML=`<div class="card">${ctl}<div class="empty or">LIVE ${E(hm(D.nowMin))} · 10:30 ke baad list banegi (10:30 ka bhav aadhar). ${prev?`<span class="sl cy" onclick="setD('${E(prev)}')">Tab tak ${E(dname(prev))} dekho</span>`:''}</div></div>`+hist()+note();return}
+ const th=+TH,all=(D.rows||[]).slice(),S=D.sum||{};
+ const inT=r=>th===3?r.b3:r.hit,dOk=r=>SH==='hit'||(th===3?(SH==='up'?r.up>=3:r.dn<=-3):r.dir===SH),tt=r=>th===3?r.t3:r.t;
+ let f=find?all.filter(r=>r.s.includes(find)):all.filter(r=>SH==='near'?!inT(r)&&r.big>=(th===3?2:1.5):inT(r)&&dOk(r));
+ if(SO==='t'&&th===3)f.sort((a,b)=>(fin(a.t3)?a.t3:999)-(fin(b.t3)?b.t3:999)||b.big-a.big);
+ if(SO==='big')f.sort((a,b)=>b.big-a.big);else if(SO==='mv')f.sort((a,b)=>(fin(a.mv)?a.mv:999)-(fin(b.mv)?b.mv:999)||a.t-b.t);
+ const mv=S.mv,box=(t,v,sub,cls)=>`<div><span class="mut" style="font-size:9.5px">${t}</span><br><b class="${cls||''}">${v}</b> <span class="mut">${sub||''}</span></div>`;
+ const head=D.live?`<b class="cy">LIVE ${E(hm(D.nowMin))}</b> · <span class="mut">10:30 se ab tak (chalti candle bhi)</span>`:`<b>${E(dname(D.date))}</b> <span class="mut">· 10:30 se 15:30 tak</span>`;
+ const ck=`<div class="ck">${box('10:30 KE BAAD 2%+',S.hit??'–','/ '+(S.n??'–')+' ('+(S.pAll??'–')+'%)','cy')}${box('UPAR / NEECHE',`<span class="g">${S.up??'–'}</span> / <span class="rr">${S.dn??'–'}</span>`,'pehle jis taraf')}${box('3%+',S.b3??'–','dono taraf '+(S.both??0))}${box('09:30 TOP 20 MEIN SE',mv?mv.t20hit+'/'+mv.t20n:'–',mv?'('+mv.p20+'% vs sab '+(S.pAll??'–')+'%)':D.mvWait?'(list aa rahi hai)':'','or')}</div>`;
+ const mvl=mv&&S.hit?`<div class="sum">2%+ wale ${S.hit} mein se 09:30 list ke top 20 mein <b class="cy">${mv.inT20}</b>, top 50 mein <b>${mv.inT50}</b>. ${S.back?`${S.back} stock 2% jaake wapas 1% ke andar aa gaye.`:''}</div>`:'';
+ const rows=f.map((r,i)=>{const mx=r.dir==='dn'||(!r.dir&&-r.dn>r.up)?r.dn:r.up;return`<tr class="${fin(r.mv)&&r.mv<=20?'t20':''}"><td>${i+1}</td><td class="l" style="cursor:pointer" onclick="chart('${E(r.s)}')"><b class="sl">${E(r.s)}</b> ${mvTag(r)} ${r.both?'<span class="tag P" title="upar aur neeche dono taraf 2%">DONO</span> ':''}${r.back?'<span class="tag F" title="2% jaake 10:30 ke bhav se 1% ke andar wapas">WAPAS</span> ':''}<span class="sec">${E(r.sec)}</span></td><td>${r.dir?`<span class="tag ${r.dir==='up'?'up':'dn'}">${r.dir==='up'?'▲ UPAR':'▼ NEECHE'}</span>`:'<span class="mut">–</span>'}</td><td class="cy">${hm(tt(r))}</td><td class="${pcc(mx)}"><b>${pc(mx)}</b></td><td class="${pcc(r.now)}">${pc(r.now)}</td><td class="mut hs">${px2(r.base)}</td><td class="${pcc(r.pre)} hs">${pc(r.pre)}</td></tr>`}).join('');
+ const ttl=SH==='near'?'PAAS AAYE PAR '+TH+'% NAHI':(SH==='up'?'UPAR ':SH==='dn'?'NEECHE ':'')+TH+'%+ CHALE (10:30 KE BHAV SE)';
+ m.innerHTML=`<div class="card">${ctl}<div class="sum"><span>${head}</span>${D.skip?`<span>${D.skip} chhode (10:30 ka bhav nahi)</span>`:''}</div>${ck}${mvl}</div>
+ <div class="card" style="overflow-x:auto"><h2 class="cy">${ttl} · ${f.length}</h2>
+  <table class="tb"><tr><th>#</th><th class="l">STOCK</th><th>DISHA</th><th>KAB</th><th>MAX</th><th>ABHI</th><th class="hs">10:30 BHAV</th><th class="hs">SUBAH</th></tr>${rows||`<tr><td colspan="8" class="empty">${D.live?'Abhi tak koi stock 10:30 ke bhav se '+TH+'% nahi chala.':'Koi stock nahi.'}</td></tr>`}</table>
+  <div class="sum">KAB = jis 5-min candle mein pehli baar ${TH}% paar hua. MAX = 10:30 ke baad us taraf sabse door. ABHI = 10:30 se ${D.live?'ab tak':'close tak'}. SUBAH = open se 10:30 tak (chhoti screen par chhupa). Naam dabao: chart.</div></div>${hist()}`+note()}
+function hist(){const h=((D&&D.hist)||[]).slice(0,20);if(!h.length)return'';return`<div class="card" style="overflow-x:auto"><h2>PICHHLE DIN · 10:30 KE BAAD 2%+</h2><table class="tb"><tr><th class="l">DIN</th><th>2%+</th><th>UPAR</th><th>NEECHE</th><th>3%+</th><th>09:30 TOP 20 SE</th></tr>${h.map(x=>`<tr><td class="l"><span class="sl" onclick="setD('${E(x.d)}')">${E(dname(x.d))}</span></td><td class="cy">${x.hit}/${x.n}</td><td class="g">${x.up}</td><td class="rr">${x.dn}</td><td>${x.b3}</td><td class="or">${x.mv?x.mv.t20hit+'/'+x.mv.t20n+' ('+x.mv.p20+'%)':'–'}</td></tr>`).join('')}</table><div class="sum">09:30 TOP 20 SE = subah ki list ke top 20 mein se kitne 10:30 ke baad 2%+ chale (sab ke % se tulna karo).</div></div>`}
+function chart(sym){const r=(D.rows||[]).find(x=>x.s===sym),day=D.date||D.d,sh=$('#sh');sh.classList.add('on');
+ sh.innerHTML=`<div class="pn" onclick="event.stopPropagation()"><div class="hd"><b>${E(sym)}</b><span class="mut">${E(dname(day))} · 5-min</span><button class="x" onclick="shut()">BAND ✕</button></div>
+ ${r?`<div class="sum"><span>10:30 bhav <b class="cy">${px2(r.base)}</b></span><span>${r.dir?(r.dir==='up'?'<span class="g">▲ 2% upar</span>':'<span class="rr">▼ 2% neeche</span>')+' '+hm(r.t)+' wali candle':'2% nahi'}</span><span>max <span class="g">${pc(r.up)}</span> / <span class="rr">${pc(r.dn)}</span></span><span>abhi <span class="${pcc(r.now)}">${pc(r.now)}</span></span>${fin(r.mv)?'<span>09:30 list #'+r.mv+'</span>':''}</div>`:''}
+ <canvas id="cv"></canvas><div class="sum" id="cvi">Chart aa raha hai…</div></div>`;
+ fetch('/api/movers/c?s='+encodeURIComponent(sym)+'&d='+encodeURIComponent(day),{cache:'no-store'}).then(x=>x.json()).then(j=>{if(j.error)throw new Error(j.error);draw(j.c5||[],r&&r.base)}).catch(e=>{$('#cvi').innerHTML='<span class="rr">Chart nahi mila: '+E(e.message)+'</span>'})}
+function shut(){$('#sh').classList.remove('on')}
+function draw(c,bp){const cv=$('#cv');if(!cv)return;const B=c.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]||0})).filter(b=>{const m=Math.round(((b.t+19800000)%86400000)/60000);return b.o>0&&m>=555&&m<930}).sort((a,b)=>a.t-b.t);
+ if(!B.length){$('#cvi').textContent='Is din ki candles nahi mili.';return}
+ const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
+ const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim();
+ let pv=0,vv=0;const vw=B.map(b=>{pv+=(b.h+b.l+b.c)/3*b.v;vv+=b.v;return vv?pv/vv:b.c});
+ const hi=Math.max(...B.map(b=>b.h)),lo=Math.min(...B.map(b=>b.l)),pad=(hi-lo)*.06||1,top=hi+pad,bot=lo-pad,L=46,R=6,T=6,Bm=18,n=75,bw=(W-L-R)/n;
+ const y=p=>T+(top-p)/(top-bot)*(H-T-Bm),xi=b=>{const m=Math.round(((b.t+19800000)%86400000)/60000)-555;return L+(m/5+.5)*bw};
+ g.fillStyle=col('--mut')||'#7d8a96';g.font='10px monospace';g.strokeStyle='#13212b';g.lineWidth=1;
+ for(let i=0;i<=4;i++){const p=bot+(top-bot)*i/4,yy=y(p);g.beginPath();g.moveTo(L,yy);g.lineTo(W-R,yy);g.stroke();g.fillText(p.toFixed(p>=1000?0:1),2,yy+3)}
+ [['10:30',15],['12:00',33],['13:30',51],['15:00',69]].forEach(([t,i])=>{const xx=L+i*bw;g.strokeStyle=t==='10:30'?'#3ad7ff':'#13212b';g.setLineDash(t==='10:30'?[3,3]:[]);g.beginPath();g.moveTo(xx,T);g.lineTo(xx,H-Bm);g.stroke();g.setLineDash([]);g.fillText(t,xx-14,H-4)});
+ if(fin(bp)){[[bp,'#3ad7ff'],[bp*1.02,'#3dff8f'],[bp*.98,'#ff2e63']].forEach(([v,cl])=>{if(v>top||v<bot)return;g.strokeStyle=cl;g.setLineDash([2,4]);g.beginPath();g.moveTo(L,y(v));g.lineTo(W-R,y(v));g.stroke();g.setLineDash([])})}
+ for(const b of B){const x=xi(b),up=b.c>=b.o;g.strokeStyle=g.fillStyle=up?'#3dff8f':'#ff2e63';g.beginPath();g.moveTo(x,y(b.h));g.lineTo(x,y(b.l));g.stroke();
+  const yo=y(b.o),yc=y(b.c);g.fillRect(x-Math.max(1,bw*.35),Math.min(yo,yc),Math.max(2,bw*.7),Math.max(1,Math.abs(yc-yo)))}
+ g.strokeStyle='#ffb020';g.lineWidth=1.3;g.beginPath();B.forEach((b,i)=>{const x=xi(b);i?g.lineTo(x,y(vw[i])):g.moveTo(x,y(vw[i]))});g.stroke();
+ const O=B[0].o,Cl=B[B.length-1].c;$('#cvi').innerHTML=`Open ${px2(O)} · High ${px2(hi)} · Low ${px2(lo)} · Close ${px2(Cl)} (<span class="${pcc((Cl/O-1)*100)}">${pc((Cl/O-1)*100)}</span>) · range ${f2((hi-lo)/O*100)}%<br><span class="or">━ VWAP</span> · <span class="cy">┆ 10:30 aur uska bhav</span> · <span class="g">┄ +2%</span> <span class="rr">┄ -2%</span>`}
+const px2=x=>fin(x)?x.toLocaleString('en-IN',{maximumFractionDigits:2}):'–';
+load();
+</script></body></html>
