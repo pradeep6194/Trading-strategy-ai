@@ -85,7 +85,7 @@ ok(Object.keys(K.boPredict({ s: 'X' }, 780, mkt)).length === 0 && K.boPredict({ 
 const many = Array.from({ length: 25 }, (_, i) => ({ s: 'S' + i, c5: mk((j) => 100 + (j % 2) * 0.2 + (j > 50 ? (j - 50) * 0.05 : 0)) }));
 const pcl = Object.fromEntries(many.map((x) => [x.s, 99]));
 const recB = K.dayRec('2026-12-18', many, 930, 1, Object.fromEntries(many.map((x) => [x.s, 2])), pcl), vB = K.view(recB, 780);
-ok(recB.v === 2 && recB.rows[0].pc === 99 && vB.bo && near(vB.bo.mkt, (vB.rows[0].px / 99 - 1) * 100, 0.02) && vB.rows.every((r) => r.pUp >= 0 && r.pUp <= 100 && r.pBig >= 0), 'view: market ki chaal (pichhle close se) + har row par pUp / pBig');
+ok(recB.v === 3 && recB.rows[0].pc === 99 && vB.bo && near(vB.bo.mkt, (vB.rows[0].px / 99 - 1) * 100, 0.02) && vB.rows.every((r) => r.pUp >= 0 && r.pUp <= 100 && r.pBig >= 0), 'view: market ki chaal (pichhle close se) + har row par pUp / pBig');
 ok(!K.view(K.dayRec('d', many.map((x) => ({ ...x, c5: x.c5.slice(0, 30) })), 700, 1, null, pcl), 780).bo, 'view: samay se pehle (live) andaza nahi');
 ok(K.view(recA, 780).bo === null && K.view(recA, 780).rows.every((r) => r.pUp === undefined), 'view: pichhla close na ho (purana record) to andaza nahi');
 ok(api.bo && api.rows.some((r) => r.pUp >= 0) && api.boTest.days === 74 && /Breakout andaza/.test(api.boNote), '/api/sideways: andaza + jaanch ke aankde');

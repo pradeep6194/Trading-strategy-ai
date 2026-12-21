@@ -450,7 +450,7 @@ async function swApi(SWM, d, t) {
     return { days, note: SWM.SW_NOTE, ...SWM.view(rec, t) }; }
   let rec = OFH.get('sw|' + d)?.v || null;
   if (!rec && SB()) { rec = (await sb.select('lab_kv', 'select=v&k=eq.sw_' + d))?.[0]?.v || null; if (rec) { SWS.add(d); OFH.set('sw|' + d, { at: now, v: rec }); } }
-  let fr0 = null; if (rec && !(rec.v >= 2)) { fr0 = rec.fr || null; rec = null; OFH.delete('sw|' + d); } // breakout andaze se pehle ka record: ek baar dobara (~220 calls), Market Flow rank wahi
+  let fr0 = null; if (rec && !(rec.v >= 3)) { fr0 = rec.fr || null; rec = null; OFH.delete('sw|' + d); } // breakout andaze se pehle ka record: ek baar dobara (~220 calls), Market Flow rank wahi
   if (rec) { if (SWA.m && rec.rows.some((r) => r.atr == null)) { const A = swAtr(SWM, d); rec = { ...rec, rows: rec.rows.map((r) => (r.atr == null && A[r.s] != null ? { ...r, atr: A[r.s] } : r)) }; }
     return { days, note: SWM.SW_NOTE, ...SWM.view(rec, t) }; }
   if (SWP.busy && SWP.d !== d) return { days, d, loading: true, other: SWP.d, done: SWP.done, total: SWP.total, note: SWM.SW_NOTE }; // ek waqt par ek hi din

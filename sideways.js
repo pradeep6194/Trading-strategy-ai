@@ -46,13 +46,13 @@ export function statOf(c5, till = SW.till, nowMin = SW.end, ltp = null) {
 
 // din ka record: stocks = [{ s, sec, c5, ltp }]. Har samay (tills) ke liye sab stocks ke aankde; filter (range %, VWAP %) page par.
 // atr = s -> pichhle 10 din ki roz ki range ka average % (atrOf), na ho to null.
-// pcl = s -> pichhle din ka close (breakout andaze mein market ki chaal ke liye). v: 2 = andaze wale aankde (pos, vr, p30, pc) bhi hain
+// pcl = s -> pichhle din ka close (breakout andaze mein market ki chaal ke liye). v: 2 = andaze wale aankde (pos, vr, p30, pc), v: 3 = chetavni (T[780].w) bhi
 export function dayRec(date, stocks, nowMin = SW.end, at = Date.now(), atr = null, pcl = null) {
   const rows = [];
   for (const x of stocks) { const T = {}; for (const t of SW.tills) { const st = statOf(x.c5, t, nowMin, x.ltp); if (st) T[t] = st; }
     if (Object.keys(T).length) rows.push({ s: x.s, sec: x.sec || '', atr: fin(atr?.[x.s]) ? atr[x.s] : null, pc: fin(pcl?.[x.s]) ? pcl[x.s] : null, T }); }
   if (rows.length) warnAll(stocks, rows, nowMin);
-  return { v: 2, d: date, at, nowMin, live: nowMin < SW.end, n: stocks.length, rows };
+  return { v: 3, d: date, at, nowMin, live: nowMin < SW.end, n: stocks.length, rows };
 }
 // page ka chhota record: ek samay (till) ke rows, range ke kram mein (sabse patli pehle)
 export function view(rec, till = SW.till) {
