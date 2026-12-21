@@ -55,6 +55,7 @@ ok(LV.pdc === 99.5 && LV.pdh === 102 && LV.pdl === 97, 'PDC / PDH / PDL pichhle 
 ok(LV.res.length >= 1 && LV.sup.length >= 1 && LV.res.every((x) => x.p > LV.px) && LV.sup.every((x) => x.p < LV.px) && LV.res.some((x) => x.n >= 2), 'resistance upar, support neeche, baar baar chhua = ×n');
 ok(JSON.stringify(CLV.cluster([100, 100.2, 105, 100.1])) === JSON.stringify([{ p: 100.1, n: 3 }, { p: 105, n: 1 }]), 'paas ke pivot ek level');
 ok(CLV.chartLevels([], null).hvn.length === 0, 'candles nahi to khaali');
+ok(LV.prob['POC|neeche'].b > 40 && LV.prob['POC|neeche'].b < 60 && LV.prob['R|neeche'].n > 1000, 'breakout / reversal chance ki table saath mein');
 // api + page (mock)
 const F = await import('./flow.js');
 const call = (url) => new Promise((res) => { const out = { code: 200, body: '' }; F.handleFlow({ url, headers: {} }, { writeHead: (c) => { out.code = c; }, setHeader() {}, end: (b) => { out.body = String(b ?? ''); res(out); } }); });
