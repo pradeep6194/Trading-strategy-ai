@@ -48,7 +48,57 @@ export function scan(items, nowMin = A10.end, mv = null, th = A10.th) {
       inT20: H.filter((r) => fin(r.mv) && r.mv <= 20).length, inT50: H.filter((r) => fin(r.mv) && r.mv <= 50).length, of: H.filter((r) => fin(r.mv)).length } : null };
   return { pre: false, nowMin, rows, sum, skip };
 }
+// ───── 10:30 ka andaza (Pradeep 21 Dec: "mujhe chahiye ki list 10:30 hi mil jaye", "10:30 andaza banao") ─────
+// 10:30 par (10:25 wali candle band hote hi) har stock ka chance ki 10:30 ke bhav se aage din mein 2%+ (upar ya neeche) jayega. Disha nahi.
+// Ishare: ATR, subah 09:30 wala range andaza (movers.js), 09:15-10:30 ki range, 10:00-10:30 ki range, 10:15-10:30 ki range, 10:30 tak ki
+// chaal, gap, aur sab stocks ki subah ki range ka ausat (market ka mood). Logistic, 218 F&O stocks ki 15-min candles (edge-data bar15).
+// Jaanch: 2022-2024 par sikhaya, 2025 Jan - 18 Dec 2026 ke 486 din par ek baar dekha: 2%+ (sab) 21.9%; top 10: 54.8% (09:30 list ke top 10:
+// 51.8%); top 20: 48.4% (09:30: 46.0%); top 5: 59.6% (55.8%). 24 mein se 22 mahine 09:30 list se upar, par farak chhota (2-4 point).
+// Disha: 2%+ wale ~53% subah ki disha mein, ~49% ulti — sikka. Final coefficients saare din (2022 - 18 Dec 2026) par. edge-research/after1030/.
+export const A10_MODEL = {"cols":["latr","lr930","lmr","lr1h","lr10","aret","agap","lmkt"],"mu":[1.059182,0.764741,-0.505029,-1.441954,-1.852539,-1.252385,-1.712101,-0.419629],"sd":[0.327224,0.306537,0.450338,0.509067,0.540019,0.772823,0.750259,0.171968],"coef":[0.653477,0.298992,0.119294,0.152061,0.088711,0.021761,0.043198,0.179066],"b":-1.318775};
+const L10 = (x) => Math.log(Math.max(x, 1e-3));
+// x = { atr, lr930, mr, r1h, r10, ret, gap } (sab % mein), mkta = us din sab stocks ka (mr / atr) ausat -> 2%+ ka chance
+export function prob(x, mkta) {
+  const f = { latr: L10(x.atr), lr930: x.lr930, lmr: L10(x.mr / x.atr), lr1h: L10(x.r1h / x.atr), lr10: L10(x.r10 / x.atr), aret: L10(Math.abs(x.ret) / x.atr + 0.05),
+    agap: L10(Math.abs(x.gap) / x.atr + 0.05), lmkt: L10(mkta) }, M = A10_MODEL;
+  let z = M.b; M.cols.forEach((c, i) => { z += M.coef[i] * (f[c] - M.mu[i]) / M.sd[i]; });
+  return 1 / (1 + Math.exp(-z));
+}
+// 5-min candles -> 10:30 tak ke ishare (09:15 se 10:30 tak saari 15 candle chahiye, 10:25 wali band)
+export function morning(c5) {
+  const B = (c5 || []).map((k) => ({ m: istMin(k[0]), o: +k[1], h: +k[2], l: +k[3], c: +k[4] })).filter((b) => b.o > 0 && b.c > 0 && b.h >= b.l && b.m >= A10.open && b.m < A10.base).sort((a, b) => a.m - b.m);
+  if (B.length < 13 || B[0].m !== A10.open || B[B.length - 1].m !== A10.base - 5) return null;
+  const C = B[B.length - 1].c, rg = (a) => ((Math.max(...a.map((b) => b.h)) - Math.min(...a.map((b) => b.l))) / C) * 100;
+  return { O: B[0].o, C, mr: rg(B), r1h: rg(B.filter((b) => b.m >= 600)), r10: rg(B.filter((b) => b.m >= 615)), ret: (C / B[0].o - 1) * 100 };
+}
+// saare stock: items = [{ s, sec, c5, dl }], d = din -> 10:30 ki list (chance ke kram mein). Sirf 10:30 tak ki candles use hoti hain,
+// isliye din mein kabhi bhi chalao, list wahi rahegi (10:30 par jam jaati hai).
+export function rank1030(items, d, MVM) {
+  const X = [];
+  for (const x of items) {
+    const mo = morning(x.c5); if (!mo) continue;
+    const td = MVM.today(x.c5, MVM.MV.b0end); if (!td?.b0) continue;
+    const F = MVM.feats(x.dl, d, td.O, td.b0); if (!F) continue;
+    X.push({ s: x.s, sec: x.sec || '', atr: F.raw.atr, lr930: MVM.predict(F.f, '930').lr, gap: F.raw.gap ?? 0, ...mo });
+  }
+  if (X.length < 20) return null;
+  const mkta = X.reduce((s, x) => s + x.mr / x.atr, 0) / X.length;
+  const rows = X.map((x) => ({ s: x.s, sec: x.sec, p: Math.round(prob(x, mkta) * 100), pr: prob(x, mkta), atr: r2(x.atr), mr: r2(x.mr), ret: r2(x.ret), base: r2(x.C) }))
+    .sort((a, b) => b.pr - a.pr || a.s.localeCompare(b.s));
+  rows.forEach((r, i) => { r.rk = i + 1; delete r.pr; });
+  return { rows, mkta: r2(mkta), n: rows.length };
+}
+// andaze ki list + asli (scan rows) -> top 5/10/20 mein kitne 2%+ chale, sab ke saath
+export function check1030(P, rows) {
+  if (!P?.rows?.length || !rows?.length) return null;
+  const H = new Map(rows.map((r) => [r.s, r])), A = P.rows.filter((r) => H.has(r.s)), all = rows.length, hitAll = rows.filter((r) => r.hit).length;
+  const k = (K) => { const T = A.filter((r) => r.rk <= K); return { n: T.length, hit: T.filter((r) => H.get(r.s).hit).length }; };
+  return { t5: k(5), t10: k(10), t20: k(20), all: { n: all, hit: hitAll } };
+}
+export const A10_TEST = {"test_days":486,"base":21.9,"top5":{"model":[59.59,21.94,2.73,32.06,2.98],"l930":[55.8,21.94,2.62,28.77,2.79]},"top10":{"model":[54.81,21.94,2.55,27.39,5.48],"l930":[51.77,21.94,2.47,25.62,5.18]},"top20":{"model":[48.37,21.94,2.34,22.6,9.67],"l930":[45.97,21.94,2.27,20.93,9.19]}};
 export const A10_NOTE = [
+  '10:30 KA ANDAZA: 10:30 par har stock ka chance ki aage din mein 10:30 ke bhav se 2%+ (upar ya neeche) jayega. List 10:30 ke baad nahi badalti. Disha nahi batata (purane din par ~50/50).',
+  'Purane 486 din (2025-2026, model ne nahi dekhe): top 10 mein se 54.8% 2%+ gaye, sab stocks mein 21.9%; 09:30 wali list ke top 10 mein 51.8%. Yaani 09:30 list se thoda hi behtar (2-4 point), zyada kaam ATR aur subah ki range ka hai.',
   '10:30 ka bhav = 10:25-10:30 wali 5-min candle ka close. Uske baad kisi candle ka high 2% upar ya low 2% neeche gaya to stock list mein.',
   'KAB = jis 5-min candle mein pehli baar 2% paar hua (jaise 11:05 = 11:05-11:10 wali candle). DISHA = pehle kis taraf 2% gaya.',
   'Live din mein chalti candle bhi gini jaati hai, isliye stock list mein turant aata hai; list har 30 sec taaza hoti hai.',

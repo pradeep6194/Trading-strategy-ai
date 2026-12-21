@@ -602,7 +602,8 @@ async function mvChart(s, d) {
 // (~220 calls, ~1-2 min, ek baar), phir lab_kv a1_<din>. Saath mein 09:30 movers list ka number (mv_<din> ya wahin ganit). Koi order nahi.
 const A1C = { at: 0, v: null }, A1H = { v: null, saved: new Set() }, A1P = { d: null, done: 0, total: 0, err: null, errAt: 0, busy: null };
 const mvTopOf = (rows) => (rows?.length ? Object.fromEntries(rows.map((r) => [r.s, r.rk])) : null);
-const a1Sum = (d, R) => ({ d, n: R.sum?.n || 0, hit: R.sum?.hit || 0, up: R.sum?.up || 0, dn: R.sum?.dn || 0, b3: R.sum?.b3 || 0, back: R.sum?.back || 0, mv: R.sum?.mv || null });
+const a1Sum = (d, R) => ({ d, v: 2, n: R.sum?.n || 0, hit: R.sum?.hit || 0, up: R.sum?.up || 0, dn: R.sum?.dn || 0, b3: R.sum?.b3 || 0, back: R.sum?.back || 0, mv: R.sum?.mv || null, c10: R.chk10 || null });
+const A1P10 = { d: null, v: null }; // aaj ka 10:30 andaza (10:30 ke baad ek baar, phir jama hua)
 async function a1Load(AM, MVM, d) {
   const uni = (await loadUniverse(Date.now())).list; Object.assign(A1P, { d, done: 0, total: uni.length, err: null });
   const items = [];
@@ -613,15 +614,16 @@ async function a1Load(AM, MVM, d) {
   if (!mv && SWA.m) { const R = MVM.rank(items.map((x) => ({ ...x, dl: SWA.m[x.s] || null })), d, CLOSE); // movers wala hi hisaab; uska din bhi save (us page par dobara load nahi)
     if (R.rows.length) { mv = { d, n: items.length, at: Date.now(), ...R }; OFH.set('mv|' + d, { at: Date.now(), v: mv });
       if (SB()) sb.upsert('lab_kv', [{ k: 'mv_' + d, v: mv, updated_at: new Date().toISOString() }], 'k').catch(() => {}); } }
-  const rec = { d, n: items.length, at: Date.now(), ...AM.scan(items, CLOSE, mvTopOf(mv?.rows)) };
+  const R = AM.scan(items, CLOSE, mvTopOf(mv?.rows)), P = SWA.m ? AM.rank1030(items.map((x) => ({ ...x, dl: SWA.m[x.s] || null })), d, MVM) : null;
+  const rec = { d, v: P ? 2 : 1, n: items.length, at: Date.now(), ...R, p10: P, chk10: AM.check1030(P, R.rows) };
   if (SB()) sb.upsert('lab_kv', [{ k: 'a1_' + d, v: rec, updated_at: new Date().toISOString() }], 'k').catch(() => {});
   OFH.set('a1|' + d, { at: Date.now(), v: rec }); return rec;
 }
 async function a1Hist(D, R, done) {
   if (!MOCK && SB() && !A1H.v) try { A1H.v = (await sb.select('lab_kv', 'select=v&k=eq.a1_hist'))?.[0]?.v || []; } catch { A1H.v = null; }
   let hist = Array.isArray(A1H.v) ? A1H.v : [];
-  if (done && R?.sum && !hist.some((h) => h.d === D) && !A1H.saved.has(D)) {
-    hist = [a1Sum(D, R), ...hist].sort((a, b) => (a.d < b.d ? 1 : -1)).slice(0, 60); A1H.v = hist; A1H.saved.add(D);
+  if (done && R?.sum && !hist.some((h) => h.d === D && h.v === 2) && !A1H.saved.has(D)) {
+    hist = [a1Sum(D, R), ...hist.filter((h) => h.d !== D)].sort((a, b) => (a.d < b.d ? 1 : -1)).slice(0, 60); A1H.v = hist; A1H.saved.add(D);
     if (!MOCK && SB()) sb.upsert('lab_kv', [{ k: 'a1_hist', v: hist, updated_at: new Date().toISOString() }], 'k').catch(() => A1H.saved.delete(D)); }
   return hist;
 }
@@ -636,11 +638,12 @@ async function a1Api(AM, MVM, want) {
   if (!MOCK && (!SWA.m || SWA.for !== days[0]) && !SWA.busy && !(SWA.err && now - SWA.errAt < 60e3)) SWA.busy = swDaily(days).catch((e) => { SWA.err = e.message; SWA.errAt = Date.now(); }).finally(() => { SWA.busy = null; });
   if (d !== S.date) { // purana din
     let rec = OFH.get('a1|' + d)?.v || null;
-    if (!rec && SB()) { rec = (await sb.select('lab_kv', 'select=v&k=eq.a1_' + d))?.[0]?.v || null; if (rec) OFH.set('a1|' + d, { at: now, v: rec }); }
+    if (!rec && SB()) { rec = (await sb.select('lab_kv', 'select=v&k=eq.a1_' + d))?.[0]?.v || null; if (rec?.v !== 2) rec = null; if (rec) OFH.set('a1|' + d, { at: now, v: rec }); } // v2 = 10:30 andaze ke saath
     if (!rec && MOCK) { const m = mockDay(Date.parse(d + 'T15:40:00+05:30'), 7 + days.indexOf(d)), it = [...m.st.values()].map((x) => ({ s: x.s, sec: SECTOR[x.s] || '', c5: x.c }));
       const mv = MVM.rank(it.map((x, i) => ({ ...x, dl: mockDl(x.s, d, [...m.st.values()][i].prev || 100) })), d, CLOSE);
-      rec = { d, n: it.length, at: now, ...AM.scan(it, CLOSE, mvTopOf(mv.rows)) }; OFH.set('a1|' + d, { at: now, v: rec }); }
-    if (rec) { const hist = await a1Hist(d, rec, true); return { ...base, days, date: d, live: false, nowMin: CLOSE, at: new Date(rec.at || now).toISOString(), ...rec, hist }; }
+      const R = AM.scan(it, CLOSE, mvTopOf(mv.rows)), P = AM.rank1030(it.map((x, i) => ({ ...x, dl: mockDl(x.s, d, [...m.st.values()][i].prev || 100) })), d, MVM);
+      rec = { d, v: 2, n: it.length, at: now, ...R, p10: P, chk10: AM.check1030(P, R.rows) }; OFH.set('a1|' + d, { at: now, v: rec }); }
+    if (rec) { const hist = await a1Hist(d, rec, true); return { ...base, days, date: d, live: false, nowMin: CLOSE, at: new Date(rec.at || now).toISOString(), ...rec, test10: AM.A10_TEST, hist }; }
     if (A1P.busy && A1P.d !== d) return { ...base, days, d, loading: true, other: A1P.d, done: A1P.done, total: A1P.total };
     if (!A1P.busy) { if (A1P.err && A1P.d === d && now - A1P.errAt < 60e3) throw new Error(A1P.err);
       A1P.busy = a1Load(AM, MVM, d).catch((e) => { A1P.err = e.message; A1P.errAt = Date.now(); }).finally(() => { A1P.busy = null; }); }
@@ -650,9 +653,14 @@ async function a1Api(AM, MVM, want) {
   const items = [...S.st.values()].map((x) => ({ s: x.s, sec: SECTOR[x.s] || '', c5: x.c }));
   let mv = null; try { const dl = (x) => (MOCK ? mockDl(x.s, D, S.st.get(x.s)?.prev || x.c5?.[0]?.[1] || 100) : SWA.m?.[x.s] || null);
     if (MOCK || SWA.m) mv = mvTopOf(MVM.rank(items.map((x) => ({ ...x, dl: dl(x) })), D, Math.max(nowMin, MVM.MV.b0end)).rows); } catch {}
-  const R = AM.scan(items, nowMin, mv), done = !!mv && !live && (D < p.date || p.min >= CLOSE + 5);
+  const R = AM.scan(items, nowMin, mv);
+  if (nowMin >= AM.A10.base && A1P10.d !== D && (MOCK || SWA.m)) { // 10:30 ka andaza: sirf 10:30 tak ki candles, ek baar bana to din bhar wahi
+    const dl = (x) => (MOCK ? mockDl(x.s, D, S.st.get(x.s)?.prev || x.c5?.[0]?.[1] || 100) : SWA.m?.[x.s] || null);
+    try { const P = AM.rank1030(items.map((x) => ({ ...x, dl: dl(x) })), D, MVM); if (P) Object.assign(A1P10, { d: D, v: P }); } catch {} }
+  const P10 = A1P10.d === D ? A1P10.v : null; R.p10 = P10; R.chk10 = AM.check1030(P10, R.rows);
+  const done = !!mv && !!P10 && !live && (D < p.date || p.min >= CLOSE + 5);
   const hist = await a1Hist(D, R, done);
-  const v = { ...base, days, date: D, live, nowMin, at: new Date(live ? now : S.quotedAt || now).toISOString(), n: S.st.size, ...R, mvWait: !mv, hist };
+  const v = { ...base, days, date: D, live, nowMin, at: new Date(live ? now : S.quotedAt || now).toISOString(), n: S.st.size, ...R, mvWait: !mv, p10Wait: nowMin >= AM.A10.base && !P10, test10: AM.A10_TEST, hist };
   Object.assign(A1C, { at: now, v }); return v;
 }
 

@@ -29,6 +29,22 @@ ok(R.sum.hit === 2 && R.sum.up === 1 && R.sum.dn === 1 && R.sum.b3 === 0 && R.su
 ok(R.rows[0].back === 1 && R.rows[1].back === 0, 'WAPAS: neeche 2% jaake close 10:30 ke 0.5% andar');
 ok(R.sum.mv.t20n === 3 && R.sum.mv.t20hit === 1 && R.sum.mv.p20 === 33 && R.sum.mv.inT20 === 1 && R.sum.mv.inT50 === 2, '09:30 list: top 20 ke 3 mein se 1 chala, 2%+ wale mein 1 top 20');
 ok(A.scan(items, M('10:25')).pre === true && A.scan(items, 930, null).sum.mv === null, '10:30 se pehle pre; list nahi to mv null');
+// 10:30 andaza: Python (edge-research/after1030/final.py) se parity, 18 Dec ke ishare
+for (const [x, py] of [[{ atr: 4.4683978437, lr930: 0.9170564503, mr: 2.0992465575, r1h: 1.210704079, r10: 0.3897116134, ret: -1.8112244898, gap: 0.6418485237 }, 0.4032752235],
+  [{ atr: 3.2201840846, lr930: 1.0118794955, mr: 2.3269761305, r1h: 0.5037783375, r10: 0.3478469473, ret: -0.394265233, gap: 0.6816359262 }, 0.2732061382],
+  [{ atr: 2.2174016598, lr930: 0.5922197793, mr: 1.2604263207, r1h: 0.3521779425, r10: 0.3243744208, ret: -0.6537151275, gap: 0.1013824885 }, 0.1015161721]])
+  ok(Math.abs(A.prob(x, 0.6629247823) - py) < 2e-5, '10:30 chance = Python (' + A.prob(x, 0.6629247823).toFixed(5) + ' vs ' + py + ')');
+const mo = A.morning(day({ '09:15': [100, 101, 99.5, 100.5], '10:05': [100, 100.8, 99.6, 100.2], '10:25': [100.2, 100.4, 99.9, 100.1] }));
+ok(mo && mo.O === 100 && mo.C === 100.1 && Math.abs(mo.mr - 1.5 / 100.1 * 100) < 1e-9 && Math.abs(mo.r1h - 1.2 / 100.1 * 100) < 1e-9 && Math.abs(mo.r10 - 0.7 / 100.1 * 100) < 1e-9, '10:30 tak: subah range, 10:00-10:30, 10:15-10:30');
+ok(A.morning(day().filter((k) => k[0] !== t0 + 14 * 300e3)) === null, '10:25 wali candle nahi to andaza nahi');
+const MVM = await import('./movers.js'), dlx = (amp) => Array.from({ length: 30 }, (_, i) => [new Date(Date.parse('2026-11-10') + i * 864e5).toISOString().slice(0, 10), 100 * (1 + amp), 100 * (1 - amp), 100]);
+const its = Array.from({ length: 25 }, (_, i) => ({ s: 'S' + String(i).padStart(2, '0'), c5: day({ '09:15': [100, 100.5 + i * 0.05, 99.5, 100] }), dl: dlx(0.005 + i * 0.001) }));
+const P = A.rank1030(its, '2026-12-21', MVM);
+ok(P && P.n === 25 && P.rows[0].s === 'S24' && P.rows[24].s === 'S00' && P.rows.every((r, i) => r.rk === i + 1 && r.p >= 0 && r.p <= 100), 'rank1030: bada ATR / subah range upar');
+const P2 = A.rank1030(its.map((x) => ({ ...x, c5: [...x.c5.slice(0, 15), ...x.c5.slice(15).map((k) => [k[0], k[1], k[2] * 1.03, k[3], k[4], k[5]])] })), '2026-12-21', MVM);
+ok(JSON.stringify(P2.rows.map((r) => [r.s, r.p])) === JSON.stringify(P.rows.map((r) => [r.s, r.p])), 'rank1030: 10:30 ke baad ki candles se list nahi badalti (jami hui)');
+const ck = A.check1030({ rows: [{ s: 'UPR', rk: 1 }, { s: 'SHANT', rk: 2 }, { s: 'NEE', rk: 11 }] }, R.rows);
+ok(ck.t10.n === 2 && ck.t10.hit === 1 && ck.t20.hit === 2 && ck.all.hit === 2 && ck.all.n === 4, 'check1030: top 10 / 20 mein kitne 2%+ chale');
 // api + page (mock)
 const F = await import('./flow.js');
 const call = (url) => new Promise((res) => { const out = { code: 200, body: '' }; F.handleFlow({ url, headers: {} }, { writeHead: (c) => { out.code = c; }, setHeader() {}, end: (b) => { out.body = String(b ?? ''); res(out); } }); });
@@ -37,5 +53,6 @@ ok(Array.isArray(j.rows) && j.rows.length > 10 && j.sum && j.sum.n === j.rows.le
 ok(j.rows.every((r, i, x) => i === 0 || x[i - 1].hit >= r.hit) && j.sum.mv && j.rows.some((r) => r.mv === 1), '/api/after1030: 2%+ pehle, 09:30 list ka number');
 const old = j.days[2], j2 = JSON.parse((await call('/api/after1030?d=' + old)).body);
 ok(j2.date === old && j2.live === false && j2.rows.length > 10 && Array.isArray(j2.hist), '/api/after1030?d=purana din (' + old + ')');
+ok(j.p10?.rows?.length > 10 && j.chk10?.t10?.n === 10 && j2.p10?.rows?.length > 10 && j2.chk10 && j.test10?.top10, '/api/after1030: 10:30 andaza + jaanch (aaj aur purana din)');
 const pg = await call('/after1030'); ok(pg.code === 200 && /10:30 KE BAAD 2%/.test(pg.body) && /function chart\(/.test(pg.body) && /\/api\/after1030/.test(pg.body), '/after1030 page');
 console.log(`test-after1030: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
