@@ -475,7 +475,7 @@ async function suApi(SUM) {
   if (MOCK) { if (!S.date) mockInit(now); }
   else { if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai'); await refresh(now); }
   if (S.phase !== 'ready') return { ...base, loading: true, done: S.done, total: S.total, err: S.err };
-  if (SUC.v && now - SUC.at < 15e3 && SUC.q === S.quotedAt) return SUC.v;
+  if (SUC.v && now - SUC.at < 15e3) return SUC.v;
   let pdNote = null;
   if (!MOCK) { try { const days = await swDays(now);
     if (!SWA.m || SWA.for !== days[0]) { if (!SWA.busy && !(SWA.err && now - SWA.errAt < 60e3)) SWA.busy = swDaily(days).catch((e) => { SWA.err = e.message; SWA.errAt = Date.now(); }).finally(() => { SWA.busy = null; });
@@ -496,7 +496,7 @@ async function suApi(SUM) {
   const rows = [], cnt = { T: 0, P: 0, F: 0, BO: 0, REV: 0 };
   const st = SUM.scanAll(items.filter((x) => !x.idx), nowMin), ix = SUM.scanAll(items.filter((x) => x.idx).map((x) => x), Math.min(...items.filter((x) => x.idx).map((x) => x.nowMin), CLOSE));
   for (const R of [ix, st]) { rows.push(...R.rows); for (const k in cnt) cnt[k] += R.cnt[k]; }
-  const v = { ...base, date: D, live, nowMin, at: new Date(S.quotedAt || now).toISOString(), n: S.st.size, idx: idxInfo, pdNote, rows, cnt };
+  const v = { ...base, date: D, live, nowMin, at: new Date(live ? now : S.quotedAt || now).toISOString(), n: S.st.size, idx: idxInfo, pdNote, rows, cnt };
   Object.assign(SUC, { at: now, q: S.quotedAt, v }); return v;
 }
 const SW_OPEN = OPEN;
