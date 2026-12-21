@@ -40,6 +40,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 <header>
  <div class="brand">ORDER FLOW<small>footprint · key levels · absorption · depth — sirf dekhne ke liye</small></div>
  <div class="tabs" id="syms"></div>
+ <div class="ctl" id="srcw" style="display:none">DATA <span class="tabs" id="srcs"></span></div>
  <div class="ctl">TF <span class="tabs" id="tfs"></span></div>
  <div class="ctl">ROW <span class="tabs" id="rms"></span></div>
  <div class="ctl">DIN <select id="dsel" title="purana din chuno"><option value="">AAJ · LIVE</option></select></div>
@@ -70,28 +71,34 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card full"><h2>KEY LEVELS</h2><div id="lvs" class="mut"></div><h2 style="margin-top:12px">SEEMAYEIN</h2><ul class="notes" id="notes"></ul></div>
 </main>
 <div id="tip"></div>
-<div id="sq"><div id="sqb"><div style="display:flex;gap:8px;align-items:center"><input id="sqi" placeholder="stock ka naam likho (SBIN, TCS…)" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="sqx" class="mut" style="background:none;border:0;color:var(--mut);font-size:20px;cursor:pointer">✕</button></div><div id="sqn" class="mut" style="font-size:10.5px">NSE F&amp;O ke saare stock (near-month future). Upar ke buttons live record hote hain (footprint ke saath); baaki stock ka chart, levels, profile, depth aur gamma Upstox REST se.</div><div id="sql"></div></div></div>
+<div id="sq"><div id="sqb"><div style="display:flex;gap:8px;align-items:center"><input id="sqi" placeholder="stock ka naam likho (SBIN, TCS…)" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="sqx" class="mut" style="background:none;border:0;color:var(--mut);font-size:20px;cursor:pointer">✕</button></div><div id="sqn" class="mut" style="font-size:10.5px">NSE F&amp;O ke saare stock. SHARE (NSE cash) ka footprint har stock ka record hota hai; FUTURE ka footprint sirf upar ke fixed stocks ka (baaki future: chart, levels, depth REST se).</div><div id="sql"></div></div></div>
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const SYMN={NIFTY:'NIFTY FUT',BANKNIFTY:'BANKNIFTY FUT',GOLD:'GOLD · MCX',CRUDEOIL:'CRUDE · MCX',NATURALGAS:'NAT GAS · MCX'},MCXS=['GOLD','CRUDEOIL','NATURALGAS'];
 const ALLS=['NIFTY','BANKNIFTY','HDFCBANK','RELIANCE','ICICIBANK','GOLD','CRUDEOIL','NATURALGAS'],QS=new URLSearchParams(location.search).get('s'),QD=new URLSearchParams(location.search).get('d');
+const NOEQ=['NIFTY','BANKNIFTY','SENSEX','GOLD','CRUDEOIL','NATURALGAS'],QSRC=new URLSearchParams(location.search).get('src');
 const okS=s=>typeof s==='string'&&/^[A-Z0-9&-]{1,20}$/.test(s);
-let SYM=(okS(QS)&&QS)||localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null,DAY=/^\d{4}-\d{2}-\d{2}$/.test(QD||'')?QD:'',DAYS=[],DKEY='',PD=null,PKEY='',DP=null;
+let SRC=QSRC==='fut'||QSRC==='eq'?QSRC:localStorage.getItem('of_src')==='fut'?'fut':'eq',SYM=(okS(QS)&&QS)||localStorage.getItem('of_sym')||'NIFTY',TF=+localStorage.getItem('of_tf')||1,RM=+localStorage.getItem('of_rm')||1,D=null,first=true,busy=false,CH=null,DAY=/^\d{4}-\d{2}-\d{2}$/.test(QD||'')?QD:'',DAYS=[],DKEY='',PD=null,PKEY='',DP=null;
 const tm=t=>new Date(t+19800e3).toISOString().slice(11,16),tms=t=>new Date(t+19800e3).toISOString().slice(11,19);
 const nf=(x,d=0)=>x==null||!isFinite(x)?'—':(+x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pd=()=>D&&D.step<1?2:D&&D.step<10?1:0, P=x=>nf(x,Math.max(pd(),D&&D.step%1?(String(D.step).split('.')[1]||'').length:0));
 const Pq=x=>nf(x,2),L=x=>D&&D.lot?x/D.lot:x, K=x=>{x=L(x);const a=Math.abs(x);return a>=1e5?(x/1e5).toFixed(1)+'L':a>=1e4?(x/1e3).toFixed(0)+'k':a>=1e3?(x/1e3).toFixed(1)+'k':a>=10?Math.round(x)+'':a>=1?x.toFixed(1):a>0?x.toFixed(2):'0'};
 // search kiye stock (fixed list ke bahar): aakhri 3 yaad (localStorage of_recent)
+// stock: SHARE (NSE cash, saare F&O stock ka footprint) ya FUTURE; index/MCX par sirf future
+const isEq=()=>SRC==='eq'&&!NOEQ.includes(SYM),srcQ=()=>'&src='+(isEq()?'eq':'fut'),lbl=s=>SYMN[s]||(NOEQ.includes(s)?s+' FUT':s),curN=()=>NOEQ.includes(SYM)?lbl(SYM):SYM+(isEq()?' SHARE':' FUT');
 const FIX=()=>D&&D.syms||ALLS.concat('SENSEX'),RECENT=()=>{try{return (JSON.parse(localStorage.getItem('of_recent')||'[]')||[]).filter(okS).slice(0,3)}catch{return []}};
 function tabs(){
  const fx=D&&D.syms||ALLS,rc=RECENT().filter(s=>!FIX().includes(s));if(!FIX().includes(SYM)&&!rc.includes(SYM))rc.unshift(SYM);
- $('#syms').innerHTML=fx.map(s=>`<button data-s="${s}" class="${s===SYM?'on':''}">${E(SYMN[s]||s+' FUT')}</button>`).join('')+rc.slice(0,3).map(s=>`<button data-s="${E(s)}" class="sr ${s===SYM?'on':''}" title="search kiya stock (REST, footprint nahi)">${E(s)} FUT</button>`).join('')+'<button class="q" data-q="1" title="koi bhi F&amp;O stock dhundho" aria-label="stock search">🔍</button>';
+ $('#syms').innerHTML=fx.map(s=>`<button data-s="${s}" class="${s===SYM?'on':''}">${E(lbl(s))}</button>`).join('')+rc.slice(0,3).map(s=>`<button data-s="${E(s)}" class="sr ${s===SYM?'on':''}" title="search kiya stock">${E(s)}</button>`).join('')+'<button class="q" data-q="1" title="koi bhi F&amp;O stock dhundho" aria-label="stock search">🔍</button>';
+ $('#srcw').style.display=NOEQ.includes(SYM)?'none':'';$('#srcs').innerHTML=[['eq','SHARE (cash)'],['fut','FUTURE']].map(([v,t])=>`<button data-src="${v}" class="${(v==='eq')===isEq()?'on':''}">${t}</button>`).join('');
  $('#tfs').innerHTML=[1,3,5,15].map(x=>`<button data-t="${x}" class="${x===TF?'on':''}">${x}m</button>`).join('');
  $('#rms').innerHTML=[1,2,4].map(x=>`<button data-r="${x}" class="${x===RM?'on':''}">×${x}</button>`).join('');
 }
 function pickSym(s){if(!okS(s))return;if(!FIX().includes(s)){localStorage.setItem('of_recent',JSON.stringify([s,...RECENT().filter(x=>x!==s)].slice(0,3)))}
  const ch=s!==SYM;SYM=s;localStorage.setItem('of_sym',SYM);const u=new URL(location.href);if(u.searchParams.has('s')){u.searchParams.set('s',SYM);history.replaceState(null,'',u)}
  first=true;D=null;DKEY='';msg('');tabs();DP=days();load();if(ch||!GX){GX=null;gexBox();gex()}}
+$('#srcs').onclick=e=>{const b=e.target.closest('button[data-src]');if(!b||b.dataset.src===SRC)return;SRC=b.dataset.src;localStorage.setItem('of_src',SRC);const u=new URL(location.href);if(u.searchParams.has('src')){u.searchParams.set('src',SRC);history.replaceState(null,'',u)}
+ DAY='';u.searchParams.delete('d');first=true;D=null;DKEY='';PD=null;PKEY='';msg('');tabs();DP=days();load()};
 $('#syms').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.q){sqOpen();return}if(b.dataset.s)pickSym(b.dataset.s)};
 // 🔍 search: /api/orderflow/search (saare NSE F&O stock) ek baar laao, phir yahin filter
 let SQ=null;
@@ -104,21 +111,21 @@ function sqList(){const l=$('#sql'),q=$('#sqi').value.trim().toUpperCase().repla
  const fx=SQ.fixed||[],all=[...fx.filter(s=>!SQ.list.some(x=>x.s===s)).map(s=>({s,nm:SYMN[s]||s})),...SQ.list];
  const sc=x=>{const s=x.s,n=(x.nm||'').toUpperCase();return !q?(fx.includes(s)?0:RECENT().includes(s)?1:2):s===q?0:s.startsWith(q)?1:n.startsWith(q)?2:s.includes(q)?3:n.includes(q)?4:9};
  const r=all.map(x=>[sc(x),x]).filter(a=>a[0]<9).sort((a,b)=>a[0]-b[0]||(a[1].s<b[1].s?-1:1)).slice(0,q?40:25).map(a=>a[1]);
- l.innerHTML=r.length?r.map((x,i)=>`<button data-s="${E(x.s)}" class="${i===0&&q?'hi':''}"><b>${E(x.s)}</b><span>${fx.includes(x.s)?'● live footprint':E(x.nm||'')}${x.lot?' · lot '+x.lot:''}</span></button>`).join(''):'<div class="mut" style="padding:8px">"'+E(q)+'" F&amp;O list mein nahi mila. Sirf NSE F&amp;O stocks (jinka future hai) yahan aate hain.</div>'}
+ l.innerHTML=r.length?r.map((x,i)=>`<button data-s="${E(x.s)}" class="${i===0&&q?'hi':''}"><b>${E(x.s)}</b><span>${fx.includes(x.s)&&NOEQ.includes(x.s)?'● live footprint':E(x.nm||'')}${x.lot?' · lot '+x.lot:''}</span></button>`).join(''):'<div class="mut" style="padding:8px">"'+E(q)+'" F&amp;O list mein nahi mila. Sirf NSE F&amp;O stocks (jinka future hai) yahan aate hain.</div>'}
 $('#sqi').oninput=sqList;
 $('#sqi').onkeydown=e=>{if(e.key==='Enter'){const b=$('#sql button');if(b){sqClose();pickSym(b.dataset.s)}}else if(e.key==='Escape')sqClose()};
 $('#sql').onclick=e=>{const b=e.target.closest('button[data-s]');if(!b)return;sqClose();pickSym(b.dataset.s);window.scrollTo({top:0,behavior:'smooth'})};
 $('#sqx').onclick=sqClose;$('#sq').onclick=e=>{if(e.target.id==='sq')sqClose()};
 // purane din: of_days mein jo save hai (roz runner band hote/shuru hote waqt)
 const WD=['Ravi','Som','Mangal','Budh','Guru','Shukra','Shani'],dname=d=>{const t=new Date(d+'T12:00:00Z');return t.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})+' · '+WD[t.getUTCDay()]};
-async function days(){try{const j=await (await fetch('/api/orderflow/days?s='+encodeURIComponent(SYM))).json();DAYS=j.days||[]}catch{DAYS=[]}
+async function days(){try{const j=await (await fetch('/api/orderflow/days?s='+encodeURIComponent(SYM)+srcQ())).json();DAYS=j.days||[]}catch{DAYS=[]}
  const opt=[''].concat(DAYS,DAY&&!DAYS.includes(DAY)?[DAY]:[]);
  $('#dsel').innerHTML=opt.map(d=>`<option value="${d}"${d===DAY?' selected':''}>${d?E(dname(d)):'AAJ · LIVE'}</option>`).join('');
  await loadPrev()}
 // pichla din: footprint mein baayein jodne ke liye (aaj ya chune hue din se theek pehle wala save din)
-const today0=()=>new Date(Date.now()+19800e3).toISOString().slice(0,10),prevDay=()=>DAYS.find(d=>d<(DAY||today0()))||null,pkey=()=>[SYM,TF,RM,prevDay()].join('|'),dsh=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
+const today0=()=>new Date(Date.now()+19800e3).toISOString().slice(0,10),prevDay=()=>DAYS.find(d=>d<(DAY||today0()))||null,pkey=()=>[SYM,TF,RM,prevDay(),isEq()].join('|'),dsh=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
 async function loadPrev(){const pd=prevDay(),key=pkey();if(!pd){PD=null;PKEY='';return}if(PKEY===key)return;PKEY=key;
- try{const j=await (await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=900&d=${pd}`)).json();if(PKEY!==key)return;
+ try{const j=await (await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=900&d=${pd}${srcQ()}`)).json();if(PKEY!==key)return;
   PD=j&&!j.error&&!j.empty&&j.fp&&j.fp.length?{key,date:pd,j}:null}catch{if(PKEY===key){PD=null;PKEY=''}return}
  if(D&&!D.fallback)footprint()}
 $('#dsel').onchange=e=>{DAY=e.target.value;first=true;D=null;DKEY='';const u=new URL(location.href);if(DAY)u.searchParams.set('d',DAY);else u.searchParams.delete('d');history.replaceState(null,'',u);load();loadPrev()};
@@ -126,12 +133,12 @@ $('#tfs').onclick=e=>{const b=e.target.closest('button');if(!b)return;TF=+b.data
 $('#rms').onclick=e=>{const b=e.target.closest('button');if(!b)return;RM=+b.dataset.r;localStorage.setItem('of_rm',RM);first=true;tabs();load();loadPrev()};
 async function load(){
  if(busy)return;busy=true;
- const key=[SYM,TF,RM,DAY].join('|');if(DAY&&D&&DKEY===key){busy=false;return} // purana din badalta nahi: dobara mat mango
- try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=900${DAY?'&d='+DAY:''}`),j=await r.json();if(key!==[SYM,TF,RM,DAY].join('|'))return;
+ const key=[SYM,TF,RM,DAY,isEq()].join('|');if(DAY&&D&&DKEY===key){busy=false;return} // purana din badalta nahi: dobara mat mango
+ try{const r=await fetch(`/api/orderflow?s=${encodeURIComponent(SYM)}&tf=${TF}&rm=${RM}&n=900${DAY?'&d='+DAY:''}${srcQ()}`),j=await r.json();if(key!==[SYM,TF,RM,DAY,isEq()].join('|'))return;
   if(!DAY&&!j.error&&(j.empty||!j.bars)){await DP;await loadPrev();if(PD&&PD.key===pkey()){const was=D&&D.fallback;D={...PD.j,fallback:true};DKEY='';if(!was)first=true;
-   msg('Aaj ka '+(SYMN[SYM]||SYM+' FUT')+' order flow abhi shuru nahi hua ('+(MCXS.includes(SYM)?'MCX 09:00 se':'09:16 ke baad PICK paper run ke saath')+'). Tab tak pichla din dikh raha hai: '+dname(PD.date)+'.');tabs();render();return}}
-  if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:DAY?(dname(DAY)+' ka '+(SYMN[SYM]||SYM+' FUT')+' footprint save nahi hai. Roz ka footprint 14 Dec 2026 se save ho raha hai; MCX us din 21:07 se, aur pehle ke minute bina kharid/bikri ke.'):MCXS.includes(SYM)?'Abhi '+SYM+' ka order flow data nahi. MCX ke din (Som–Shukra) 09:00 se 23:55 IST tak alag run record karta hai.':'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
-  if(D&&D.fallback)first=true;D=j;DKEY=key;msg(j.rest?(j.s+(j.nm&&j.nm!==j.s?' ('+j.nm+')':'')+' FUT: yeh stock live record nahi hota, isliye footprint/delta khaali. Chart, levels, profile, depth aur gamma Upstox se'+(j.past?' · bazaar band, aakhri session '+dname(j.date):'')+'.'):'');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false;if(key!==[SYM,TF,RM,DAY].join('|'))setTimeout(load,0)}
+   msg('Aaj ka '+curN()+' order flow abhi shuru nahi hua ('+(MCXS.includes(SYM)?'MCX 09:00 se':'09:16 ke baad PICK paper run ke saath')+'). Tab tak pichla din dikh raha hai: '+dname(PD.date)+'.');tabs();render();return}}
+  if(j.error||j.empty||!j.bars){D=null;msg(j.error?'Data nahi mila: '+j.error:DAY?(dname(DAY)+' ka '+curN()+' footprint save nahi hai. Roz ka footprint 14 Dec 2026 se save ho raha hai; MCX us din 21:07 se, aur pehle ke minute bina kharid/bikri ke.'):MCXS.includes(SYM)?'Abhi '+SYM+' ka order flow data nahi. MCX ke din (Som–Shukra) 09:00 se 23:55 IST tak alag run record karta hai.':'Abhi order flow ka data nahi. Market ke din 09:16 ke baad PICK paper run ke saath record shuru hota hai.');tabs();return}
+  if(D&&D.fallback)first=true;D=j;DKEY=key;msg(j.cash?(j.s+(j.nm&&j.nm!==j.s?' ('+j.nm+')':'')+' SHARE (NSE cash): '+(j.rec?'footprint runner ke live feed se, volume lot mein (1 lot = '+j.lotQ+' share)':'aaj ka footprint abhi record nahi mila (runner chalne ke baad ~10 sec mein aata hai). Tab tak candle, levels, profile, depth Upstox REST se')+(j.past?' · bazaar band, aakhri session '+dname(j.date):'')+'.'):j.rest?(j.s+(j.nm&&j.nm!==j.s?' ('+j.nm+')':'')+' FUT: is future ka footprint record nahi hota (SHARE dabao share ka footprint dekhne ke liye). Chart, levels, profile, depth aur gamma Upstox se'+(j.past?' · bazaar band, aakhri session '+dname(j.date):'')+'.'):'');tabs();render()}catch(e){msg('Load fail: '+e.message)}finally{busy=false;if(key!==[SYM,TF,RM,DAY,isEq()].join('|'))setTimeout(load,0)}
 }
 function msg(s){const m=$('#msg');m.style.display=s?'block':'none';m.textContent=s}
 function cv(id,h){const c=$(id),dpr=window.devicePixelRatio||1,w=c.clientWidth||c.parentNode.clientWidth;h=h||+(c.dataset.h||(c.dataset.h=c.getAttribute('height')));c.width=w*dpr;c.height=h*dpr;c.style.height=h+'px';const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.font='10px JetBrains Mono,ui-monospace,monospace';return [x,w,h]}
@@ -151,7 +158,7 @@ $('#vlt').onclick=e=>{const r=e.target.closest('tr[data-s]');if(!r)return;const 
 function info(){
  const b=D.bars,last=b[b.length-1],ref=D.cp||(D.prev&&D.prev.c),ch=D.px&&ref?(D.px-ref)/ref*100:null,del=b.reduce((s,x)=>s+(x[8]?0:x[6]-x[7]),0);
  const age=D.at?(Date.now()-Date.parse(D.at))/1e3:null,today=new Date(Date.now()+19800e3).toISOString().slice(0,10),live=age!=null&&age<60&&D.date===today;
- $('#info').innerHTML=`<span class="px">${Pq(D.px)}</span><span class="${ch>=0?'g':'rr'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</span><span>Δ din ${D.rest?'<b class="mut">—</b> <span class="mut">(kharid/bikri ka bantwara nahi)</span>':`<b class="${del>=0?'g':'rr'}">${del>=0?'+':''}${K(del)}</b> lots`}</span><span class="mut">${D.mcx?'MCX · volume lot mein'+(D.ulot?' (1 lot = '+nf(D.ulot)+' unit)':''):'lot '+D.lot} · row ${D.step}</span><span class="${live?'g':'or'}">${D.past?'📅 '+dname(D.date)+' · purana din':live?'● LIVE '+tms(Date.parse(D.at)):'● '+(D.date||'')+' '+(D.at?tm(Date.parse(D.at)):'')+' (purana)'}</span>`;
+ $('#info').innerHTML=`<span class="px">${Pq(D.px)}</span><span class="${ch>=0?'g':'rr'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'%'}</span><span>Δ din ${D.rest?'<b class="mut">—</b> <span class="mut">(kharid/bikri ka bantwara nahi)</span>':`<b class="${del>=0?'g':'rr'}">${del>=0?'+':''}${K(del)}</b> lots`}</span><span class="mut">${D.mcx?'MCX · volume lot mein'+(D.ulot?' (1 lot = '+nf(D.ulot)+' unit)':''):D.cash?'share · volume lot mein (1 lot = '+nf(D.lot)+' share)':'lot '+D.lot} · row ${D.step}</span><span class="${live?'g':'or'}">${D.past?'📅 '+dname(D.date)+' · purana din':live?'● LIVE '+tms(Date.parse(D.at)):'● '+(D.date||'')+' '+(D.at?tm(Date.parse(D.at)):'')+' (purana)'}</span>`;
 }
 // ───────── main chart ─────────
 function chart(){
@@ -457,7 +464,7 @@ $('#nof').onclick=async()=>{const s=NT.sub;if(!s)return;try{await fetch('/api/pu
 $('#nmu').onclick=e=>{const b=e.target.closest('button');if(!b)return;NT.mult=+b.dataset.m;localStorage.setItem('of_nmu',NT.mult);nUI();bpTable()};
 // aaj ke bade saude (isi symbol ke): row dabao to footprint us minute aur bhav par
 function bpTable(){const A=(D&&D.bp)||[],m=NT.mult,F=A.filter(a=>a.x>=m),lot=D&&D.lot||1,Lt=q=>K(q),nm={buy:['g','kharid ↑'],sell:['rr','bikri ↓'],both:['or','dono taraf']};
- $('#bpi').textContent=D?`${SYMN[SYM]||SYM+' FUT'} · ${m}× ya zyada: ${F.length} · (15×: ${A.length}) · row dabao = footprint mein dikhao`:'';
+ $('#bpi').textContent=D?`${curN()} · ${m}× ya zyada: ${F.length} · (15×: ${A.length}) · row dabao = footprint mein dikhao`:'';
  if(!F.length){$('#bpt').innerHTML=`<tr><td class="mut">Aaj abhi ${m}× ya zyada bada sauda nahi.</td></tr>`;return}
  $('#bpt').innerHTML='<tr><th>samay</th><th>prakar</th><th class="n">bhav</th><th class="n">lot (saamne)</th><th class="n">aam se</th><th class="n">minute delta</th><th class="n">close</th></tr>'+
   [...F].reverse().map(a=>`<tr data-t="${a.t}" data-p="${a.p}" style="cursor:pointer"><td>${tm(a.t)}</td><td class="${nm[a.side][0]}">${nm[a.side][1]}</td><td class="n">${P(a.p)}</td><td class="n">${Lt(a.q)} <span class="mut">(${Lt(a.o)})</span></td><td class="n"><b>${Math.round(a.x)}×</b></td><td class="n ${a.d>=0?'g':'rr'}">${a.d>=0?'+':''}${Lt(a.d)}</td><td class="n">${P(a.c)}</td></tr>`).join('')}

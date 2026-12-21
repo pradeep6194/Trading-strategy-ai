@@ -331,8 +331,8 @@ const ofSym = (s) => (typeof s === 'string' && /^[A-Z0-9&-]{1,20}$/.test(s) ? s 
 async function ofFind(s) { const x = ofSym(s) && (await ofUniverse()).list.find((y) => y.s === s); if (!x) throw Object.assign(new Error((s || '?') + ' NSE F&O stock list mein nahi mila'), { code: 404 }); return x; }
 const OFR = new Map(); // search stock -> { c, cAt, cOk, daily, dDay, q, qAt, p } (max 12 yaad)
 const mktOpen = (now) => { const dw = new Date(now + 19800e3).getUTCDay(), m = Math.floor(((now + 19800e3) % 864e5) / 60e3); return dw > 0 && dw < 6 && m >= 555 && m <= 931; };
-async function ofRest(OFM, x, now) {
-  let c = OFR.get(x.s); if (!c) { c = { cAt: 0, qAt: 0, dDay: '' }; OFR.set(x.s, c); while (OFR.size > 12) OFR.delete(OFR.keys().next().value); }
+async function ofRest(OFM, x, now, key = x.fut, needQ = true) { // key = future (x.fut) ya share (x.eq)
+  const ck = x.s + '|' + key; let c = OFR.get(ck); if (!c) { c = { cAt: 0, qAt: 0, dDay: '' }; OFR.set(ck, c); while (OFR.size > 12) OFR.delete(OFR.keys().next().value); }
   if (c.p) await c.p.catch(() => {});
   const open = mktOpen(now), today = ist(now).date;
   c.p = (async () => {
@@ -341,14 +341,45 @@ async function ofRest(OFM, x, now) {
         depth: { buy: [0, 1, 2, 3, 4].map((i) => ({ price: +(L - (i + 1) * tk).toFixed(2), quantity: 500 * (i + 2), orders: i + 1 })), sell: [0, 1, 2, 3, 4].map((i) => ({ price: +(L + (i + 1) * tk).toFixed(2), quantity: 600 * (i + 1), orders: i + 1 })) } };
       c.cAt = c.qAt = now; } return; }
     if (!c.c || now - c.cAt > (c.cOk === today && open ? 30e3 : 10 * 60e3)) {
-      let c1 = await bars1m(x.fut);
-      if (!c1.some((k) => ist(k[0]).date === today)) c1 = candles((await upGet(`/v3/historical-candle/${enc(x.fut)}/minutes/1/${today}/${addD(today, -7)}`)).data?.candles);
+      let c1 = await bars1m(key);
+      if (!c1.some((k) => ist(k[0]).date === today)) c1 = candles((await upGet(`/v3/historical-candle/${enc(key)}/minutes/1/${today}/${addD(today, -7)}`)).data?.candles);
       c.c = c1; c.cAt = now; c.cOk = c1.some((k) => ist(k[0]).date === today) ? today : ''; }
-    if (c.dDay !== today) { c.daily = await daily(x.fut, addD(today, -20), today); c.dDay = today; }
-    if (now - c.qAt > (open ? 4000 : 60e3)) { c.q = (await quotes([x.fut])).get(x.fut) || null; c.qAt = now; }
+    if (c.dDay !== today) { c.daily = await daily(key, addD(today, -20), today); c.dDay = today; }
+    if (needQ && now - c.qAt > (open ? 4000 : 60e3)) { c.q = (await quotes([key])).get(key) || null; c.qAt = now; }
   })().finally(() => { c.p = null; });
   await c.p;
-  return OFM.restBook({ s: x.s, key: x.fut, lot: x.lot, c1m: c.c || [], daily: c.daily || [], q: c.q, now });
+  return OFM.restBook({ s: x.s, key, lot: x.lot, c1m: c.c || [], daily: c.daily || [], q: needQ ? c.q : null, now });
+}
+// SHARE (NSE cash) ka footprint: runner (flow_paper.js eqRunner) ka likha of_eqday_/of_eqlive_ + REST (share ki 1-min candles, pichla din, quote).
+// Runner jin minute ko nahi gina (shuru se pehle / restart ka gap) wahan sirf REST candle (footprint khaali). Page khula ho to lab_kv of_want mein
+// share ka naam (60 sec mein ek baar), runner usi ko likhne lagta hai (OF_EQ_FIX hamesha likhte hain).
+const OFE = new Map(); // s -> { dAt, lAt, day, live }
+const OFW = { list: {}, busy: null };
+function ofWant(OFM, s, now) {
+  if (MOCK || !SB() || OFM.OF_EQ_FIX.includes(s) || OFW.busy) return;
+  if (OFW.list[s] && now - Date.parse(OFW.list[s]) < 60e3) return;
+  OFW.busy = (async () => { const v = (await sb.select('lab_kv', 'select=v&k=eq.of_want'))?.[0]?.v, L = {};
+    for (const k of OFM.eqWanted(v, now)) L[k] = v.list[k];
+    L[s] = new Date(now).toISOString();
+    OFW.list = Object.fromEntries(Object.entries(L).sort((a, b) => Date.parse(b[1]) - Date.parse(a[1])).slice(0, 12));
+    await sb.upsert('lab_kv', [{ k: 'of_want', v: { list: OFW.list }, updated_at: new Date(now).toISOString() }], 'k'); })()
+    .catch((e) => console.log('[of-eq] want', e.message)).finally(() => { OFW.busy = null; });
+}
+async function ofEq(OFM, x, now) {
+  ofWant(OFM, x.s, now);
+  let c = OFE.get(x.s); if (!c) { c = { dAt: 0, lAt: 0, day: null, live: null }; OFE.set(x.s, c); while (OFE.size > 16) OFE.delete(OFE.keys().next().value); }
+  if (MOCK) { if (now - c.lAt > 4000) { const B = OFM.mockBooks(now, [x.s])[0]; Object.assign(B, { key: x.eq, lot: x.lot }); Object.assign(c, { day: { ...B.dayJSON(now), prev: null, cash: true }, live: { ...B.liveJSON(now), cash: true }, dAt: now, lAt: now }); } }
+  else if (SB()) {
+    if (now - c.dAt > 20e3) { c.day = (await sb.select('lab_kv', 'select=v&k=eq.of_eqday_' + x.s))?.[0]?.v || null; c.dAt = now; }
+    if (now - c.lAt > 4000) { c.live = (await sb.select('lab_kv', 'select=v&k=eq.of_eqlive_' + x.s))?.[0]?.v || null; c.lAt = now; } }
+  const today = ist(now).date, liveOk = c.live?.date === today && now - Date.parse(c.live.at || 0) < 30e3 && c.live.key === x.eq ? c.live : null;
+  const R = await ofRest(OFM, x, now, x.eq, !liveOk);
+  const rec = c.day?.date === R.day.date && c.day.key === x.eq && c.day.bars?.some((a) => Array.isArray(a[8])) ? c.day : null;
+  let day = R.day, live = !R.past && liveOk ? liveOk : R.live;
+  if (rec) { const have = new Set(rec.bars.map((a) => a[0]));
+    day = { ...rec, prev: R.day.prev || rec.prev, bars: [...R.day.bars.filter((a) => !have.has(a[0])), ...rec.bars].sort((a, b) => a[0] - b[0]) }; }
+  else if (live === liveOk && liveOk) day = { ...day, step: liveOk.step }; // live bars (cur) ki row usi step par
+  return { day, live, rec: !!rec, past: R.past };
 }
 const OFC = new Map(); // order flow: symbol -> { at, day, live } (3 sec cache, Supabase par kam bojh)
 const OFH = new Map(); // purane din: 's|d' -> din ka data (badalta nahi; 24 tak yaad), aur 'days|s' -> taareekhon ki list (60 sec)
@@ -541,7 +572,7 @@ export async function handleFlow(req, res) {
   if (p === '/api/orderflow/days') { // jis din ka footprint save hai (of_days), naya pehle
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { const OFM = await import('./orderflow.js'), today = istDay();
-      if (ofSym(q.get('s')) && !OFM.OF_SYMS.includes(q.get('s'))) { send(req, res, { s: q.get('s'), today, days: [] }); return true; } // search stock: purane din save nahi hote
+      if ((q.get('src') === 'eq' || !OFM.OF_SYMS.includes(q.get('s'))) && ofSym(q.get('s'))) { send(req, res, { s: q.get('s'), today, days: [] }); return true; } // search stock / share: purane din save nahi hote
       const s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0];
       const days = MOCK ? [1, 2, 3, 4, 5, 6, 7].map((i) => istDay(Date.now() - i * 864e5)).filter((d) => ![0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay()))
         : !SB() ? [] : await ofhGet('days|' + s, 60e3, async () => ((await sb.select('of_days', 'select=d&s=eq.' + s + '&order=d.desc&limit=400')) || []).map((r) => r.d));
@@ -551,6 +582,12 @@ export async function handleFlow(req, res) {
   if (p === '/api/orderflow') { // runner (flow_paper.js / ofmcx.js) ka likha of_day_/of_live_ padho, hisaab yahan (orderflow.js view). d= purana din (of_days)
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { const OFM = await import('./orderflow.js'), now = Date.now(), d = q.get('d') || '';
+      if (q.get('src') === 'eq' && ofSym(q.get('s')) && !OFM.OF_NOEQ.includes(q.get('s'))) { // SHARE (NSE cash): runner ka footprint + REST
+        const x = await ofFind(q.get('s'));
+        if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
+        const R = await ofEq(OFM, x, now), V = OFM.view(R.day, R.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') });
+        send(req, res, { ...V, s: x.s, nm: x.nm, syms: OFM.OF_SYMS, src: 'eq', cash: true, rec: R.rec, rest: !R.rec, lotQ: x.lot,
+          notes: [OFM.eqNote(x, R.rec), ...(V.notes || []).slice(1)], ...(R.past ? { past: true, date: R.day.date } : {}) }); return true; }
       if (ofSym(q.get('s')) && !OFM.OF_SYMS.includes(q.get('s'))) { // search kiya stock: REST (footprint nahi)
         const x = await ofFind(q.get('s'));
         if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');

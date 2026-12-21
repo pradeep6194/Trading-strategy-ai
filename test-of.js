@@ -156,7 +156,7 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
 { const fp = fs.readFileSync('./flow_paper.js', 'utf8'), fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8');
   ok(/OFR\?\.onTick\(keys\)/.test(fp) && /import\('\.\/orderflow\.js'\)/.test(fp) && /OF_OFF/.test(fp) && (fp.match(/OFR\?\.flush\(\)/g) || []).length === 2, 'runner: feed tick order flow ko, fail-soft, band hone par flush');
   ok(/'\/orderflow'/.test(fl) && /'\/api\/orderflow'/.test(fl) && /of_day_/.test(fl) && /of_live_/.test(fl), 'Render: /orderflow page + API');
-  ok(/&n=900\$\{DAY\?'&d='\+DAY:''\}`/.test(pg) && /id="fps"/.test(pg) && /#fp\{position:sticky;left:0;top:0/.test(pg) && /data-j="start"/.test(pg) && /data-j="now"/.test(pg) && /addEventListener\('scroll'/.test(pg), 'page: footprint poore din tak khiskta hai (sticky canvas, sirf dikhne wala hissa), SHURU/ABHI button');
+  ok(/&n=900\$\{DAY\?'&d='\+DAY:''\}\$\{srcQ\(\)\}`/.test(pg) && /id="fps"/.test(pg) && /#fp\{position:sticky;left:0;top:0/.test(pg) && /data-j="start"/.test(pg) && /data-j="now"/.test(pg) && /addEventListener\('scroll'/.test(pg), 'page: footprint poore din tak khiskta hai (sticky canvas, sirf dikhne wala hissa), SHURU/ABHI button');
   ok(['#ch', '#fp', '#hm', '#lad', '#abs', '#lvs', '/api/orderflow'].every((s) => pg.includes(s.replace('#', 'id="').replace(/^id="(.*)/, 'id="$1"')) || pg.includes(s)), 'page: chart, footprint, depth, ladder, absorption, levels');
 }
 // purane din: runner pichhla din (naya likhne se pehle) aur band hote waqt aaj ka of_days mein
@@ -234,4 +234,34 @@ ok(O.rowStep(26050) === 2.5 && O.rowStep(59200) === 5 && O.rowStep(1005) === 0.1
   ok(/gexGet\(GM, x\.s, now, und\)/.test(fl) && /und = \{ key: x\.eq, nm: x\.s \}/.test(fl), 'Render: search stock ka gamma uske NSE share ke option chain se');
   ok(/data-q="1"/.test(pg) && /fetch\('\/api\/orderflow\/search'\)/.test(pg) && /function pickSym\(s\)/.test(pg) && /of_recent/.test(pg) && /id="sqi"/.test(pg), 'page: 🔍 button, search list, aakhri 3 yaad');
 }
+
+// SHARE (NSE cash) footprint: eqRunner (flow_paper.js ke feed se saare F&O share), Render ka src=eq rasta, page ka SHARE/FUTURE switch
+await (async () => {
+  const D = new Date(Date.now() + 19800e3).toISOString().slice(0, 10), up = [], sels = [];
+  const st = new Map([['HDFCBANK', { s: 'HDFCBANK', eq: 'NSE_EQ|H', fut: 'NSE_FO|H', lot: 550 }], ['SBIN', { s: 'SBIN', eq: 'NSE_EQ|S', fut: 'NSE_FO|S', lot: 750 }], ['TCS', { s: 'TCS', eq: 'NSE_EQ|T', fut: 'NSE_FO|T', lot: 175 }]]);
+  const F = { flowState: { phase: 'ready', st } };
+  const old = { v: 1, s: 'TCS', key: 'NSE_EQ|T', lot: 175, step: 1, date: D, bars: [[Date.now() - 600e3, 3000, 3001, 2999, 3000, 500, 300, 200, [[3000, 300, 200]], 0, 0]] };
+  const sb = { select: async (t, q) => { sels.push(q); if (/like\.of_eqday_/.test(q)) return [{ v: old }]; if (/of_want/.test(q)) return [{ v: { list: { SBIN: new Date().toISOString(), OLD: new Date(Date.now() - 600e3).toISOString() } } }]; return []; },
+    upsert: async (t, rows) => { up.push(...rows.map((r) => r.k)); } };
+  const q = new Map(), feed = { q, live: () => true };
+  const sv = { ...O.OF_EQ }; Object.assign(O.OF_EQ, { wantEvery: 15, liveEvery: 15, dayEvery: 25 });
+  const R = await O.eqRunner({ sb, F, feed, log: () => {} });
+  ok(R.books.size === 3 && R.byS.get('SBIN').lot === 750 && R.byS.get('SBIN').key === 'NSE_EQ|S', 'eqRunner: har F&O share ki book, lot = future ka lot');
+  ok(R.byS.get('TCS').bars.length === 1 && R.byS.get('TCS').bars[0].fp, 'eqRunner: pichle run ka aaj ka hissa (of_eqday_) wapas');
+  let v = 1e6; const tick = (k, px, bid, ask) => { v += 1000; q.set(k, { ltp: px, bid, ask, vol: v, t: Date.now(), lvl: [[bid, 10, ask, 12]], bq: 100, aq: 90 }); R.onTick([k, 'NSE_FO|X']); };
+  tick('NSE_EQ|S', 800, 799.9, 800.1); tick('NSE_EQ|S', 800.1, 799.9, 800.1); tick('NSE_EQ|S', 799.9, 799.9, 800.1);
+  tick('NSE_EQ|H', 1000, 999.9, 1000.1);
+  const B = R.byS.get('SBIN'), b = B.bars[B.bars.length - 1];
+  ok(b && b.b === 1000 && b.s === 1000 && Object.keys(b.fp).length >= 1, 'eqRunner: share ka tick footprint mein (ask par kharid, bid par bikri)');
+  await new Promise((r) => setTimeout(r, 120));
+  ok(up.includes('of_eqlive_HDFCBANK') && up.includes('of_eqday_SBIN') && up.includes('of_eqlive_SBIN') && !up.includes('of_eqlive_TCS') && !up.includes('of_eqday_OLD'), 'eqRunner: fixed + page par khule share (of_want, 3 min) hi likhe; purana want nahi');
+  up.length = 0; await R.flush();
+  ok(up.includes('of_eqday_TCS') && up.includes('of_eqday_SBIN') && !up.some((k) => /^of_day_/.test(k)), 'eqRunner: band par saare share ka of_eqday_ (future ki of_day_ keys nahi chhoota)');
+  Object.assign(O.OF_EQ, sv);
+  ok(O.eqWanted({ list: { SBIN: new Date().toISOString(), 'x y': new Date().toISOString() } }).join() === 'SBIN', 'eqWanted: sirf sahi naam, taaza');
+  const fl = fs.readFileSync('./flow.js', 'utf8'), pg = fs.readFileSync('./orderflow.html', 'utf8'), fpp = fs.readFileSync('./flow_paper.js', 'utf8');
+  ok(/q\.get\('src'\) === 'eq'/.test(fl) && /of_eqday_/.test(fl) && /of_eqlive_/.test(fl) && /'of_want'/.test(fl) && /ofRest\(OFM, x, now, x\.eq, !liveOk\)/.test(fl), 'Render: src=eq share ka footprint + REST, of_want');
+  ok(/OFRE\?\.onTick\(keys\)/.test(fpp) && /OF_EQ_OFF/.test(fpp) && (fpp.match(/OFRE\?\.flush\(\)/g) || []).length === 2, 'flow_paper: share runner isi feed par, band/handoff par flush');
+  ok(/id="srcs"/.test(pg) && /SHARE \(cash\)/.test(pg) && /srcQ\(\)/.test(pg) && /of_src/.test(pg), 'page: SHARE / FUTURE switch');
+})();
 console.log(`test-of: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

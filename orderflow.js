@@ -426,3 +426,55 @@ export async function runner({ sb, F, feed, log = console.log, now = Date.now(),
       await Promise.all(books.map((B) => archiveDay(sb, B.dayJSON(Date.now())).catch((e) => log('[of] din save', B.s, e.message)))); },
   };
 }
+
+// ───────────────────────── SHARE (NSE cash) ka footprint: saare F&O stock ─────────────────────────
+// flow_paper.js ka feed har F&O stock ka NSE_EQ (cash) key 'full' mode mein pehle se leta hai (PICK aur flow_ofsig ke liye).
+// Unhi ticks se har share ki OFBook (alag connection ya REST call nahi). Volume F&O lot ke hisaab se (lot = us stock ka future lot),
+// taaki future jaisa "lots" padha jaaye. Sab yaad runner mein; Supabase mein sirf:
+//   - OF_EQ_FIX (HDFCBANK, RELIANCE, ICICIBANK) hamesha: of_eqlive_<SYM> har 5 sec, of_eqday_<SYM> har minute
+//   - page par jo share khula (Render lab_kv of_want mein likhta hai, pichhle 3 min): wahi do key
+//   - band / handoff par saare share ka of_eqday_ (agla run wahan se aage chalta hai)
+// Fail-soft: koi galti trading loop ko nahi rokti.
+export const OF_EQ_FIX = ['HDFCBANK', 'RELIANCE', 'ICICIBANK'];
+export const OF_NOEQ = ['NIFTY', 'BANKNIFTY', 'SENSEX', ...OF_MCX]; // index / MCX: share nahi hota
+export const eqNote = (x, rec) => rec
+  ? `SHARE (NSE cash) ka footprint, runner ke live feed se. Volume F&O lot ke hisaab se (1 lot = ${x.lot} share), taaki future se mila sako. Jahan footprint khaali (dhundhla) hai, woh minute record shuru hone se pehle ke hain (sirf REST candle).`
+  : 'Is share ka aaj ka footprint abhi nahi mila (runner chalne ke baad page khulne par ~10 sec mein aata hai). Tab tak share ki REST 1-min candle aur depth: kharid/bikri ka bantwara nahi.';
+export const OF_EQ = { wantMs: 3 * 60e3, wantEvery: 10e3, liveEvery: 5e3, dayEvery: 60e3, minStep: 0.05, chunk: 15 };
+export const eqWanted = (v, now = Date.now()) => Object.entries(v?.list || {}).filter(([s, at]) => /^[A-Z0-9&-]{1,20}$/.test(s) && now - Date.parse(at) < OF_EQ.wantMs).map(([s]) => s);
+export async function eqRunner({ sb, F, feed, log = console.log, now = Date.now(), wait = 30e3 }) {
+  const date = istDate(now), books = new Map(), byS = new Map(), iso = () => new Date().toISOString();
+  let restored = false, want = new Set(), fresh = new Set();
+  const ensure = async () => {
+    if (F.flowState?.phase !== 'ready') return;
+    for (const x of F.flowState.st.values()) {
+      if (!x?.eq || !x.s || books.has(x.eq)) continue;
+      const B = new OFBook({ s: x.s, key: x.eq, lot: Math.max(1, +x.lot || 1), date, minStep: OF_EQ.minStep }); B.cash = true;
+      books.set(x.eq, B); byS.set(x.s, B);
+    }
+    if (!restored && books.size) { restored = true; // pichhla run (handoff) ka aaj ka hissa
+      try { const R = (await sb.select('lab_kv', 'select=v&k=like.of_eqday_*')) || [];
+        let n = 0; for (const r of R) { const B = byS.get(r?.v?.s); if (!B) continue; const cur = B.bars; if (B.restore(r.v)) { n++; const L = B.bars[B.bars.length - 1]?.t || 0; B.bars.push(...cur.filter((b) => b.t > L)); } } log('[of-eq] share books', books.size, 'restore', n); }
+      catch (e) { log('[of-eq] restore', e.message); } }
+  };
+  const pub = (list, kind) => { const rows = []; const t = Date.now();
+    for (const s of list) { const B = byS.get(s); if (!B || !B.bars.length && !B.q) continue;
+      rows.push(kind === 'live' ? { k: 'of_eqlive_' + s, v: { ...B.liveJSON(t), cash: true }, updated_at: iso() } : { k: 'of_eqday_' + s, v: { ...B.dayJSON(t), cash: true }, updated_at: iso() }); }
+    return rows.length ? sb.upsert('lab_kv', rows, 'k').catch((e) => log('[of-eq] ' + kind + ' fail', e.message)) : Promise.resolve(); };
+  const active = () => [...new Set([...OF_EQ_FIX, ...want])];
+  let busyW = false, busyL = false, busyD = false;
+  const tw = setInterval(() => { if (busyW) return; busyW = true;
+    (async () => { await ensure(); const v = (await sb.select('lab_kv', 'select=v&k=eq.of_want'))?.[0]?.v, w = new Set(eqWanted(v));
+      for (const s of w) if (!want.has(s)) fresh.add(s); want = w;
+      if (fresh.size) { const f = [...fresh]; fresh = new Set(); await pub(f, 'day'); } })().catch((e) => log('[of-eq] want', e.message)).finally(() => { busyW = false; }); }, OF_EQ.wantEvery);
+  const tl = setInterval(() => { if (busyL || !feed.live()) return; busyL = true; pub(active(), 'live').finally(() => { busyL = false; }); }, OF_EQ.liveEvery);
+  const td = setInterval(() => { if (busyD) return; busyD = true; pub(active(), 'day').finally(() => { busyD = false; }); }, OF_EQ.dayEvery);
+  tw.unref?.(); tl.unref?.(); td.unref?.();
+  await ensure().catch((e) => log('[of-eq] ensure', e.message));
+  return {
+    books, byS,
+    onTick(ks) { const t = Date.now(); for (const k of ks) { const B = books.get(k); if (B) try { B.tick(feed.q.get(k), t); } catch {} } },
+    async flush() { clearInterval(tw); clearInterval(tl); clearInterval(td); const all = [...byS.keys()];
+      for (let i = 0; i < all.length; i += OF_EQ.chunk) await pub(all.slice(i, i + OF_EQ.chunk), 'day'); },
+  };
+}
