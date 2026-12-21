@@ -2,7 +2,7 @@
 // "trade lene ke baad chart normal timeline pr chalega", "jo trade liya usko skip nahi kar sakta". Sirf khel (paper), koi order nahi.
 // Yeh file browser (/game_core.js) aur node test (test-game.js) dono mein chalti hai: koi import nahi.
 //  - Ghadi = din ke second (IST, 09:15 = 33300). Game 10:30 (37800) se shuru, 15:15 (54900) par sab band, phir khatam.
-//  - Bhav: 1-min candle (na mile to 5-min) ke andar seedhi line O -> L -> H -> C (hari candle) ya O -> H -> L -> C (laal), 4 barabar hisse.
+//  - Bhav: 1-min candle (na mile to 5-min) ke andar seedhi line O -> L -> H -> C (hari candle) ya O -> H -> L -> C (laal), 3 barabar hisse.
 //  - SL / target: is raaste par pehli baar jahan chhua, wahi bhav (candle khulte hi paar ho to open ka bhav = slippage).
 //  - Kharcha: intraday equity (Zerodha jaisa): brokerage 0.03% ya Rs 20 (jo kam) dono taraf, STT 0.025% bechne par, exchange 0.00307%,
 //    SEBI, GST 18%, stamp 0.003% kharid par.
@@ -16,10 +16,10 @@ export function bars(raw, len = 60) {
   return (raw || []).map((k) => { const s = daySec(k[0]); return { s, e: s + len, o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] || 0 }; })
     .filter((b) => b.o > 0 && b.l > 0 && b.h >= b.l && b.s >= G.open && b.s < G.end).sort((a, b) => a.s - b.s);
 }
-// candle ke andar raasta: [[second, bhav], ...] 5 bindu
+// candle ke andar raasta: [[second, bhav], ...] 4 bindu (minute khatam hote hi close)
 export function path(b) {
-  const q = (b.e - b.s) / 4, mid = b.c >= b.o ? [b.l, b.h] : [b.h, b.l];
-  return [[b.s, b.o], [b.s + q, mid[0]], [b.s + 2 * q, mid[1]], [b.s + 3 * q, b.c], [b.e, b.c]];
+  const q = (b.e - b.s) / 3, mid = b.c >= b.o ? [b.l, b.h] : [b.h, b.l];
+  return [[b.s, b.o], [b.s + q, mid[0]], [b.s + 2 * q, mid[1]], [b.e, b.c]];
 }
 const at = (P, sec) => { for (let i = 1; i < P.length; i++) if (sec <= P[i][0]) { const [t0, p0] = P[i - 1], [t1, p1] = P[i]; return t1 === t0 ? p1 : p0 + (p1 - p0) * (sec - t0) / (t1 - t0); } return P[P.length - 1][1]; };
 // ghadi par bhav (null = abhi tak koi candle nahi). Do candle ke beech ka khaali samay = pichhla close.

@@ -9,10 +9,10 @@ const day = (ch = {}) => Array.from({ length: 375 }, (_, i) => { const m = 555 +
   return [t0 + i * 60e3, ...(ch[k] || [100, 100, 100, 100]), 500]; });
 const D = { A: C.bars(day({ '10:31': [100, 101, 99.5, 100.8], '11:00': [100, 100.2, 98, 98.5], '12:00': [100, 103, 100, 102.5] })) };
 ok(D.A.length === 375 && D.A[0].s === S('09:15') && D.A[0].e === S('09:16'), 'bars: 1-min, din ke second');
-ok(C.priceAt(D.A, S('10:31')) === 100 && C.priceAt(D.A, S('10:31') + 15) === 99.5 && C.priceAt(D.A, S('10:31') + 30) === 101 && C.priceAt(D.A, S('10:31') + 45) === 100.8, 'hari candle: O -> L -> H -> C');
-ok(C.priceAt(D.A, S('11:00') + 15) === 100.2 && C.priceAt(D.A, S('11:00') + 30) === 98, 'laal candle: O -> H -> L -> C');
-const k = C.c5At(D.A, S('10:31') + 20);
-ok(k.length === 16 && k[15].s === S('10:30') && k[15].h === 100 && k[15].l === 99.5 && k[15].c > 99.5 && k[15].c < 101, 'chart: 10:30 wali 5-min candle adhoori, high 101 abhi nahi dikha');
+ok(C.priceAt(D.A, S('10:31')) === 100 && C.priceAt(D.A, S('10:31') + 20) === 99.5 && C.priceAt(D.A, S('10:31') + 40) === 101 && C.priceAt(D.A, S('10:31') + 59) < 101 && C.priceAt(D.A, S('10:32')) === 100, 'hari candle: O -> L -> H -> C');
+ok(C.priceAt(D.A, S('11:00') + 20) === 100.2 && C.priceAt(D.A, S('11:00') + 40) === 98, 'laal candle: O -> H -> L -> C');
+const k = C.c5At(D.A, S('10:31') + 30);
+ok(k.length === 16 && k[15].s === S('10:30') && k[15].h < 101 && k[15].l === 99.5 && k[15].c > 99.5 && k[15].c < 101, 'chart: 10:30 wali 5-min candle adhoori, high 101 abhi nahi dikha');
 ok(C.c5At(D.A, S('10:35'))[15].h === 101 && C.c5At(D.A, S('10:35')).length === 16, '10:35 par 10:30 candle poori');
 // SL / target
 let g = { sec: C.G.start, pos: [], done: [], fin: false };
@@ -20,7 +20,7 @@ ok(C.open(g, D, 'A', 1, 2000, 99, 102).err?.includes('paisa'), 'itna paisa nahi 
 const o = C.open(g, D, 'A', 1, 500, 99, 102); ok(o.pos && o.pos.entry === 100, 'BUY 500 @ 100');
 ok(C.open(g, D, 'A', 1, 600).err, 'bacha paisa kam (50k laga)');
 C.advance(g, D, S('10:40')); ok(g.pos.length === 1 && !g.done.length, '10:31 ka 99.5 low SL 99 tak nahi');
-C.advance(g, D, S('11:30')); ok(g.done.length === 1 && g.done[0].why === 'SL' && g.done[0].exit === 99 && g.done[0].exT > S('11:00') + 15 && g.done[0].exT < S('11:00') + 30, '11:00 candle mein SL 99 par');
+C.advance(g, D, S('11:30')); ok(g.done.length === 1 && g.done[0].why === 'SL' && g.done[0].exit === 99 && g.done[0].exT > S('11:00') + 20 && g.done[0].exT < S('11:00') + 40, '11:00 candle mein SL 99 par');
 ok(g.done[0].gross === -500 && g.done[0].cost > 0 && g.done[0].net < -500, 'nuksan -500 + kharcha');
 const s2 = C.open(g, D, 'A', -1, 100, 101, 99); ok(s2.pos && s2.pos.side === -1, 'SELL 100');
 C.advance(g, D, S('12:10')); ok(g.done[1].why === 'SL' && g.done[1].exit === 101, 'short ka SL 101 (12:00 candle upar gayi)');
@@ -31,7 +31,7 @@ ok(C.open(g, D, 'A', 1, 1).err, 'khatam game mein trade nahi');
 const Dg = { B: C.bars(day({ '10:45': [97, 97.5, 96.5, 97] })) }, g2 = { sec: C.G.start, pos: [], done: [], fin: false };
 C.open(g2, Dg, 'B', 1, 10, 99); C.advance(g2, Dg, S('11:00')); ok(g2.done[0].exit === 97 && g2.done[0].exT === S('10:45'), 'gap: SL 99 par nahi, 97 (open) par');
 // khud bahar
-const g3 = { sec: S('10:31') + 30, pos: [], done: [], fin: false }; const p3 = C.open(g3, D, 'A', 1, 10).pos; const x3 = C.exit(g3, D, p3.id);
+const g3 = { sec: S('10:31') + 40, pos: [], done: [], fin: false }; const p3 = C.open(g3, D, 'A', 1, 10).pos; const x3 = C.exit(g3, D, p3.id);
 ok(x3.why === 'KHUD' && x3.exit === 101 && g3.pos.length === 0, 'BAHAR NIKLO abhi ke bhav par');
 ok(C.open({ sec: S('10:00'), pos: [], done: [], fin: false }, D, 'A', 1, 1).err, '10:30 se pehle trade nahi');
 ok(C.open({ sec: C.G.start, pos: [], done: [], fin: false }, D, 'A', 1, 1, 101).err === 'SL galat taraf', 'SL galat taraf');
