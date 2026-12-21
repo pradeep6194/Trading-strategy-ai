@@ -60,7 +60,7 @@ const closed=()=>!D.live;
 const dirOf=r=>fin(r.pUp)?(r.pUp>=50?1:-1):0,dconf=r=>fin(r.pUp)?Math.max(r.pUp,100-r.pUp):null;
 function andaza(r){if(!fin(r.pUp))return'<span class="mut">'+(D.phase==='live'?E(hm(D.till))+' ke baad':'–')+'</span>';const u=dirOf(r)>0,c=dconf(r);
  return`<span class="tag ${c>=65?(u?'up':'dn'):''}" style="${c>=65?'':'color:var(--'+(u?'g':'r')+')'}" title="range pehle ${u?'upar':'neeche'} todne ka chance">${u?'▲':'▼'} ${c}%</span>${fin(r.pBig)?` <span class="${r.pBig>=45?'or':'mut'}" title="${E(hm(D.till))} ke baad close tak kisi bhi taraf 1% ya zyada jaane ka chance">1%+ ${r.pBig}%</span>`:''}`}
-const verdict=r=>{const a=r.after;if(!fin(r.pUp)||!a)return'';if(!a.brk)return'<span class="mut">nahi toda</span>';const ok=(a.brk==='up')===(r.pUp>=50);return ok?'<b class="g">✓ sahi</b>':'<b class="rr">✗ galat</b>'};
+const verdict=r=>{const a=r.after;if(!fin(r.pUp)||!a)return'';if(!a.brk)return'';const ok=(a.brk==='up')===(r.pUp>=50);return ok?'<b class="g">✓ sahi</b>':'<b class="rr">✗ galat</b>'};
 function sorted(rows){const a=[...rows];if(srt==='brk')a.sort((x,y)=>{const p=x.after&&x.after.brkAt,q=y.after&&y.after.brkAt;return p&&q?(p<q?-1:p>q?1:x.rng-y.rng):p?-1:q?1:x.rng-y.rng});
  else if(srt==='rng')a.sort((x,y)=>x.rng-y.rng);else if(srt==='big')a.sort((x,y)=>(y.pBig??-1)-(x.pBig??-1)||x.rng-y.rng);else if(srt==='aft')a.sort((x,y)=>Math.abs((y.after&&y.after.pct)||0)-Math.abs((x.after&&x.after.pct)||0));return a}
 function table(rows,maxR){const aft=rows.some(r=>r.after),T=hm(D.till);
