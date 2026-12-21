@@ -104,4 +104,4 @@ export const A10_NOTE = [
   'Live din mein chalti candle bhi gini jaati hai, isliye stock list mein turant aata hai; list har 30 sec taaza hoti hai.',
   'DONO = upar aur neeche dono taraf 2%. WAPAS = 2% jaake ab 10:30 ke bhav se 1% ke andar (ya ulta) aa gaya. ABHI = 10:30 se ab tak / close tak.',
   '09:30 LIST = subah ki "aaj kaunse stock chalenge" list mein stock ka number (range ka andaza, disha nahi). Isse dikhta hai ki woh list 10:30 ke baad wale kitne pakadti hai.',
-  'Ye pehle se bataya andaza nahi, jo ho chuka uski list hai. 2% chalna = trade mein munafa nahi; disha ka andaza pehle jaancha tha, kharche ke baad faayda nahi mila. Sirf jaankari, koi order nahi.'];
+  'Neeche wali "2%+ CHALE" list andaza nahi, jo ho chuka uski list hai (upar wala 10:30 KA ANDAZA usi se jaancha jaata hai). 2% chalna = trade mein munafa nahi; disha ka andaza pehle jaancha tha, kharche ke baad faayda nahi mila. Sirf jaankari, koi order nahi.'];
