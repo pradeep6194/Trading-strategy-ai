@@ -1,0 +1,30 @@
+name: mv-paper
+
+# PAPER ONLY (Pradeep 21 Dec 2026: "Paper par chalao"). "Aaj chalenge top 5 · VWAP palat" (mvpaper.js), 22 Dec 2026 - 22 Jan 2027. Koi order nahi.
+# Din band hone ke baad Upstox se us din ki 5-min candles; lab_trades (strategy mv_vwaprev) + lab_strategies card (Stocks > Active).
+# Jo din chhoot gaye woh agli run mein khud bhar jaate hain (lab_kv mv_paper.done).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 10 * * 1-5'   # 15:45 IST (GitHub late chal sakta hai)
+    - cron: '30 13 * * 1-5'   # 19:00 IST backup
+
+concurrency:
+  group: mvpaper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node mvpaper.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
