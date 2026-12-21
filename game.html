@@ -69,7 +69,7 @@ const KW='game1_wallet',KGS='game1_games',KC='game1_cur',KD=d=>'game1_data_'+d,M
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 let W=load(KW,{cash:G.cash0,hist:[]});const saveW=()=>localStorage.setItem(KW,JSON.stringify(W));
 // kai din ek saath (Pradeep 21 Dec: "ek sath multiple days pr trade krna hai"): har din ka apna game, apni ghadi; paisa ek hi wallet se
-let GS=load(KGS,{}),DATAS={},ST=null,RAW=null,DATA=null,CUR=null,PICK=null,SEL=null,LIST=null,ptimer=null,LVON=localStorage.getItem('lvOn')!=='0';
+let UNIT=localStorage.getItem('gUnit')||'px',GS=load(KGS,{}),DATAS={},ST=null,RAW=null,DATA=null,CUR=null,PICK=null,SEL=null,LIST=null,ptimer=null,LVON=localStorage.getItem('lvOn')!=='0';
 {const o=load('game1_state',null),od=load('game1_data',null);if(o&&od&&od.d===o.d&&!GS[o.d]){GS[o.d]=o;try{localStorage.setItem(KD(o.d),JSON.stringify(od))}catch{}}localStorage.removeItem('game1_state');localStorage.removeItem('game1_data')} // purana ek-game wala
 const saveS=()=>{localStorage.setItem(KGS,JSON.stringify(GS));if(CUR)localStorage.setItem(KC,CUR);else localStorage.removeItem(KC)};
 function mk(d){const R=load(KD(d),null);if(!R)return false;const o={};for(const[s,v]of Object.entries(R.st||{}))o[s]=bars(v.c,v.len);DATAS[d]={raw:R,b:o};return true}
@@ -107,12 +107,19 @@ function resetW(){if(live().length)return alert('Pehle chal rahe saare game khat
 // ── trade ── paisa: wallet + sab chalu game ka band hua nafa/nuksan − sab khule trade mein laga
 const gNet=st=>st.g.done.reduce((a,p)=>a+p.net,0),gUsed=st=>st.g.pos.reduce((a,p)=>a+p.entry*p.qty,0);
 function avail(){return W.cash+live().reduce((a,st)=>a+(st.settled?0:gNet(st)-gUsed(st)),0)}
-function trade(side){stepAll();const s=SEL,q=Math.floor(+$('#qty').value),slp=+$('#slp').value,tgp=+$('#tgp').value,pa={...ST.a},flat=!busy();
+// SL / target: bhav (default) ya %. Bahut door ho (SL 20%+, target 30%+) to poochho, galti se bhav % mein na likh diya ho
+function lv(side,px){const a=+$('#slp').value,b=+$('#tgp').value;
+ return UNIT==='px'?{sl:a>0?a:null,tg:b>0?b:null}:{sl:a>0?px*(1-side*a/100):null,tg:b>0?px*(1+side*b/100):null}}
+function trade(side){stepAll();const s=SEL,q=Math.floor(+$('#qty').value),pa={...ST.a},flat=!busy();
  if(flat)anchor(ST.a.speed,true); // soch rahe ho tab ghadi ruki (trade nahi hai)
- let px=priceAt(DATA[s],ST.g.sec);if(!fin(px)){if(flat)anchor(pa.speed,pa.paused);return alert('Is waqt bhav nahi')}
- if(!confirm(dname(ST.d)+'\n'+(side>0?'BUY':'SELL')+' '+s+' '+q+' @ ~'+px2(px)+(slp>0?' · SL '+slp+'%':'')+(tgp>0?' · Target '+tgp+'%':'')+'\n\nTrade lene ke baad cancel / skip nahi hoga. Is din ka chart asli raftaar se chalega jab tak trade band na ho.')){if(flat){anchor(pa.speed,pa.paused);saveS()}return}
- stepAll();px=priceAt(DATA[s],ST.g.sec);const sl=slp>0?px*(1-side*slp/100):null,tg=tgp>0?px*(1+side*tgp/100):null;
- const r=open(ST.g,DATA,s,side,q,sl,tg,avail()-gNet(ST)+gUsed(ST));if(r.err){if(flat)anchor(pa.speed,pa.paused);saveS();return alert(r.err)}anchor(1,false);saveS();render()}
+ const back=()=>{if(flat){anchor(pa.speed,pa.paused);saveS()}};
+ let px=priceAt(DATA[s],ST.g.sec);if(!fin(px)){back();return alert('Is waqt bhav nahi')}
+ let L=lv(side,px);const far=(v,m)=>v!==null&&Math.abs(v/px-1)>m;
+ if(far(L.sl,.2)||far(L.tg,.3)){back();return alert('SL '+px2(L.sl)+' / target '+px2(L.tg)+' abhi ke bhav '+px2(px)+' se bahut door hai. '+(UNIT==='px'?'Yahan BHAV likhna hai (% ke liye % chuno).':'Yahan % likhna hai (bhav ke liye BHAV chuno).'))}
+ if(!confirm(dname(ST.d)+'\n'+(side>0?'BUY':'SELL')+' '+s+' '+q+' @ ~'+px2(px)+(L.sl?' · SL '+px2(L.sl):'')+(L.tg?' · Target '+px2(L.tg):'')+'\n\nTrade lene ke baad cancel / skip nahi hoga. Is din ka chart asli raftaar se chalega jab tak trade band na ho.')){back();return}
+ stepAll();px=priceAt(DATA[s],ST.g.sec);L=lv(side,px);
+ const r=open(ST.g,DATA,s,side,q,L.sl,L.tg,avail()-gNet(ST)+gUsed(ST));if(r.err){back();return alert(r.err)}anchor(1,false);saveS();render()}
+function unit(u){UNIT=u;localStorage.setItem('gUnit',u);$('#slp').value='';$('#tgp').value='';render()}
 function out(id){const p=ST.g.pos.find(x=>x.id===id);if(!p)return;if(!confirm(p.s+' se bahar niklo abhi ke bhav par?'))return;step();exit(ST.g,DATA,id);if(!ST.g.pos.length)anchor(1,false);saveS();render()}
 function speed(x){if(busy())return;step();anchor(x,false);saveS();render()}
 function pause(){if(busy())return;step();anchor(ST.a.speed,!ST.a.paused);saveS();render()}
@@ -121,7 +128,7 @@ function sel(s){SEL=s;render()}
 function lvTog(){LVON=!LVON;localStorage.setItem('lvOn',LVON?'1':'0');render()}
 document.addEventListener('visibilitychange',()=>{if(!ST||ST.g.fin||!DATA)return;stepAll();if(document.hidden&&!busy()&&!ST.a.paused){anchor(ST.a.speed,true);ST.a.auto=true;saveS()}
  else if(!document.hidden&&ST.a.auto){ST.a.auto=false;anchor(ST.a.speed,false);saveS()}});
-Object.assign(window,{pickDay,start,use,drop,toPick,endGame,resetW,trade,out,speed,pause,nextC,sel,lvTog,setQ:(f)=>{const px=priceAt(DATA[SEL],ST.g.sec);$('#qty').value=Math.max(0,Math.floor(avail()*f/px));qv()},qv});
+Object.assign(window,{unit,pickDay,start,use,drop,toPick,endGame,resetW,trade,out,speed,pause,nextC,sel,lvTog,setQ:(f)=>{const px=priceAt(DATA[SEL],ST.g.sec);$('#qty').value=Math.max(0,Math.floor(avail()*f/px));qv()},qv});
 function qv(){const px=priceAt(DATA[SEL],ST.g.sec),q=+$('#qty').value;$('#qvv').textContent=fin(px)&&q>0?'= '+rs(q*px):''}
 
 // ── dikhana ──
@@ -155,7 +162,7 @@ function game(){const g=ST.g,a=ST.a,b=busy(),sec=g.sec,lvl=Object.fromEntries(ST
  <div class="lv"><span>abhi <b data-q="${E(p.id)}">${px2(q)}</b></span><span>SL <b class="rr">${px2(p.sl)}</b></span><span>Target <b class="g">${px2(p.tg)}</b></span><button class="x" style="margin-left:auto" onclick="out('${E(p.id)}')">BAHAR NIKLO</button></div></div>`}).join('')}</div></div>`;
  if(!g.fin){const q=$('#qty')?.value;h+=`<div class="card"><h2>TRADE · ${E(SEL)} @ <span id="ltp2">${px2(px)}</span></h2><div class="ctl">
  <span><label>QTY</label><input id="qty" type="number" min="1" inputmode="numeric" value="${q??''}" oninput="qv()" style="width:90px"></span><span class="chip" onclick="setQ(.25)">25%</span><span class="chip" onclick="setQ(.5)">50%</span><span class="chip" onclick="setQ(1)">100%</span><span class="mut" id="qvv"></span></div>
- <div class="ctl" style="margin-top:8px"><span><label>SL %</label><input id="slp" type="number" step="0.1" min="0" inputmode="decimal" value="${$('#slp')?.value??''}" style="width:64px"></span><span><label>TARGET %</label><input id="tgp" type="number" step="0.1" min="0" inputmode="decimal" value="${$('#tgp')?.value??''}" style="width:64px"></span><span class="mut">khali = nahi</span></div>
+ <div class="ctl" style="margin-top:8px"><span class="chip${UNIT==='px'?' on':''}" onclick="unit('px')">BHAV</span><span class="chip${UNIT==='pc'?' on':''}" onclick="unit('pc')">%</span><span><label>SL</label><input id="slp" type="number" step="${UNIT==='px'?'0.05':'0.1'}" min="0" inputmode="decimal" placeholder="${UNIT==='px'?'bhav':'%'}" value="${$('#slp')?.value??''}" style="width:78px"></span><span><label>TARGET</label><input id="tgp" type="number" step="${UNIT==='px'?'0.05':'0.1'}" min="0" inputmode="decimal" placeholder="${UNIT==='px'?'bhav':'%'}" value="${$('#tgp')?.value??''}" style="width:78px"></span><span class="mut">khali = nahi</span></div>
  <div class="ctl" style="margin-top:10px"><button class="bt g" onclick="trade(1)"${sec<G.start?' disabled':''}>BUY</button><button class="bt r" onclick="trade(-1)">SELL</button></div></div>`}
  if(g.done.length)h+=`<div class="card" style="overflow-x:auto"><h2>BAND TRADE · NET ${rs(real)}</h2><table class="tb"><tr><th class="l">STOCK</th><th>AAYE</th><th>GAYE</th><th>QTY</th><th>KYU</th><th>NET</th></tr>${g.done.slice().reverse().map(p=>`<tr><td class="l"><span class="tag ${p.side>0?'up':'dn'}">${p.side>0?'B':'S'}</span> ${E(p.s)}</td><td>${px2(p.entry)}<br><span class="mut">${hms(p.entT).slice(0,5)}</span></td><td>${px2(p.exit)}<br><span class="mut">${hms(p.exT).slice(0,5)}</span></td><td>${p.qty}</td><td>${E(p.why)}</td><td class="${rsc(p.net)}">${rs(p.net)}<br><span class="mut">kharcha ${rs(p.cost)}</span></td></tr>`).join('')}</table></div>`;
  if(g.fin)h+=`<div class="card"><h2>NATEEJA</h2><div class="ck"><div><span class="mut">NET</span><br><b class="${rsc(real)}">${rs(real)}</b></div><div><span class="mut">TRADE</span><br><b>${g.done.length}</b></div><div><span class="mut">JEETE</span><br><b>${g.done.filter(p=>p.net>0).length}</b></div><div><span class="mut">WALLET</span><br><b>${rs(W.cash)}</b></div></div><div class="more"><button onclick="drop('${E(ST.d)}')">YEH DIN HATAO</button> <button onclick="toPick()">+ DOOSRA DIN</button></div></div>`;
