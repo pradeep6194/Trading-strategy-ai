@@ -90,5 +90,19 @@ ok(!K.view(K.dayRec('d', many.map((x) => ({ ...x, c5: x.c5.slice(0, 30) })), 700
 ok(K.view(recA, 780).bo === null && K.view(recA, 780).rows.every((r) => r.pUp === undefined), 'view: pichhla close na ho (purana record) to andaza nahi');
 ok(api.bo && api.rows.some((r) => r.pUp >= 0) && api.boTest.days === 74 && /Breakout andaza/.test(api.boNote), '/api/sideways: andaza + jaanch ke aankde');
 ok(/BREAKOUT ANDAZA/.test(pg.body) && /ANDAZA<\/th>/.test(pg.body), 'page: breakout andaza card + column');
+
+// todne se pehle chetavni (21 Dec 2026): 1 baje ke baad har 5-min par agle 15 min mein todne ka chance
+ok(K.WARN.till === 780 && K.WARN.ev.soon > K.WARN.ev.base * 3 && K.WARN.cols.length === 17, 'WARN: model + Sep-Dec jaanch (chetavni ke baad 15 min mein todna, aam se kahin zyada)');
+const pk = K.warnProbs([0.49, 0.01, 1.0, 4, 0, 4, 0.5, 0.3, 0.4, 0.2, 0.2, 0.1, 1.0, 40, 2.5, 0.3, 0.6]), pf = K.warnProbs([0, 0.5, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1.0, 40, 2.5, 0.3, 0.5]);
+ok(pk.pu > pk.pd && pk.pu + pk.pd > K.WARN.th && pf.pu + pf.pd < 0.2, 'warnProbs: kinare par dabav = upar todne ki chetavni; beech mein shaant = nahi');
+// nakli din: 25 stock 1 baje tak sideways; ek (UPX) 13:30 ke baad upar ke kinare par chipka, phir 14:00 par toda
+const flatD = (j) => 100 + (j % 2) * 0.4;
+const upx = mk((j) => (j < 45 ? flatD(j) : j < 54 ? 100.15 + (j - 45) * 0.03 : j < 57 ? 100.4 : 101.5));
+const recW = K.dayRec('2026-12-18', [{ s: 'UPX', c5: upx }, ...many], 930, 1, { UPX: 2, ...Object.fromEntries(many.map((x) => [x.s, 2])) }, { UPX: 99, ...pcl }), vW = K.view(recW, 780), ux = vW.rows.find((r) => r.s === 'UPX');
+ok(ux.w && ux.w.c && ux.w.th === 47 && (!ux.w.a || ux.w.a.at <= ux.after.brkAt), 'warnAll: har sideways row par chetavni ka hisaab; chetavni ho to todne se pehle');
+const rL = K.dayRec('d', [{ s: 'UPX', c5: upx.slice(0, 50) }, ...many.map((x) => ({ ...x, c5: x.c5.slice(0, 50) }))], 805, 1, { UPX: 2, ...Object.fromEntries(many.map((x) => [x.s, 2])) }, { UPX: 99, ...pcl });
+ok(rL.rows.find((r) => r.s === 'UPX').T[780].w.c.at === '13:25', 'warnAll live 13:25: sirf band candles tak');
+ok(K.view(recW, 750).warnTest === null && vW.warnTest.days === 74, 'view: chetavni ki jaanch sirf 1 baje ke liye');
+ok(/TODNE SE PEHLE CHETAVNI/.test(pg.body), 'page: chetavni card');
 console.log(`test-sideways: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);

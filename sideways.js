@@ -51,6 +51,7 @@ export function dayRec(date, stocks, nowMin = SW.end, at = Date.now(), atr = nul
   const rows = [];
   for (const x of stocks) { const T = {}; for (const t of SW.tills) { const st = statOf(x.c5, t, nowMin, x.ltp); if (st) T[t] = st; }
     if (Object.keys(T).length) rows.push({ s: x.s, sec: x.sec || '', atr: fin(atr?.[x.s]) ? atr[x.s] : null, pc: fin(pcl?.[x.s]) ? pcl[x.s] : null, T }); }
+  if (rows.length) warnAll(stocks, rows, nowMin);
   return { v: 2, d: date, at, nowMin, live: nowMin < SW.end, n: stocks.length, rows };
 }
 // page ka chhota record: ek samay (till) ke rows, range ke kram mein (sabse patli pehle)
@@ -64,7 +65,7 @@ export function view(rec, till = SW.till) {
   const phase = rec.nowMin < t ? 'live' : 'done', bo = phase === 'done' ? boMarket(rec, t) : null;
   if (bo) for (const r of rows) Object.assign(r, boPredict(r, t, bo));
   return { d: rec.d, at: rec.at, nowMin: rec.nowMin, live: rec.live, n: rec.n, till: t, tills: SW.tills, phase, rk: !!rec.fr, def: { skip: SW.skip, rng: SW.rng, vwd: SW.vwd, q: SW.q, days: SW.atrN, top: SW.top },
-    bo: bo ? { mkt: bo.mkt, m30: bo.m30, n: bo.n } : null, boTest: BO[t]?.ev || null, boNote: BO_NOTE, rows };
+    bo: bo ? { mkt: bo.mkt, m30: bo.m30, n: bo.n } : null, boTest: BO[t]?.ev || null, boNote: BO_NOTE, warnTest: t === WARN.till ? WARN.ev : null, rows };
 }
 // sideways: range % <= rng (-1 = koi bhi), VWAP se doori <= vwd (-1 = koi bhi), range apni roz ki range (ATR) ka <= q % (-1 = koi bhi)
 export const isSide = (r, rng = SW.rng, vwd = SW.vwd, q = SW.q) => fin(r?.rng) && (!(rng >= 0) || r.rng <= rng) && (!(vwd >= 0) || (fin(r.vwd) && Math.abs(r.vwd) <= vwd))
@@ -100,6 +101,39 @@ export function boPredict(r, t, bo) {
     out.pBig = Math.round(sig(M.big.b + f.reduce((s, x, i) => s + x * M.big.w[i], 0)) * 100); }
   return out;
 }
-export const BO_NOTE = 'Breakout andaza: DISHA = range pehle kis taraf todega (upar ka chance %), sirf do cheezon se: bhav apni range mein kahan hai aur VWAP se kitna door. BADI CHAAL = samay ke baad close tak kisi bhi taraf 1% ya zyada jaane ka chance (patli range, roz ki range, volume aur poore market ki chaal se). 218 F&O stocks ke 1 saal ke 5-min data par bana; Sep-Dec 2026 ke 74 din par alag jaancha (upar ke aankde). Sach: disha zyada baar sahi, par todne ke baad close tak average chaal lagbhag 0% rahi — iss andaze par trade karke paisa banna sabit nahi hua. Sirf jaankari.';
+export const BO_NOTE = 'Todne se pehle chetavni (sirf 1 baje ki list): 1 baje ke baad har 5-min candle band hone par agle 15 min mein range todne ka chance; training ki sabse oonchi 2% candles jitna ya zyada ho to chetavni. Breakout andaza: DISHA = range pehle kis taraf todega (upar ka chance %), sirf do cheezon se: bhav apni range mein kahan hai aur VWAP se kitna door. BADI CHAAL = samay ke baad close tak kisi bhi taraf 1% ya zyada jaane ka chance (patli range, roz ki range, volume aur poore market ki chaal se). 218 F&O stocks ke 1 saal ke 5-min data par bana; Sep-Dec 2026 ke 74 din par alag jaancha (upar ke aankde). Sach: disha zyada baar sahi, par todne ke baad close tak average chaal lagbhag 0% rahi — iss andaze par trade karke paisa banna sabit nahi hua. Sirf jaankari.';
+
+// ───────── Todne se pehle chetavni (Pradeep 21 Dec 2026: "breakout se pahle mujhe bta ske") ─────────
+// 1 baje ki range pakki hone ke baad har 5-min candle band hone par: agle 15 min (3 candle) mein range upar todegi / neeche / nahi.
+// Multinomial logistic (1 saal, 218 stocks, 1 baje ke sideways stocks ki har candle, jab tak toda nahi): bhav range ke kinare se kitna door
+// (range ke hisaab se), pichhli 6 candle mein kinare ko kitni baar chhua, aakhri 15 min volume, 15/30 min ki chaal, VWAP se doori,
+// poore market (sab F&O stocks) ki 1 baje se aur aakhri 15 min ki chaal, range/roz ki range, samay. Chetavni = todne ka chance (upar+neeche)
+// WARN.th ya zyada (training ki sabse oonchi 2% candles). ev = Sep-Dec 2026 ke 74 din ki alag jaanch (model sirf Dec 2025-Aug 2026 par).
+export const WARN = {"cols":["pos2","ndh","ndl","tH","tL","tdf","lv3","d15","d30","vwd","mk","mk3","rng","q","atr","tm","bh"],"th":0.4653,"th95":0.3599,"-1":{"b":-0.9712,"w":[-2.31376,2.33507,-2.34776,0.06919,0.04406,0.0061,0.04422,-0.38327,-0.28362,-0.88283,-0.30788,-1.14315,-0.29078,-0.00673,-0.03684,-0.04318,0.12114]},"0":{"b":1.90332,"w":[0.06182,-0.11075,0.11566,-0.08062,-0.0449,-0.01028,-0.1314,-0.15795,-0.06474,0.13369,0.11973,0.32746,0.35145,0.01369,0.0228,-0.11531,0.06072]},"1":{"b":-0.93211,"w":[2.25193,-2.22432,2.2321,0.01143,0.00084,0.00417,0.08718,0.54122,0.34836,0.74914,0.18815,0.81569,-0.06067,-0.00696,0.01405,0.15849,-0.18185]},"ev":{"days":74,"to":"2026-12-18","alerts":576,"perDay":7.8,"soon":51.4,"base":10.2,"later":75.0,"lead":10,"ret":0.015,"net":-0.06,"hit":48.8,"devSoon":53.6,"devDays":104,"from":"2026-09-01"},"till":780};
+const lin = (M, f) => M.b + f.reduce((s, x, i) => s + x * M.w[i], 0);
+export function warnProbs(f) { const z = [lin(WARN['-1'], f), lin(WARN['0'], f), lin(WARN['1'], f)], mx = Math.max(...z), e = z.map((v) => Math.exp(v - mx)), S = e[0] + e[1] + e[2];
+  return { pd: e[0] / S, pu: e[2] / S }; }
+// stocks = dayRec ke [{ s, c5 }], rows = dayRec ke rows (T[780] ke saath). Har row ke T[780] mein w = { a: pehli chetavni, c: abhi ka chance }.
+export function warnAll(stocks, rows, nowMin) {
+  const t = WARN.till, by = new Map(rows.map((r) => [r.s, r])), B = new Map(), mp = new Map();
+  for (const x of stocks) { const r = by.get(x.s), st = r?.T?.[t]; if (!st) continue; const bs = bars(x.c5); B.set(x.s, bs);
+    for (const b of bs) if (b.m >= t - 5 && b.m < SW.end && (b.m + 5 <= nowMin || nowMin >= SW.end)) { const a = mp.get(b.m) || [0, 0]; a[0] += (b.c / st.px - 1) * 100; a[1]++; mp.set(b.m, a); } }
+  const mk = (m) => { const a = mp.get(m); return a && a[1] ? a[0] / a[1] : null; };
+  for (const [s, bs] of B) { const r = by.get(s), st = r.T[t]; if (!(st.hi > st.lo) || !fin(r.atr) || !(r.atr > 0)) continue;
+    const hi = st.hi, lo = st.lo, band = hi - lo, q = (st.rng / r.atr) * 100, from = SW.open + SW.skip;
+    const win = bs.filter((b) => b.m >= from && b.m < t), va = win.reduce((a, b) => a + b.v, 0) / (win.length || 1), idx = new Map(bs.map((b, i) => [b.m, i]));
+    let pv = 0, vv = 0, a = null, c = null;
+    for (let i = 0; i < bs.length; i++) { const b = bs[i]; pv += ((b.h + b.l + b.c) / 3) * b.v; vv += b.v;
+      if (b.m < t - 5) continue; if (b.m >= SW.end - 5 || !(b.m + 5 <= nowMin || nowMin >= SW.end)) break;
+      if (b.m >= t && (b.c > hi || b.c < lo)) break; // toot gaya: aage chetavni nahi
+      const at = (k) => bs[idx.get(b.m - 5 * k)], c3 = at(3)?.c ?? b.c, c6 = at(6)?.c ?? b.c, rec = bs.slice(Math.max(0, i - 5), i + 1), l3 = bs.slice(Math.max(0, i - 2), i + 1);
+      const tH = rec.filter((z) => z.h >= hi - 0.1 * band).length, tL = rec.filter((z) => z.l <= lo + 0.1 * band).length, v3 = va > 0 ? l3.reduce((s2, z) => s2 + z.v, 0) / 3 / va : 1;
+      const m0 = mk(b.m) ?? 0, m3 = b.m - 15 >= t - 5 && mk(b.m) != null && mk(b.m - 15) != null ? mk(b.m) - mk(b.m - 15) : 0, vw = vv > 0 ? pv / vv : b.c;
+      const f = [(b.c - lo) / band - 0.5, ((hi - b.c) / b.c) * 100 / st.rng, ((b.c - lo) / b.c) * 100 / st.rng, tH, tL, tH - tL, Math.log(Math.min(10, Math.max(0.1, v3))),
+        (b.c / c3 - 1) * 100, (b.c / c6 - 1) * 100, (b.c / vw - 1) * 100, m0, m3, st.rng, q, r.atr, (b.m - (t - 5)) / 150, st.pos];
+      const p = warnProbs(f), pb = p.pu + p.pd, x = { at: hm(b.m + 5), d: p.pu >= p.pd ? 'up' : 'down', p: Math.round(pb * 100), pu: Math.round(p.pu * 100), pd: Math.round(p.pd * 100) };
+      c = x; if (!a && pb >= WARN.th) a = x; }
+    if (c) st.w = { a, c, th: Math.round(WARN.th * 100) }; }
+}
 
 export const SW_NOTE = 'Sideways (shuru ki hadein, upar badal sakte ho) = 09:30 se 1 baje tak ki range (sabse oonche aur sabse neeche bhav ka farq) 1 baje ke bhav ka 2% ya kam; yeh range us stock ki pichhle 10 din ki roz ki range ka 50% ya kam (yaani apne hisaab se bhi patla); aur 1 baje bhav din ke VWAP se 0.25% ke andar. 09:15-09:30 ki pehli 15 min ginti mein nahi (khulne ka jhatka). Sirf jaankari, trade signal nahi: patli range ke baad chaal kisi bhi taraf ho sakti hai, ya na bhi ho.';
