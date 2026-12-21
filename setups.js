@@ -4,7 +4,8 @@
 //
 // BREAKOUT UPAR (neeche = ulta):
 //   level = (a) opening range high (09:15-09:30), (b) din ka high jo kam se kam 3 candle (15 min) tak nahi toota,
-//           (c) kal ka high, (d) 30 min (6 candle) ki patli range ka high (range <= 1% stock / 0.35% index) — (d) sirf VWAP ke upar.
+//           (c) kal ka high, (d) 30 min (6 candle) ki patli range ka high (range <= 1% stock / 0.35% index) — (d) sirf VWAP ke upar aur trigger candle
+//           ka volume din ke average ka 1.5x+ (stock) / delta usi taraf (index).
 //   TRIGGERED = kisi band 5-min candle ka close level ke upar.  CANCEL = level se 0.1% neeche (index 0.03%).
 //   FAIL = trigger ke baad kisi band candle ka close cancel ke neeche.
 //   PENDING = abhi koi zinda breakout nahi, bhav VWAP ke upar aur agle level se 0.5% (index 0.2%) tak neeche. Cancel = VWAP (range wale par range low).
@@ -16,7 +17,7 @@
 //   PENDING = shart poori, bhav VWAP ke neeche 0.5% (index 0.2%) tak, aakhri 2 candle mein naya low nahi. Trigger = VWAP, cancel = din ka low.
 import { ist } from './ob_lib.js';
 
-export const SU = { open: 555, end: 930, or: 3, hold: 3, box: 6, below: 6,
+export const SU = { open: 555, end: 930, or: 3, hold: 3, box: 6, below: 6, boxVol: 1.5,
   stk: { near: 0.5, buf: 0.1, rev: 1.5, ext: 0.75, boxW: 1.0 }, idx: { near: 0.2, buf: 0.03, rev: 0.5, ext: 0.25, boxW: 0.35 } };
 const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
@@ -52,7 +53,8 @@ export function scan(x, nowMin = SU.end) {
       if (x.pdh > 0 && b.c > x.pdh && B[j - 1].c <= x.pdh) up.push([x.pdh, 'kal ka high']);
       if (x.pdl > 0 && b.c < x.pdl && B[j - 1].c >= x.pdl) dn.push([x.pdl, 'kal ka low']);
       if (j >= SU.box) { let bh = -Infinity, bl = Infinity; for (let i = j - SU.box; i < j; i++) { bh = Math.max(bh, B[i].h); bl = Math.min(bl, B[i].l); }
-        if ((bh - bl) / b.c * 100 <= P.boxW) { if (b.c > bh && b.c > V[j]) up.push([bh, '30 min range high']); if (b.c < bl && b.c < V[j]) dn.push([bl, '30 min range low']); } }
+        const pv = B.slice(0, j), va = pv.reduce((q, z) => q + z.v, 0) / pv.length, cf = (d) => (x.idx ? fin(b.d) && b.d * d > 0 : va > 0 && b.v >= SU.boxVol * va); // patli range: volume (stock) / delta (index) saath ho
+        if ((bh - bl) / b.c * 100 <= P.boxW) { if (b.c > bh && b.c > V[j] && cf(1)) up.push([bh, '30 min range high']); if (b.c < bl && b.c < V[j] && cf(-1)) dn.push([bl, '30 min range low']); } }
       const pick = (arr, d) => { if (!arr.length) return null; arr.sort((p, q) => (d > 0 ? q[0] - p[0] : p[0] - q[0])); const lv = arr[0][0];
         return { kind: 'BO', dir: d, j, lv, nm: [...new Set(arr.filter((a) => Math.abs(a[0] - lv) / lv <= 0.001).map((a) => a[1]))].join(' + ') }; };
       const e = pick(up, 1) || pick(dn, -1); if (e) ev.bo = e;
@@ -129,7 +131,7 @@ export function scanAll(items, nowMin = SU.end) {
 }
 export const SU_RULES = [
   'Sab hisaab BAND 5-min candle ke close par (banti hui candle par nahi). Status: PENDING = trigger ke paas, abhi nahi hua · TRIGGERED = ho gaya, cancel level nahi toota · FAIL = trigger ke baad cancel ke paar band hua.',
-  'BREAKOUT UPAR: 5-min close in mein se kisi level ke upar — opening range (09:15-09:30) ka high, din ka high jo kam se kam 15 min tak nahi toota, kal ka high, ya 30 min ki patli range (stock 1% / index 0.35% tak) ka high (sirf VWAP ke upar). Cancel = level se 0.1% neeche (index 0.03%). BREAKDOWN (neeche) bilkul ulta.',
+  'BREAKOUT UPAR: 5-min close in mein se kisi level ke upar — opening range (09:15-09:30) ka high, din ka high jo kam se kam 15 min tak nahi toota, kal ka high, ya 30 min ki patli range (stock 1% / index 0.35% tak) ka high (sirf VWAP ke upar, aur trigger candle par volume din ke average ka 1.5x+ / index mein delta usi taraf). Cancel = level se 0.1% neeche (index 0.03%). BREAKDOWN (neeche) bilkul ulta.',
   'BREAKOUT PENDING: koi zinda breakout nahi, bhav VWAP ke sahi taraf aur agle level se 0.5% (index 0.2%) ke andar. Cancel = VWAP (30 min range wale mein range ka doosra kinara, jo paas ho).',
   'REVERSAL UPAR: din ka low pichhle close se kam se kam 1.5% neeche (index 0.5%) aur VWAP se 0.75% (index 0.25%) neeche, kam se kam 6 band candle VWAP ke neeche, phir kisi band candle ka close VWAP ke upar. Trigger = us waqt ka VWAP, cancel = abhi ka VWAP se 0.1% neeche. REVERSAL NEECHE (upar chadhne ke baad VWAP ke neeche) ulta.',
   'REVERSAL PENDING: shart poori, bhav VWAP se 0.5% (index 0.2%) tak door, aakhri 2 candle mein naya low/high nahi. Cancel = din ka low (neeche wale mein din ka high).',

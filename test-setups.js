@@ -36,7 +36,9 @@ const ix = [[25700, 25720, 25650, 25660, 1000, 300, 700], ...Array.from({ length
 const I1 = M.scan({ s: 'NIFTY FUT', idx: true, c5: mk(ix), pc: 25800, lot: 75 }, 930).find((r) => r.kind === 'BO');
 ok(I1 && I1.st === 'T' && I1.trig === 25675 && /30 min range high/.test(I1.why) && /candle delta \+13 lots/.test(I1.why), 'index: 30 min range (0.35% tak) ke upar close, candle delta lots mein');
 const all = M.scanAll([...M.mockItems(t0 + 7 * 3600e3), { s: 'NIFTY FUT', idx: true, c5: mk(ix), pc: 25800, lot: 75 }], 930);
-ok(all.rows[0].idx && all.cnt.T >= 3 && all.rows.filter((r) => !r.idx).every((r, i, a) => i === 0 || { T: 0, P: 1, F: 2 }[a[i - 1].st] <= { T: 0, P: 1, F: 2 }[r.st]), 'scanAll: index upar, phir TRIGGERED / PENDING / FAIL kram');
+ok(all.rows[0].idx && all.cnt.T >= 2 && all.rows.filter((r) => !r.idx).every((r, i, a) => i === 0 || { T: 0, P: 1, F: 2 }[a[i - 1].st] <= { T: 0, P: 1, F: 2 }[r.st]), 'scanAll: index upar, phir TRIGGERED / PENDING / FAIL kram');
+const lowV = [[100, 100.2, 99.7, 100], ...fl(100, 8), [100, 100.05, 99.6, 99.65, 900]];
+ok(!M.scan({ s: 'Y', c5: mk(lowV), pc: 100 }, 930).some((r) => r.st === 'T' && /30 min range/.test(r.lvl)), 'patli range ka toot kam volume par (0.9x) breakout nahi ginte');
 ok(M.SU_RULES.length >= 6 && M.SU_RULES.some((t) => /Sirf jaankari/.test(t)), 'niyam page ke liye');
 
 const { handleFlow } = await import('./flow.js');
