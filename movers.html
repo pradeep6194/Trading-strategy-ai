@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aaj kaunse stock chalenge · Market Flow</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--cy:#3ad7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.4 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}.cy{color:var(--cy)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--cy);text-shadow:0 0 8px rgba(58,215,255,.55);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+#upd{font-size:10px}
+main{max-width:980px;margin:0 auto;padding:12px;display:grid;gap:10px;grid-template-columns:1fr}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:10px 12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ctl span{display:inline-flex;align-items:center;gap:6px}
+.ctl label{font-size:10px;letter-spacing:.08em;color:var(--mut)}
+select,input{background:#0b141a;color:var(--tx);border:1px solid var(--ln);font:inherit;font-size:11px;padding:4px 6px;border-radius:4px}
+input{width:110px;text-transform:uppercase}
+.sum{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:11px;color:var(--mut)}
+.chip{cursor:pointer;border:1px solid var(--ln);border-radius:12px;padding:3px 10px;font-size:10.5px;color:var(--mut);background:#0b141a}
+.chip.on{color:var(--bg);background:var(--cy);border-color:var(--cy);font-weight:700}
+.row{border:1px solid var(--ln);border-radius:6px;padding:8px 10px;background:#04090c}
+.row.T{border-left:3px solid var(--cy)}.row.P{border-left:3px solid var(--or)}.row.F{border-left:3px solid #3a4650;opacity:.72}
+.row.ix{box-shadow:0 0 0 1px rgba(58,215,255,.35)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.sym{font-weight:800;font-size:13px}
+.tag{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;white-space:nowrap}
+.tag.up{background:var(--g);color:var(--bg)}.tag.dn{background:var(--r);color:var(--bg)}
+.tag.T{background:var(--cy);color:var(--bg)}.tag.P{background:var(--or);color:var(--bg)}.tag.F{background:#26323b;color:var(--mut)}
+.px{margin-left:auto;text-align:right;white-space:nowrap}
+.lv{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:5px;font-size:11.5px}
+.lv b{font-weight:800}
+.why{margin-top:4px;font-size:11px;color:#b9c6cf}
+.sec{font-size:9.5px;color:var(--mut)}
+.rk{display:inline-block;padding:0 5px;border-radius:3px;font-size:9.5px;font-weight:700}.rk.b{color:var(--bg);background:var(--g)}.rk.r{color:var(--bg);background:var(--r)}
+.list{display:grid;gap:8px}
+.empty{color:var(--mut);padding:8px 2px}
+.rules{font-size:10.5px;color:var(--mut);line-height:1.55}.rules li{margin:3px 0}
+.prog{height:4px;background:#0b141a;border-radius:2px;margin-top:8px;overflow:hidden}.prog i{display:block;height:100%;background:var(--cy)}
+.more{margin-top:8px;text-align:center}.more button{background:#0b141a;color:var(--cy);border:1px solid var(--ln);border-radius:4px;font:inherit;font-size:11px;padding:6px 14px;cursor:pointer}
+.tb{width:100%;border-collapse:collapse;font-size:11.5px}.tb th{font-size:9.5px;color:var(--mut);text-align:right;font-weight:700;padding:4px;border-bottom:1px solid var(--ln);white-space:nowrap}.tb td{padding:5px 4px;border-bottom:1px solid #0c171e;text-align:right;white-space:nowrap}.tb td.l,.tb th.l{text-align:left}.tb tr.t20 td:first-child{color:var(--cy);font-weight:800}.w{font-size:10px;color:#9fb0ba;white-space:normal!important;text-align:left!important;padding-top:0!important}
+.bar{display:inline-block;height:6px;background:var(--cy);border-radius:2px;vertical-align:middle;margin-right:4px}
+.ck{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.ck div{border:1px solid var(--ln);border-radius:5px;padding:6px 8px}.ck b{font-size:15px}
+@media(max-width:760px){main{padding:8px}nav{margin-left:0}.brand{font-size:13px}}
+</style></head><body>
+<header><div class="brand">◢ AAJ KAUNSE STOCK CHALENGE<small>F&amp;O STOCKS · AAJ KI RANGE KA ANDAZA · 09:15 / 09:30 · DISHA NAHI · SIRF JAANKARI</small></div>
+<nav><a href="/flow">MARKET FLOW</a><a href="/orderflow">ORDER FLOW</a><a href="/setups">BREAKOUT</a><a href="/sideways">SIDEWAYS</a><a href="/streak">LAGAATAR CANDLE</a><a href="/ranks">RANK #1-#20</a></nav><span id="upd" class="mut"></span></header>
+<main id="m"><div class="card mut">Load ho raha hai…</div></main>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fin=x=>typeof x==='number'&&Number.isFinite(x);
+const qs=new URLSearchParams(location.search);let D=null,SH=qs.get('sh')||'20',SO=qs.get('so')||'rng',find=(qs.get('s')||'').toUpperCase(),timer=null;
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),tms=t=>{const v=(typeof t==='string'?Date.parse(t):+t);return fin(v)?new Date(v+19800000).toISOString().slice(11,16):''};
+const dname=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+const f2=x=>fin(x)?x.toFixed(2):'–',pc=x=>fin(x)?(x>0?'+':'')+x.toFixed(2)+'%':'–',pcc=x=>fin(x)?(x>0?'g':x<0?'rr':'mut'):'mut';
+async function load(){clearTimeout(timer);let wait=60000;try{const r=await fetch('/api/movers',{cache:'no-store'});D=await r.json();render();wait=D.loading?4000:D.live?30000:120000}catch(e){$('#upd').textContent='error: '+e.message;wait=15000}timer=setTimeout(load,wait)}
+function setUrl(){const u=new URL(location.href);u.searchParams.set('sh',SH);u.searchParams.set('so',SO);if(find)u.searchParams.set('s',find);else u.searchParams.delete('s');history.replaceState(null,'',u)}
+function setH(x){SH=x;setUrl();render()}function setO(x){SO=x;setUrl();render()}
+function setF(x){find=String(x||'').trim().toUpperCase();setUrl();render();const i=$('#fi');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}
+const chips=(fn,opts,cur)=>opts.map(([v,t])=>`<span class="chip ${v===cur?'on':''}" onclick="${fn}('${v}')">${E(t)}</span>`).join('');
+function note(){return`<div class="card"><h2>YEH KAISE BANA · SEEMAYEIN</h2><ul class="rules">${((D&&D.note)||[]).map(t=>`<li>${E(t)}</li>`).join('')}</ul></div>`}
+function ckBox(c,lbl){if(!c)return'';const b=(t,x,cls)=>`<div><span class="mut" style="font-size:9.5px">${t}</span><br><b class="${cls}">${f2(x.avg)}%</b> <span class="mut">avg</span><br><span class="mut">2%+ : </span><b>${x.hit??'–'}%</b> <span class="mut">(${x.n})</span></div>`;
+ return`<div class="sum" style="margin-top:10px">${E(lbl)}</div><div class="ck">${b('TOP 20',c.top,'cy')}${b('SAB',c.all,'')}${b('NEECHE KE 20',c.bot,'mut')}</div>`}
+function render(){const m=$('#m');
+ const ctl=`<div class="ctl"><span>${chips('setH',[['20','TOP 20'],['50','TOP 50'],['all','SAB']],SH)}</span><span>${chips('setO',[['rng','BADI RANGE'],['x','NORMAL SE ZYADA']],SO)}</span><span><label>STOCK</label><input id="fi" value="${E(find)}" placeholder="jaise HAL" oninput="setF(this.value)"></span></div>`;
+ if(!D||D.error){m.innerHTML=`<div class="card">${ctl}<div class="empty rr">${D&&D.error?'Error: '+E(D.error):'Data nahi mila.'}</div></div>`+note();return}
+ if(D.loading){const p=D.total?Math.round(D.done/D.total*100):0;m.innerHTML=`<div class="card">${ctl}<div class="empty or">${D.err?'Error: '+E(D.err):(D.atrLoad?'Sab F&amp;O stocks ki roz ki candles aa rahi hain':'Sab F&amp;O stocks ki aaj ki 5-min candles aa rahi hain')+' ('+(D.done||0)+'/'+(D.total||'…')+'). 2-3 minute.'}</div><div class="prog"><i style="width:${p}%"></i></div></div>`+note();return}
+ $('#upd').textContent=(D.live?'LIVE · ':'BAND · ')+dname(D.date)+' · '+tms(D.at||Date.now());
+ const is930=D.k==='930',all=(D.rows||[]).slice();if(SO==='x')all.sort((a,b)=>b.x-a.x||b.rng-a.rng);
+ const lim=SH==='all'?all.length:+SH,f=all.filter(r=>!find||r.s.includes(find)).filter((r,i)=>find||i<lim),mx=Math.max(...all.map(r=>r.rng),1);
+ const actL=is930?'09:30 KE BAAD':'OPEN SE';
+ const head=D.live?`<b class="cy">LIVE ${E(hm(D.nowMin))}</b> · <b>${is930?'09:30 wala andaza':'09:15 wala andaza'}</b> <span class="mut">(${is930?'pehli 15 min ke saath, ab nahi badlega':'09:30 par pehli 15 min judegi'})</span>`:`<b>${E(dname(D.date))}</b> <span class="mut">· subah ka 09:30 wala andaza, aur din bhar mein asli range</span>`;
+ const rows=f.map(r=>`<tr class="${r.rk<=20?'t20':''}"><td>${r.rk}</td><td class="l"><b>${E(r.s)}</b> ${r.nf?'<span class="tag" style="background:#26323b;color:var(--cy)" title="Nifty ke saath chalta hai">NIFTY</span> ':''}<span class="sec">${E(r.sec)}</span></td><td><span class="bar" style="width:${Math.round(r.rng/mx*36)}px"></span><b class="cy">${f2(r.rng)}%</b></td><td>${r.p}%</td><td class="mut">${f2(r.atr)}%</td><td class="${r.x>=1.1?'or':'mut'}">${f2(r.x)}x</td><td class="${fin(r.act)&&r.act>=2?'g':''}">${fin(r.act)?f2(r.act)+'%':'–'}</td><td class="${pcc(r.oc)}">${pc(r.oc)}</td></tr><tr><td></td><td colspan="7" class="w">${E(r.why)}${fin(r.gap)&&Math.abs(r.gap)>=0.5&&!/gap/.test(r.why)?' · gap '+pc(r.gap):''}</td></tr>`).join('');
+ const hist=(D.hist||[]).slice(0,15),ht=hist.length?`<div class="card"><h2>PICHHLE DIN · SITE PAR LIVE JAANCH (09:30 KE BAAD KI RANGE)</h2><table class="tb"><tr><th class="l">DIN</th><th>TOP 20 AVG</th><th>SAB AVG</th><th>TOP 20 2%+</th><th>SAB 2%+</th></tr>${hist.map(h=>`<tr><td class="l">${E(dname(h.d))}</td><td class="cy">${f2(h.top.avg)}%</td><td>${f2(h.all.avg)}%</td><td class="cy">${h.top.hit}%</td><td>${h.all.hit}%</td></tr>`).join('')}</table></div>`:'';
+ m.innerHTML=`<div class="card">${ctl}<div class="sum"><span>${head}</span></div><div class="sum"><span>${D.rows.length} stock ka andaza</span>${D.skip?`<span>${D.skip} chhode (kam data)</span>`:''}<span>2%+ chance = aaj ${is930?'09:30 ke baad':'open se'} range 2% ya zyada</span></div>
+  ${ckBox(D.chk,(D.live?'Abhi tak':'Din bhar')+' asli range ('+actL.toLowerCase()+'): andaze ki list ka hisaab')}</div>
+ <div class="card" style="overflow-x:auto"><h2 class="cy">${SO==='x'?'APNE NORMAL SE ZYADA CHALNE KA ANDAZA':'SABSE BADI RANGE KA ANDAZA'} · ${f.length}</h2>
+  <table class="tb"><tr><th>#</th><th class="l">STOCK</th><th>ANDAZA</th><th>2%+</th><th>ATR</th><th>x ATR</th><th>${is930?'09:30 SE':'ASLI'}</th><th>OPEN SE</th></tr>${rows||'<tr><td colspan="8" class="empty">Koi stock nahi.</td></tr>'}</table>
+  <div class="sum">ANDAZA = aaj ki range (high-low) % ka andaza${is930?' (09:30 ke baad)':''}. ATR = pichhle 20 din ki roz ki range. x ATR = andaza / ATR (1 se upar = normal se zyada). ${is930?'09:30 SE':'ASLI'} = ab tak / din ki asli range.</div></div>${ht}`+note()}
+load();
+</script></body></html>
