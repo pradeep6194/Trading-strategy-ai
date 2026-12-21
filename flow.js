@@ -298,6 +298,7 @@ function mockInit(now) { const m = mockDay(now); Object.assign(S, { st: m.st, id
 const PAGE = fs.readFileSync(new URL('./flow.html', import.meta.url)), CHURN_PAGE = fs.readFileSync(new URL('./churn.html', import.meta.url)), RANKS_PAGE = fs.readFileSync(new URL('./ranks.html', import.meta.url)), OF_PAGE = fs.readFileSync(new URL('./orderflow.html', import.meta.url));
 const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url)), ABSORB_PAGE = fs.readFileSync(new URL('./absorb.html', import.meta.url)), STREAK_PAGE = fs.readFileSync(new URL('./streak.html', import.meta.url));
 const SIDEWAYS_PAGE = fs.readFileSync(new URL('./sideways.html', import.meta.url));
+const SETUPS_PAGE = fs.readFileSync(new URL('./setups.html', import.meta.url));
 const SW_JS = fs.readFileSync(new URL('./sw.js', import.meta.url));
 const PRC = new Map(); // /predict: index -> { at, rows, p } (roz ke close, 6 ghante cache; sirf page khulne par Upstox se)
 async function predRows(PM, s) {
@@ -458,6 +459,46 @@ async function swApi(SWM, d, t) {
     SWP.fr = fr0; SWP.busy = swLoad(SWM, d).catch((e) => { SWP.err = e.message; SWP.errAt = Date.now(); }).finally(() => { SWP.busy = null; }); }
   return { days, d, loading: true, done: SWP.done, total: SWP.total, note: SWM.SW_NOTE };
 }
+// ───────────────────────── /setups (setups.js): breakout + reversal, live ─────────────────────────
+// Stocks: flow state (5-min candles, LTP, VWAP, OI) + kal ka high/low (sideways wali roz ki candles, lab_kv sw_daily) + Market Flow rank.
+// NIFTY / BANKNIFTY: Order flow runner ka future record (lab_kv of_day_/of_live_, delta ke saath) + gamma box. Sirf page khulne par, 15 sec cache.
+async function ofDayLive(OFM, s, now) {
+  const c = OFC.get(s) || { dAt: 0, lAt: 0, day: null, live: null };
+  if (MOCK) { if (now - c.lAt > 4000) { const B = OFM.mockBooks(now, [s])[0]; Object.assign(c, { day: B.dayJSON(now), live: B.liveJSON(now), dAt: now, lAt: now }); } }
+  else if (SB()) { if (now - c.dAt > 30e3) { c.day = (await sb.select('lab_kv', 'select=v&k=eq.of_day_' + s))?.[0]?.v || null; c.dAt = now; }
+    if (now - c.lAt > 4000) { c.live = (await sb.select('lab_kv', 'select=v&k=eq.of_live_' + s))?.[0]?.v || null; c.lAt = now; } }
+  OFC.set(s, c); return c;
+}
+const SU_IDX = ['NIFTY', 'BANKNIFTY'], SUC = { at: 0, q: 0, v: null };
+async function suApi(SUM) {
+  const now = Date.now(), base = { rules: SUM.SU_RULES };
+  if (MOCK) { if (!S.date) mockInit(now); }
+  else { if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai'); await refresh(now); }
+  if (S.phase !== 'ready') return { ...base, loading: true, done: S.done, total: S.total, err: S.err };
+  if (SUC.v && now - SUC.at < 15e3 && SUC.q === S.quotedAt) return SUC.v;
+  let pdNote = null;
+  if (!MOCK) { try { const days = await swDays(now);
+    if (!SWA.m || SWA.for !== days[0]) { if (!SWA.busy && !(SWA.err && now - SWA.errAt < 60e3)) SWA.busy = swDaily(days).catch((e) => { SWA.err = e.message; SWA.errAt = Date.now(); }).finally(() => { SWA.busy = null; });
+      if (!SWA.m) pdNote = 'Kal ka high/low abhi aa raha hai (' + SWA.done + '/' + (SWA.total || '…') + '), tab tak sirf aaj ke levels.'; } } catch (e) { pdNote = 'Kal ka high/low nahi mila: ' + e.message; } }
+  const D = S.date, p = ist(now), live = S.live && isOpen(now) && D === p.date, nowMin = live ? p.min : CLOSE;
+  const sn = S.snap || (S.snap = snapshot()), sr = new Map(sn.st.map((r) => [r.s, r]));
+  const items = [...S.st.values()].map((x) => { const r = sr.get(x.s), dl = SWA.m?.[x.s], k = dl ? dl.filter((z) => z[0] < D).pop() : null;
+    const pc = x.prev > 0 ? x.prev : k?.[3] ?? null, mk = MOCK && pc ? [pc * 1.012, pc * 0.988] : null;
+    return { s: x.s, sec: SECTOR[x.s] || '', c5: x.c, ltp: x.ltp, vw: x.vw, pc, pdh: k?.[1] ?? mk?.[0] ?? null, pdl: k?.[2] ?? mk?.[1] ?? null, oiP: r?.oiP ?? null, b: r?.b ?? null, fr: r ? [r.sd, r.rk] : null }; });
+  const idxInfo = [];
+  try { const OFM = await import('./orderflow.js'), GM = await import('./gamma.js');
+    for (const s of SU_IDX) { try { const c = await ofDayLive(OFM, s, now), b1 = OFM.mergeBars(c.day, c.live); if (!b1.length) continue;
+      const dd = c.day?.date || c.live?.date, B5 = OFM.aggBars(b1, 5).map((b) => [b.t, b.o, b.h, b.l, b.c, b.v, b.b, b.s]), pv = c.day?.prev || null;
+      let gx = null; try { const g = MOCK ? null : await gexGet(GM, s, now); if (g && !g.error && g.regime) gx = 'gamma ' + g.regime + (fin(g.flip) ? ', zero gamma ' + Math.round(g.flip).toLocaleString('en-IN') : ''); } catch {}
+      const iLive = dd === p.date && isOpen(now);
+      idxInfo.push({ s, date: dd, live: iLive });
+      items.push({ s: s + ' FUT', sec: 'INDEX', idx: true, c5: B5, ltp: iLive ? c.live?.px : null, pc: pv?.c ?? null, pdh: pv?.h ?? null, pdl: pv?.l ?? null, lot: c.day?.lot || c.live?.lot || 1, gx, nowMin: iLive ? p.min : CLOSE }); } catch {} } } catch {}
+  const rows = [], cnt = { T: 0, P: 0, F: 0, BO: 0, REV: 0 };
+  const st = SUM.scanAll(items.filter((x) => !x.idx), nowMin), ix = SUM.scanAll(items.filter((x) => x.idx).map((x) => x), Math.min(...items.filter((x) => x.idx).map((x) => x.nowMin), CLOSE));
+  for (const R of [ix, st]) { rows.push(...R.rows); for (const k in cnt) cnt[k] += R.cnt[k]; }
+  const v = { ...base, date: D, live, nowMin, at: new Date(S.quotedAt || now).toISOString(), n: S.st.size, idx: idxInfo, pdNote, rows, cnt };
+  Object.assign(SUC, { at: now, q: S.quotedAt, v }); return v;
+}
 const SW_OPEN = OPEN;
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
@@ -560,6 +601,10 @@ export async function handleFlow(req, res) {
   if (p === '/api/sideways') { // 12:30 tak sideways: aaj / pichhla session flow state se; purana din Upstox se ek baar, phir lab_kv sw_<din>
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { const SWM = await import('./sideways.js'); send(req, res, await swApi(SWM, q.get('d') || '', q.get('t'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
+    return true; }
+  if (p === '/setups') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(SETUPS_PAGE); return true; }
+  if (p === '/api/setups') { // breakout + reversal setup (setups.js): stocks flow state se, NIFTY/BANKNIFTY future order flow record se
+    try { send(req, res, await suApi(await import('./setups.js'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/ranks') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(RANKS_PAGE); return true; }
   if (p === '/churn' || p === '/churn-opt') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(CHURN_PAGE); return true; }

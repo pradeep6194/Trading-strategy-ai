@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Breakout aur Reversal · Market Flow</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--cy:#3ad7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.4 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}.cy{color:var(--cy)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--cy);text-shadow:0 0 8px rgba(58,215,255,.55);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+#upd{font-size:10px}
+main{max-width:980px;margin:0 auto;padding:12px;display:grid;gap:10px;grid-template-columns:1fr}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:10px 12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ctl span{display:inline-flex;align-items:center;gap:6px}
+.ctl label{font-size:10px;letter-spacing:.08em;color:var(--mut)}
+select,input{background:#0b141a;color:var(--tx);border:1px solid var(--ln);font:inherit;font-size:11px;padding:4px 6px;border-radius:4px}
+input{width:110px;text-transform:uppercase}
+.sum{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:11px;color:var(--mut)}
+.chip{cursor:pointer;border:1px solid var(--ln);border-radius:12px;padding:3px 10px;font-size:10.5px;color:var(--mut);background:#0b141a}
+.chip.on{color:var(--bg);background:var(--cy);border-color:var(--cy);font-weight:700}
+.row{border:1px solid var(--ln);border-radius:6px;padding:8px 10px;background:#04090c}
+.row.T{border-left:3px solid var(--cy)}.row.P{border-left:3px solid var(--or)}.row.F{border-left:3px solid #3a4650;opacity:.72}
+.row.ix{box-shadow:0 0 0 1px rgba(58,215,255,.35)}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.sym{font-weight:800;font-size:13px}
+.tag{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;white-space:nowrap}
+.tag.up{background:var(--g);color:var(--bg)}.tag.dn{background:var(--r);color:var(--bg)}
+.tag.T{background:var(--cy);color:var(--bg)}.tag.P{background:var(--or);color:var(--bg)}.tag.F{background:#26323b;color:var(--mut)}
+.px{margin-left:auto;text-align:right;white-space:nowrap}
+.lv{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:5px;font-size:11.5px}
+.lv b{font-weight:800}
+.why{margin-top:4px;font-size:11px;color:#b9c6cf}
+.sec{font-size:9.5px;color:var(--mut)}
+.rk{display:inline-block;padding:0 5px;border-radius:3px;font-size:9.5px;font-weight:700}.rk.b{color:var(--bg);background:var(--g)}.rk.r{color:var(--bg);background:var(--r)}
+.list{display:grid;gap:8px}
+.empty{color:var(--mut);padding:8px 2px}
+.rules{font-size:10.5px;color:var(--mut);line-height:1.55}.rules li{margin:3px 0}
+.prog{height:4px;background:#0b141a;border-radius:2px;margin-top:8px;overflow:hidden}.prog i{display:block;height:100%;background:var(--cy)}
+.more{margin-top:8px;text-align:center}.more button{background:#0b141a;color:var(--cy);border:1px solid var(--ln);border-radius:4px;font:inherit;font-size:11px;padding:6px 14px;cursor:pointer}
+@media(max-width:760px){main{padding:8px}nav{margin-left:0}.brand{font-size:13px}}
+</style></head><body>
+<header><div class="brand">◢ BREAKOUT · REVERSAL<small>F&amp;O STOCKS + NIFTY / BANKNIFTY FUT · TRIGGER, CANCEL, STATUS · BAND 5-MIN CANDLE PAR · SIRF JAANKARI</small></div>
+<nav><a href="/flow">MARKET FLOW</a><a href="/orderflow">ORDER FLOW</a><a href="/sideways">SIDEWAYS</a><a href="/streak">LAGAATAR CANDLE</a><a href="/absorb">ABSORPTION</a><a href="/ranks">RANK #1-#20</a></nav><span id="upd" class="mut"></span></header>
+<main id="m"><div class="card mut">Load ho raha hai…</div></main>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fin=x=>typeof x==='number'&&Number.isFinite(x);
+const qs=new URLSearchParams(location.search);let D=null,K=qs.get('k')||'all',ST=qs.get('st')||'all',find=(qs.get('s')||'').toUpperCase(),lim=60,timer=null;
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'),tms=t=>new Date(+t+19800000).toISOString().slice(11,16);
+const dname=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+const pc=x=>fin(x)?(x>0?'+':'')+x.toFixed(2)+'%':'–',pcc=x=>fin(x)?(x>0?'g':x<0?'rr':'mut'):'mut',px=x=>fin(x)?x.toLocaleString('en-IN',{maximumFractionDigits:2}):'–';
+async function load(){clearTimeout(timer);let wait=60000;try{const r=await fetch('/api/setups',{cache:'no-store'});D=await r.json();render();wait=D.loading?4000:D.live?30000:120000}catch(e){$('#upd').textContent='error: '+e.message;wait=15000}timer=setTimeout(load,wait)}
+function setUrl(){const u=new URL(location.href);u.searchParams.set('k',K);u.searchParams.set('st',ST);if(find)u.searchParams.set('s',find);else u.searchParams.delete('s');history.replaceState(null,'',u)}
+function setK(x){K=x;lim=60;setUrl();render()}function setS(x){ST=x;lim=60;setUrl();render()}
+function setF(x){find=String(x||'').trim().toUpperCase();setUrl();render();const i=$('#fi');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}
+const chips=(fn,opts,cur)=>opts.map(([v,t])=>`<span class="chip ${v===cur?'on':''}" onclick="${fn}('${v}')">${E(t)}</span>`).join('');
+const KIND=r=>r.kind==='BO'?(r.dir>0?'▲ BREAKOUT':'▼ BREAKDOWN'):(r.dir>0?'↺ REVERSAL UPAR':'↻ REVERSAL NEECHE');
+const STN={T:'TRIGGERED',P:'PENDING',F:'FAIL'};
+function card(r){const up=r.dir>0,rk=fin(r.fr)&&r.fr<=20?`<span class="rk ${r.fs==='r'?'r':'b'}" title="Market Flow rank">${r.fs==='r'?'BEAR':'BULL'} #${r.fr}</span>`:'';
+ const st=`<span class="tag ${r.st}">${STN[r.st]}${r.at?' '+E(r.at):''}${r.st==='F'&&r.fAt?' → '+E(r.fAt):''}</span>`;
+ const dist=fin(r.far)?(r.st==='P'?`trigger se ${Math.abs(r.far).toFixed(2)}% door`:`trigger se ${pc(r.far)}`):'';
+ return`<div class="row ${r.st} ${r.idx?'ix':''}"><div class="top"><span class="tag ${up?'up':'dn'}">${KIND(r)}</span>${st}<span class="sym">${E(r.s)}</span>${rk}<span class="sec">${E(r.sec)}</span>
+  <span class="px"><b>${px(r.px)}</b> <span class="${pcc(r.pct)}">${pc(r.pct)}</span></span></div>
+  <div class="lv"><span>TRIGGER <b class="${up?'g':'rr'}">${px(r.trig)}</b></span><span>CANCEL <b class="or">${px(r.cancel)}</b></span><span class="mut">VWAP ${px(r.vw)}</span>${dist?`<span class="mut">${dist}</span>`:''}</div>
+  <div class="why">${E(r.why)}</div></div>`}
+function render(){const m=$('#m');
+ const ctl=`<div class="ctl"><span>${chips('setK',[['all','SAB'],['BO','BREAKOUT'],['REV','REVERSAL']],K)}</span><span>${chips('setS',[['all','SAB'],['T','TRIGGERED'],['P','PENDING'],['F','FAIL']],ST)}</span><span><label>STOCK</label><input id="fi" value="${E(find)}" placeholder="jaise HAL" oninput="setF(this.value)"></span></div>`;
+ if(!D||D.error){m.innerHTML=`<div class="card">${ctl}<div class="empty rr">${D&&D.error?'Error: '+E(D.error):'Data nahi mila.'}</div></div>`+rules();return}
+ if(D.loading){const p=D.total?Math.round(D.done/D.total*100):0;m.innerHTML=`<div class="card">${ctl}<div class="empty or">${D.err?'Error: '+E(D.err):'Sab F&amp;O stocks ki aaj ki 5-min candles aa rahi hain ('+(D.done||0)+'/'+(D.total||'…')+'). Server ke restart ke baad 2-3 minute.'}</div><div class="prog"><i style="width:${p}%"></i></div></div>`+rules();return}
+ $('#upd').textContent=(D.live?'LIVE · ':'BAND · ')+dname(D.date)+' · '+tms(D.at||Date.now());
+ const all=D.rows||[],f=all.filter(r=>(K==='all'||r.kind===K)&&(ST==='all'||r.st===ST)&&(!find||r.s.includes(find)));
+ const ix=f.filter(r=>r.idx),sk=f.filter(r=>!r.idx),c=D.cnt||{},ixMiss=['NIFTY','BANKNIFTY'].filter(s=>!(D.idx||[]).some(i=>i.s===s));
+ const head=D.live?`<b class="cy">LIVE ${E(hm(D.nowMin))}</b> <span class="mut">· har 30 sec, sirf band 5-min candle ginti mein</span>`:`<b>${E(dname(D.date))} ka din band.</b> <span class="mut">Din ke aakhir ki haalat.</span>`;
+ m.innerHTML=`<div class="card">${ctl}<div class="sum"><span>${head}</span></div>
+  <div class="sum"><span>TRIGGERED <b class="cy">${c.T||0}</b></span><span>PENDING <b class="or">${c.P||0}</b></span><span>FAIL <b>${c.F||0}</b></span><span>Breakout ${c.BO||0} · Reversal ${c.REV||0}</span><span>${D.n||0} F&amp;O stocks dekhe</span></div>
+  ${D.pdNote?`<div class="sum or">${E(D.pdNote)}</div>`:''}</div>
+ <div class="card"><h2 class="cy">INDEX FUTURE · ${ix.length}</h2>${ix.length?`<div class="list">${ix.map(card).join('')}</div>`:`<div class="empty">${ixMiss.length===2?'NIFTY / BANKNIFTY ka order flow record nahi mila.':'Abhi index par koi setup nahi (ya filter se chhupa).'}</div>`}</div>
+ <div class="card"><h2 class="cy">F&amp;O STOCKS · ${sk.length}</h2>${sk.length?`<div class="list">${sk.slice(0,lim).map(card).join('')}</div>${sk.length>lim?`<div class="more"><button onclick="lim+=60;render()">aur ${Math.min(60,sk.length-lim)} dikhao (${sk.length-lim} baaki)</button></div>`:''}`:'<div class="empty">Is filter mein koi stock nahi.</div>'}</div>`+rules()}
+function rules(){return`<div class="card"><h2>NIYAM</h2><ul class="rules">${((D&&D.rules)||[]).map(t=>`<li>${E(t)}</li>`).join('')}</ul></div>`}
+load();
+</script></body></html>
