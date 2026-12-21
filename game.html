@@ -65,55 +65,63 @@ const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'
 const dname=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 const rs=x=>fin(x)?(x<0?'-':'')+'Rs '+Math.abs(Math.round(x)).toLocaleString('en-IN'):'–',rsc=x=>fin(x)?(x>0?'g':x<0?'rr':'mut'):'mut';
 const px2=x=>fin(x)?x.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}):'–',pc=x=>fin(x)?(x>0?'+':'')+x.toFixed(2)+'%':'–';
-const KW='game1_wallet',KG='game1_state',KD='game1_data';
+const KW='game1_wallet',KGS='game1_games',KC='game1_cur',KD=d=>'game1_data_'+d,MAXG=5;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 let W=load(KW,{cash:G.cash0,hist:[]});const saveW=()=>localStorage.setItem(KW,JSON.stringify(W));
-let ST=load(KG,null),RAW=load(KD,null),DATA=null,PICK=null,SEL=null,LIST=null,ptimer=null,LVON=localStorage.getItem('lvOn')!=='0';
-const saveS=()=>{if(ST)localStorage.setItem(KG,JSON.stringify(ST));else localStorage.removeItem(KG)};
-const mk=()=>{DATA={};for(const[s,v]of Object.entries(RAW?.st||{}))DATA[s]=bars(v.c,v.len)};
-const busy=()=>ST&&ST.g.pos.length>0;
+// kai din ek saath (Pradeep 21 Dec: "ek sath multiple days pr trade krna hai"): har din ka apna game, apni ghadi; paisa ek hi wallet se
+let GS=load(KGS,{}),DATAS={},ST=null,RAW=null,DATA=null,CUR=null,PICK=null,SEL=null,LIST=null,ptimer=null,LVON=localStorage.getItem('lvOn')!=='0';
+{const o=load('game1_state',null),od=load('game1_data',null);if(o&&od&&od.d===o.d&&!GS[o.d]){GS[o.d]=o;try{localStorage.setItem(KD(o.d),JSON.stringify(od))}catch{}}localStorage.removeItem('game1_state');localStorage.removeItem('game1_data')} // purana ek-game wala
+const saveS=()=>{localStorage.setItem(KGS,JSON.stringify(GS));if(CUR)localStorage.setItem(KC,CUR);else localStorage.removeItem(KC)};
+function mk(d){const R=load(KD(d),null);if(!R)return false;const o={};for(const[s,v]of Object.entries(R.st||{}))o[s]=bars(v.c,v.len);DATAS[d]={raw:R,b:o};return true}
+const busy=(st=ST)=>!!st&&st.g.pos.length>0,live=()=>Object.values(GS).filter(x=>!x.g.fin);
+function use(d){const old=ST;if(old&&old.d!==d&&!old.g.fin&&!busy(old)&&!old.a.paused){stepOne(old);anchor(old.a.speed,true,old);old.a.auto=true} // jo din chhoda, trade nahi to ruk jaata
+ CUR=d;ST=d?GS[d]:null;if(ST&&!DATAS[d]&&!mk(d)){delete GS[d];ST=null;CUR=null}RAW=ST?DATAS[d].raw:null;DATA=ST?DATAS[d].b:null;
+ if(ST){if(!ST.top.some(x=>x.s===SEL))SEL=ST.top[0].s;if(ST.a.auto&&!ST.g.fin){stepOne(ST);ST.a.auto=false;anchor(ST.a.speed,false)}}saveS();render();if(!ST)pickDay(PICK?.d||'')}
 
 // ── ghadi: trade khula ho to asli raftaar (1x), na rukti na aage koodti; page band ho tab bhi chalti (wapas aane par hisaab) ──
-function target(now=Date.now()){const a=ST.a;return a.paused?a.sec:a.sec+(now-a.real)/1000*a.speed}
-function anchor(speed,paused){ST.a={real:Date.now(),sec:ST.g.sec,speed,paused}}
-function step(){if(!ST||!DATA||ST.g.fin)return;const was=ST.g.pos.length,to=Math.floor(target());
- if(to>ST.g.sec){advance(ST.g,DATA,to);if(was&&!ST.g.pos.length&&!ST.g.fin)anchor(1,false);if(ST.g.fin)settle();saveS()}}
-function settle(){if(ST.settled)return;const net=ST.g.done.reduce((a,p)=>a+p.net,0);W.cash=Math.round((W.cash+net)*100)/100;
- W.hist.unshift({d:ST.d,net:Math.round(net*100)/100,n:ST.g.done.length,win:ST.g.done.filter(p=>p.net>0).length,at:Date.now()});W.hist=W.hist.slice(0,50);ST.settled=true;saveW()}
+function target(st,now=Date.now()){const a=st.a;return a.paused?a.sec:a.sec+(now-a.real)/1000*a.speed}
+function anchor(speed,paused,st=ST){st.a={real:Date.now(),sec:st.g.sec,speed,paused}}
+function stepOne(st){const D=DATAS[st.d]?.b;if(!st||!D||st.g.fin)return;const was=st.g.pos.length,to=Math.floor(target(st));
+ if(to>st.g.sec){advance(st.g,D,to);if(was&&!st.g.pos.length&&!st.g.fin){anchor(1,st!==ST,st);if(st!==ST)st.a.auto=true}if(st.g.fin)settle(st);saveS()}}
+function step(){if(ST)stepOne(ST)}
+function stepAll(){for(const st of Object.values(GS))stepOne(st)}
+function settle(st=ST){if(st.settled)return;const net=st.g.done.reduce((a,p)=>a+p.net,0);W.cash=Math.round((W.cash+net)*100)/100;
+ W.hist.unshift({d:st.d,net:Math.round(net*100)/100,n:st.g.done.length,win:st.g.done.filter(p=>p.net>0).length,at:Date.now()});W.hist=W.hist.slice(0,50);st.settled=true;saveW()}
 
 // ── din chuno, us din ki 10:30 list ──
 async function pickDay(d){clearTimeout(ptimer);PICK={d,loading:true};render();
  try{const r=await(await fetch('/api/game'+(d?'?d='+encodeURIComponent(d):''),{cache:'no-store'})).json();if(r.error)throw new Error(r.error);
   LIST=r;PICK={d:r.d,loading:!!r.loading};if(r.loading||r.wait)ptimer=setTimeout(()=>{if(!ST)pickDay(d||r.d)},r.wait?8000:4000)}catch(e){PICK={d,err:e.message}}render()}
-async function start(){if(ST&&!ST.g.fin)return;const L=LIST,d=L.d,top=L.top;if(!top?.length)return;
+async function start(){const L=LIST,d=L.d,top=L.top;if(!top?.length)return;if(GS[d])return use(d);if(live().length>=MAXG)return alert('Ek saath '+MAXG+' din tak. Pehle koi game khatam karo.');
  $('#go').disabled=true;const st={};let i=0;
  for(const x of top){$('#go').textContent='Chart la raha hoon '+(++i)+'/'+top.length+'…';
   try{const r=await(await fetch('/api/game/c?s='+encodeURIComponent(x.s)+'&d='+encodeURIComponent(d),{cache:'no-store'})).json();if(r.error)throw new Error(r.error);st[x.s]=r}
   catch(e){$('#go').disabled=false;$('#go').textContent='GAME SHURU';alert(x.s+': '+e.message);return}}
- RAW={d,st};localStorage.setItem(KD,JSON.stringify(RAW));mk();
- ST={d,top,cash:W.cash,g:{sec:G.start,pos:[],done:[],fin:false},settled:false};anchor(1,true);SEL=top[0].s;saveS();render()}
-function newGame(){if(busy())return;if(ST&&!ST.g.fin&&!confirm('Yeh game chhod kar naya? (koi trade khula nahi hai, isliye kuch nahi bigdega)'))return;
- if(ST&&!ST.g.fin&&ST.g.done.length){advance(ST.g,DATA,G.sqoff);settle()}ST=null;RAW=null;DATA=null;localStorage.removeItem(KD);saveS();pickDay(PICK?.d||'')}
-function endGame(){if(busy()||!ST||ST.g.fin)return;if(!confirm('Game yahin khatam? Koi trade khula nahi hai.'))return;ST.g.fin=true;settle();saveS();render()}
-function resetW(){if(ST&&!ST.g.fin)return alert('Pehle chal raha game khatam karo.');if(!confirm('Wallet wapas Rs 1,00,000 aur purana hisaab saaf?'))return;W={cash:G.cash0,hist:[]};saveW();render()}
+ try{localStorage.setItem(KD(d),JSON.stringify({d,st}))}catch(e){$('#go').disabled=false;$('#go').textContent='GAME SHURU';return alert('Phone mein jagah nahi (purane khatam game HATAO): '+e.message)}
+ GS[d]={d,top,g:{sec:G.start,pos:[],done:[],fin:false},settled:false};anchor(1,true,GS[d]);SEL=top[0].s;use(d)}
+function drop(d){const st=GS[d];if(!st||!st.g.fin)return;delete GS[d];delete DATAS[d];localStorage.removeItem(KD(d));if(CUR===d)CUR=null;use(CUR)}
+function toPick(){use(null)}
+function endGame(){if(busy()||!ST||ST.g.fin)return;if(!confirm('Is din ka game yahin khatam? Koi trade khula nahi hai.'))return;ST.g.fin=true;settle();saveS();render()}
+function resetW(){if(live().length)return alert('Pehle chal rahe saare game khatam karo.');if(!confirm('Wallet wapas Rs 1,00,000 aur purana hisaab saaf?'))return;W={cash:G.cash0,hist:[]};saveW();render()}
 
-// ── trade ──
-function avail(){const g=ST.g;return ST.cash+g.done.reduce((a,p)=>a+p.net,0)-g.pos.reduce((a,p)=>a+p.entry*p.qty,0)}
-function trade(side){step();const s=SEL,q=Math.floor(+$('#qty').value),slp=+$('#slp').value,tgp=+$('#tgp').value,pa={...ST.a},flat=!busy();
+// ── trade ── paisa: wallet + sab chalu game ka band hua nafa/nuksan − sab khule trade mein laga
+const gNet=st=>st.g.done.reduce((a,p)=>a+p.net,0),gUsed=st=>st.g.pos.reduce((a,p)=>a+p.entry*p.qty,0);
+function avail(){return W.cash+live().reduce((a,st)=>a+(st.settled?0:gNet(st)-gUsed(st)),0)}
+function trade(side){stepAll();const s=SEL,q=Math.floor(+$('#qty').value),slp=+$('#slp').value,tgp=+$('#tgp').value,pa={...ST.a},flat=!busy();
  if(flat)anchor(ST.a.speed,true); // soch rahe ho tab ghadi ruki (trade nahi hai)
  let px=priceAt(DATA[s],ST.g.sec);if(!fin(px)){if(flat)anchor(pa.speed,pa.paused);return alert('Is waqt bhav nahi')}
- if(!confirm((side>0?'BUY':'SELL')+' '+s+' '+q+' @ ~'+px2(px)+(slp>0?' · SL '+slp+'%':'')+(tgp>0?' · Target '+tgp+'%':'')+'\n\nTrade lene ke baad cancel / skip nahi hoga. Chart asli raftaar se chalega jab tak trade band na ho.')){if(flat){anchor(pa.speed,pa.paused);saveS()}return}
- step();px=priceAt(DATA[s],ST.g.sec);const sl=slp>0?px*(1-side*slp/100):null,tg=tgp>0?px*(1+side*tgp/100):null;
- const r=open(ST.g,DATA,s,side,q,sl,tg,ST.cash);if(r.err){if(flat)anchor(pa.speed,pa.paused);saveS();return alert(r.err)}anchor(1,false);saveS();render()}
+ if(!confirm(dname(ST.d)+'\n'+(side>0?'BUY':'SELL')+' '+s+' '+q+' @ ~'+px2(px)+(slp>0?' · SL '+slp+'%':'')+(tgp>0?' · Target '+tgp+'%':'')+'\n\nTrade lene ke baad cancel / skip nahi hoga. Is din ka chart asli raftaar se chalega jab tak trade band na ho.')){if(flat){anchor(pa.speed,pa.paused);saveS()}return}
+ stepAll();px=priceAt(DATA[s],ST.g.sec);const sl=slp>0?px*(1-side*slp/100):null,tg=tgp>0?px*(1+side*tgp/100):null;
+ const r=open(ST.g,DATA,s,side,q,sl,tg,avail()-gNet(ST)+gUsed(ST));if(r.err){if(flat)anchor(pa.speed,pa.paused);saveS();return alert(r.err)}anchor(1,false);saveS();render()}
 function out(id){const p=ST.g.pos.find(x=>x.id===id);if(!p)return;if(!confirm(p.s+' se bahar niklo abhi ke bhav par?'))return;step();exit(ST.g,DATA,id);if(!ST.g.pos.length)anchor(1,false);saveS();render()}
 function speed(x){if(busy())return;step();anchor(x,false);saveS();render()}
 function pause(){if(busy())return;step();anchor(ST.a.speed,!ST.a.paused);saveS();render()}
 function nextC(){if(busy())return;step();const s=ST.g.sec,n=s-((s-G.open)%300)+300;advance(ST.g,DATA,n);if(ST.g.fin)settle();anchor(ST.a.speed,ST.a.paused);saveS();render()}
 function sel(s){SEL=s;render()}
 function lvTog(){LVON=!LVON;localStorage.setItem('lvOn',LVON?'1':'0');render()}
-document.addEventListener('visibilitychange',()=>{if(!ST||ST.g.fin||!DATA)return;step();if(document.hidden&&!busy()&&!ST.a.paused){anchor(ST.a.speed,true);ST.a.auto=true;saveS()}
+document.addEventListener('visibilitychange',()=>{if(!ST||ST.g.fin||!DATA)return;stepAll();if(document.hidden&&!busy()&&!ST.a.paused){anchor(ST.a.speed,true);ST.a.auto=true;saveS()}
  else if(!document.hidden&&ST.a.auto){ST.a.auto=false;anchor(ST.a.speed,false);saveS()}});
-Object.assign(window,{pickDay,start,newGame,endGame,resetW,trade,out,speed,pause,nextC,sel,lvTog,setQ:(f)=>{const px=priceAt(DATA[SEL],ST.g.sec);$('#qty').value=Math.max(0,Math.floor(avail()*f/px));qv()},qv});
+Object.assign(window,{pickDay,start,use,drop,toPick,endGame,resetW,trade,out,speed,pause,nextC,sel,lvTog,setQ:(f)=>{const px=priceAt(DATA[SEL],ST.g.sec);$('#qty').value=Math.max(0,Math.floor(avail()*f/px));qv()},qv});
 function qv(){const px=priceAt(DATA[SEL],ST.g.sec),q=+$('#qty').value;$('#qvv').textContent=fin(px)&&q>0?'= '+rs(q*px):''}
 
 // ── dikhana ──
@@ -128,9 +136,9 @@ function picker(){const L=LIST,days=L?.days||[];
  else if(L.wait||!L.top?.length)b+=`<div class="sum">Is din ki 10:30 list nahi bani (roz ki candles load ho rahi hon to thodi der baad). <span class="sl" onclick="pickDay('${E(L.d)}')">dobara</span></div>`;
  else b+=`<div class="sum">${E(dname(L.d))} · 10:30 andaza list ke top 10, jaise 10:30 par the (${L.n} stock mein se)</div>
   <table class="tb" style="margin-top:6px"><tr><th class="l">#</th><th class="l">STOCK</th><th>CHANCE 2%+</th><th>10:30 BHAV</th></tr>${L.top.map(x=>`<tr><td class="l">${x.rk}</td><td class="l"><b>${E(x.s)}</b> <span class="sec">${E(x.sec)}</span></td><td class="cy">${x.p}%</td><td>${px2(x.base)}</td></tr>`).join('')}</table>
-  <div class="more"><button id="go" onclick="start()" style="font-size:13px;padding:9px 22px;color:var(--bg);background:var(--cy);font-weight:800">GAME SHURU · 10:30</button></div>`;
+  <div class="more"><button id="go" onclick="start()" style="font-size:13px;padding:9px 22px;color:var(--bg);background:var(--cy);font-weight:800">${GS[L.d]?'IS DIN KA GAME KHOLO':'GAME SHURU · 10:30'}</button></div>`;
  return b+`<ul class="rules">${RULES.map(t=>`<li>${t}</li>`).join('')}</ul></div>`}
-const RULES=['Din aur stock tum chuno. List us din ki 10:30 andaza list ke top 10 hai, bilkul jaise 10:30 par thi (aage ka koi data nahi).','10:30 se pehle ki candles seedhe dikhti hain. 10:30 se ghadi chalti hai; trade na ho to raftaar badha sakte ho, rok sakte ho, agli candle par ja sakte ho.','Trade lene ke baad: cancel, skip, rokna, tez karna kuch nahi. Chart asli raftaar (1 sec = 1 sec) se chalta hai, page band karo tab bhi. Bahar nikalne ke liye BAHAR NIKLO, SL ya target.','15:15 par sab khule trade apne aap band. Paisa 1x (udhaar nahi), kharcha intraday jaisa (brokerage Rs 20 tak, STT, GST waghaira) kata.','Bhav 1-min candle se: har minute ke andar open → low → high → close (hari) ya open → high → low → close (laal) seedhi line. SL / target usi raaste par jahan pehli baar chhua.','Sirf khel. Paper paisa is phone / browser mein yaad rehta hai. Koi asli order nahi.'];
+const RULES=['Din aur stock tum chuno. List us din ki 10:30 andaza list ke top 10 hai, bilkul jaise 10:30 par thi (aage ka koi data nahi).','10:30 se pehle ki candles seedhe dikhti hain. 10:30 se ghadi chalti hai; trade na ho to raftaar badha sakte ho, rok sakte ho, agli candle par ja sakte ho.','Trade lene ke baad: cancel, skip, rokna, tez karna kuch nahi. Chart asli raftaar (1 sec = 1 sec) se chalta hai, page band karo tab bhi. Bahar nikalne ke liye BAHAR NIKLO, SL ya target.','15:15 par sab khule trade apne aap band. Paisa 1x (udhaar nahi), kharcha intraday jaisa (brokerage Rs 20 tak, STT, GST waghaira) kata.','Bhav 1-min candle se: har minute ke andar open → low → high → close (hari) ya open → high → low → close (laal) seedhi line. SL / target usi raaste par jahan pehli baar chhua.','Ek saath 5 din tak khel sakte ho: upar MERE GAME se din badlo. Har din ki apni ghadi; jis din trade khula hai uski ghadi asli raftaar se chalti rehti hai, chahe tum doosra din dekh rahe ho. Paisa sab din ka ek hi wallet se.','Sirf khel. Paper paisa is phone / browser mein yaad rehta hai. Koi asli order nahi.'];
 function game(){const g=ST.g,a=ST.a,b=busy(),sec=g.sec,lvl=Object.fromEntries(ST.top.map(x=>[x.s,x]));
  const chips=ST.top.map(x=>{const p=priceAt(DATA[x.s],sec),c=fin(p)&&x.base?(p/x.base-1)*100:null,hp=g.pos.some(z=>z.s===x.s);return`<span class="chip${x.s===SEL?' on':''}" onclick="sel('${E(x.s)}')">${hp?'● ':''}${E(x.s)} <span data-c="${E(x.s)}" class="${x.s===SEL?'':c>0?'g':c<0?'rr':''}">${pc(c)}</span></span>`}).join(' ');
  const px=priceAt(DATA[SEL],sec),unr=g.pos.reduce((s,p)=>{const q=priceAt(DATA[p.s],sec);return s+(fin(q)?(q-p.entry)*p.qty*p.side:0)},0),real=g.done.reduce((s,p)=>s+p.net,0);
@@ -150,14 +158,20 @@ function game(){const g=ST.g,a=ST.a,b=busy(),sec=g.sec,lvl=Object.fromEntries(ST
  <div class="ctl" style="margin-top:8px"><span><label>SL %</label><input id="slp" type="number" step="0.1" min="0" inputmode="decimal" value="${$('#slp')?.value??''}" style="width:64px"></span><span><label>TARGET %</label><input id="tgp" type="number" step="0.1" min="0" inputmode="decimal" value="${$('#tgp')?.value??''}" style="width:64px"></span><span class="mut">khali = nahi</span></div>
  <div class="ctl" style="margin-top:10px"><button class="bt g" onclick="trade(1)"${sec<G.start?' disabled':''}>BUY</button><button class="bt r" onclick="trade(-1)">SELL</button></div></div>`}
  if(g.done.length)h+=`<div class="card" style="overflow-x:auto"><h2>BAND TRADE · NET ${rs(real)}</h2><table class="tb"><tr><th class="l">STOCK</th><th>AAYE</th><th>GAYE</th><th>QTY</th><th>KYU</th><th>NET</th></tr>${g.done.slice().reverse().map(p=>`<tr><td class="l"><span class="tag ${p.side>0?'up':'dn'}">${p.side>0?'B':'S'}</span> ${E(p.s)}</td><td>${px2(p.entry)}<br><span class="mut">${hms(p.entT).slice(0,5)}</span></td><td>${px2(p.exit)}<br><span class="mut">${hms(p.exT).slice(0,5)}</span></td><td>${p.qty}</td><td>${E(p.why)}</td><td class="${rsc(p.net)}">${rs(p.net)}<br><span class="mut">kharcha ${rs(p.cost)}</span></td></tr>`).join('')}</table></div>`;
- if(g.fin)h+=`<div class="card"><h2>NATEEJA</h2><div class="ck"><div><span class="mut">NET</span><br><b class="${rsc(real)}">${rs(real)}</b></div><div><span class="mut">TRADE</span><br><b>${g.done.length}</b></div><div><span class="mut">JEETE</span><br><b>${g.done.filter(p=>p.net>0).length}</b></div><div><span class="mut">WALLET</span><br><b>${rs(W.cash)}</b></div></div><div class="more"><button onclick="newGame()">NAYA GAME</button></div></div>`;
- else if(!b)h+=`<div class="more"><button onclick="newGame()">DOOSRA DIN CHUNO</button></div>`;
+ if(g.fin)h+=`<div class="card"><h2>NATEEJA</h2><div class="ck"><div><span class="mut">NET</span><br><b class="${rsc(real)}">${rs(real)}</b></div><div><span class="mut">TRADE</span><br><b>${g.done.length}</b></div><div><span class="mut">JEETE</span><br><b>${g.done.filter(p=>p.net>0).length}</b></div><div><span class="mut">WALLET</span><br><b>${rs(W.cash)}</b></div></div><div class="more"><button onclick="drop('${E(ST.d)}')">YEH DIN HATAO</button> <button onclick="toPick()">+ DOOSRA DIN</button></div></div>`;
+ 
  return h}
-function render(){const m=$('#m');if(ST&&DATA){lastPos=ST.g.pos.length;lastDone=ST.g.done.length;lastFin=!!ST.g.fin;const keep=document.activeElement?.id;m.innerHTML=game()+wallet();draw();qv&&$('#qty')&&qv();if(keep&&$('#'+keep)){$('#'+keep).focus()}}else m.innerHTML=picker()+wallet()}
+// upar: chalu / khatam din ke game, ek tap par badlo. ● = trade khula (us din ki ghadi asli raftaar se chal rahi, chahe dekho ya nahi)
+function gbar(){const L=Object.values(GS).sort((a,b)=>a.d<b.d?1:-1);if(!L.length)return'';
+ return`<div class="card"><h2>MERE GAME · EK SAATH ${MAXG} DIN TAK</h2><div class="ctl" style="gap:6px">${L.map(st=>`<span class="chip${st.d===CUR?' on':''}" onclick="use('${E(st.d)}')">${busy(st)?'● ':st.g.fin?'✓ ':''}${E(new Date(st.d+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'}))} <span data-gc="${E(st.d)}">${hms(st.g.sec).slice(0,5)}</span> <span data-gp="${E(st.d)}" class="${st.d===CUR?'':rsc(gNet(st))}">${rs(gNet(st)+unrOf(st))}</span></span>`).join('')}<span class="chip${!CUR?' on':''}" onclick="toPick()">+ DIN</span></div></div>`}
+function unrOf(st){const D=DATAS[st.d]?.b;if(!D)return 0;return st.g.pos.reduce((s,p)=>{const q=priceAt(D[p.s],st.g.sec);return s+(fin(q)?(q-p.entry)*p.qty*p.side:0)},0)}
+const sig=()=>Object.values(GS).map(st=>st.d+st.g.pos.length+'/'+st.g.done.length+(st.g.fin?'f':'')).join();let lastSig='';
+function render(){lastSig=sig();const m=$('#m');if(ST&&DATA){lastPos=ST.g.pos.length;lastDone=ST.g.done.length;lastFin=!!ST.g.fin;const keep=document.activeElement?.id;m.innerHTML=gbar()+game()+wallet();draw();qv&&$('#qty')&&qv();if(keep&&$('#'+keep)){$('#'+keep).focus()}}else m.innerHTML=gbar()+picker()+wallet()}
 // har second: ghadi, bhav, P&L, chart (poora render nahi, taaki input na toote)
 let lastSec=-1,lastPos=-1,lastDone=-1,lastFin=false;
-function tick(){if(!ST||!DATA)return;if(ST.g.fin&&lastFin)return;step();const g=ST.g;
- if(g.pos.length!==lastPos||g.done.length!==lastDone||g.fin!==lastFin){render();if(g.fin)return}
+function tick(){stepAll();if(sig()!==lastSig){render();return}
+ for(const st of Object.values(GS)){const c=document.querySelector(`[data-gc="${CSS.escape(st.d)}"]`);if(c)c.textContent=hms(st.g.sec).slice(0,5);const p=document.querySelector(`[data-gp="${CSS.escape(st.d)}"]`);if(p){const v=gNet(st)+unrOf(st);p.textContent=rs(v);if(st.d!==CUR)p.className=rsc(v)}}
+ if(!ST||!DATA||ST.g.fin)return;const g=ST.g;
  if(g.sec===lastSec)return;lastSec=g.sec;const px=priceAt(DATA[SEL],g.sec);$('#clk')&&($('#clk').textContent=hms(g.sec));$('#ltp')&&($('#ltp').textContent=px2(px));$('#ltp2')&&($('#ltp2').textContent=px2(px));
  let unr=0;for(const p of g.pos){const q=priceAt(DATA[p.s],g.sec),u=fin(q)?(q-p.entry)*p.qty*p.side:0;unr+=u;const e=document.querySelector(`[data-u="${CSS.escape(p.id)}"]`);if(e){e.textContent=rs(u);e.className=rsc(u)}const f=document.querySelector(`[data-q="${CSS.escape(p.id)}"]`);if(f)f.textContent=px2(q)}
  for(const z of ST.top){const e=document.querySelector(`[data-c="${CSS.escape(z.s)}"]`);if(!e)continue;const p=priceAt(DATA[z.s],g.sec),c=fin(p)&&z.base?(p/z.base-1)*100:null;e.textContent=pc(c);e.className=z.s===SEL?'':c>0?'g':c<0?'rr':''}
@@ -169,7 +183,7 @@ function draw(){const cv=$('#cv');if(!cv)return;const g=ST.g,B=c5At(DATA[SEL],g.
  const dpr=window.devicePixelRatio||1,Wd=cv.clientWidth,H=cv.clientHeight;cv.width=Wd*dpr;cv.height=H*dpr;const x=cv.getContext('2d');x.scale(dpr,dpr);
  let pv=0,vv=0;const vw=B.map(b=>{pv+=(b.h+b.l+b.c)/3*b.v;vv+=b.v;return vv?pv/vv:b.c});
  const P=[...g.pos,...g.done.filter(p=>p.exT>=g.sec-1800)].filter(p=>p.s===SEL),ex=g.pos.filter(p=>p.s===SEL).flatMap(p=>[p.entry,p.sl,p.tg]).filter(fin);
- const hi=Math.max(...B.map(b=>b.h),...ex),lo=Math.min(...B.map(b=>b.l),...ex),pad=(hi-lo)*.08||1,top=hi+pad,bot=lo-pad,L=46,R=6,T=6,Bm=18,n=75,bw=(Wd-L-R)/n;
+ const bh=Math.max(...B.map(b=>b.h)),bl=Math.min(...B.map(b=>b.l)),sp=(bh-bl)||bh*.01,exv=ex.filter(v=>v<=bh+sp*.5&&v>=bl-sp*.5),hi=Math.max(bh,...exv),lo=Math.min(bl,...exv),pad=(hi-lo)*.08||1,top=hi+pad,bot=lo-pad,L=46,R=6,T=6,Bm=18,n=75,bw=(Wd-L-R)/n;
  const y=p=>T+(top-p)/(top-bot)*(H-T-Bm),xs=s=>L+((s-G.open)/300+.5)*bw;
  x.fillStyle='#7d8a96';x.font='10px monospace';x.strokeStyle='#13212b';x.lineWidth=1;
  for(let i=0;i<=4;i++){const p=bot+(top-bot)*i/4,yy=y(p);x.beginPath();x.moveTo(L,yy);x.lineTo(Wd-R,yy);x.stroke();x.fillText(p.toFixed(p>=1000?0:1),2,yy+3)}
@@ -178,7 +192,7 @@ function draw(){const cv=$('#cv');if(!cv)return;const g=ST.g,B=c5At(DATA[SEL],g.
  const m=Math.floor(g.sec/60),lk=Math.max(630,m-(m-555)%5),lv=RAW.st[SEL]?.lv?.[lk]||null,off=LVON&&lv?drawLv(x,lv,y,L,Wd,R,T,H,Bm,top,bot):[];
  for(const b of B){const xx=xs(b.s),up=b.c>=b.o;x.strokeStyle=x.fillStyle=up?'#3dff8f':'#ff2e63';x.beginPath();x.moveTo(xx,y(b.h));x.lineTo(xx,y(b.l));x.stroke();const yo=y(b.o),yc=y(b.c);x.fillRect(xx-Math.max(1,bw*.35),Math.min(yo,yc),Math.max(2,bw*.7),Math.max(1,Math.abs(yc-yo)))}
  x.strokeStyle='#ffb020';x.lineWidth=1.3;x.beginPath();B.forEach((b,i)=>{const xx=xs(b.s);i?x.lineTo(xx,y(vw[i])):x.moveTo(xx,y(vw[i]))});x.stroke();x.lineWidth=1;
- for(const p of g.pos.filter(p=>p.s===SEL)){[[p.entry,'#e6fff1','IN'],[p.sl,'#ff2e63','SL'],[p.tg,'#3dff8f','TG']].forEach(([v,c,t])=>{if(!fin(v))return;x.strokeStyle=x.fillStyle=c;x.setLineDash([6,3]);x.beginPath();x.moveTo(xs(p.entT-150),y(v));x.lineTo(Wd-R,y(v));x.stroke();x.setLineDash([]);x.fillText(t,xs(p.entT-150)-16,y(v)+3)})}
+ for(const p of g.pos.filter(p=>p.s===SEL)){[[p.entry,'#e6fff1','IN'],[p.sl,'#ff2e63','SL'],[p.tg,'#3dff8f','TG']].forEach(([v0,c,t])=>{if(!fin(v0))return;const v=Math.min(top,Math.max(bot,v0));if(v!==v0)t+=(v0>top?' ↑':' ↓')+' '+px2(v0);x.strokeStyle=x.fillStyle=c;x.setLineDash([6,3]);x.beginPath();x.moveTo(xs(p.entT-150),y(v));x.lineTo(Wd-R,y(v));x.stroke();x.setLineDash([]);x.fillText(t,xs(p.entT-150)-16,y(v)+3)})}
  for(const p of P){const a=[[p.entT,p.entry,p.side>0?'#3dff8f':'#ff2e63']];if(fin(p.exT))a.push([p.exT,p.exit,'#ffb020']);a.forEach(([s,v,c])=>{x.fillStyle=c;x.beginPath();x.arc(xs(s-150),y(v),3.5,0,7);x.fill()})}
  const last=B[B.length-1];$('#cvi').innerHTML=`<span class="or">━ VWAP ${px2(vw[vw.length-1])}</span> · <span class="cy">┆ 10:30</span> · H ${px2(Math.max(...B.map(b=>b.h)))} L ${px2(Math.min(...B.map(b=>b.l)))}${LVON&&lv?` · <span class="or">POC</span> <span class="cy">HVN</span> <span style="color:#b48cff">LVN</span> <span style="color:#ff6b8a">R</span>/<span style="color:#5dffa8">S</span> PDC (sirf ${String(Math.floor(lk/60)).padStart(2,'0')}:${String(lk%60).padStart(2,'0')} tak ki candles se)${off.length?' · bahar: '+off.map(z=>z.t+' '+px2(z.p)).join(', '):''}`:''}`}
 function drawLv(g,lv,y,L,W,R,T,H,Bm,top,bot){const out=[];if(!lv)return out;const it=[];const add=(p,t,c,d)=>{if(fin(p))it.push({p,t,c,d})};
@@ -189,6 +203,8 @@ function drawLv(g,lv,y,L,W,R,T,H,Bm,top,bot){const out=[];if(!lv)return out;cons
   let ly=Math.max(yy+3,last+10);last=ly;const pk=lv.prob&&lv.prob[x.t.replace(/×.*/,'')+'|'+(fin(lv.px)&&x.p>lv.px?'neeche':'upar')],tx=x.t+' '+(x.p>=1000?x.p.toFixed(0):x.p.toFixed(1))+(pk?' B'+pk.b+'/R'+(100-pk.b):''),tw=g.measureText(tx).width;g.fillStyle='rgba(2,4,6,.8)';g.fillRect(W-R-tw-4,ly-8,tw+4,10);g.fillStyle=x.c;g.fillText(tx,W-R-tw-2,ly)}
  g.lineWidth=1;return it.filter(x=>!(x.p<=top&&x.p>=bot))}
 window.addEventListener('resize',()=>ST&&DATA&&draw());
-if(ST&&RAW&&RAW.d===ST.d){mk();SEL=ST.top[0].s;if(ST.a.auto){ST.a.auto=false;anchor(ST.a.speed,false)}step();render()}else{ST=null;saveS();pickDay(new URLSearchParams(location.search).get('d')||'')}
+for(const d of Object.keys(GS))if(!mk(d))delete GS[d];
+{const c=localStorage.getItem(KC);stepAll();use(c&&GS[c]?c:null);if(!CUR){const q=new URLSearchParams(location.search).get('d');if(q)pickDay(q)}}
 setInterval(tick,250);
+
 </script></body></html>
