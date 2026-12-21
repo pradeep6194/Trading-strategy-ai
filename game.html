@@ -153,11 +153,11 @@ function game(){const g=ST.g,a=ST.a,b=busy(),sec=g.sec,lvl=Object.fromEntries(ST
  if(g.fin)h+=`<div class="card"><h2>NATEEJA</h2><div class="ck"><div><span class="mut">NET</span><br><b class="${rsc(real)}">${rs(real)}</b></div><div><span class="mut">TRADE</span><br><b>${g.done.length}</b></div><div><span class="mut">JEETE</span><br><b>${g.done.filter(p=>p.net>0).length}</b></div><div><span class="mut">WALLET</span><br><b>${rs(W.cash)}</b></div></div><div class="more"><button onclick="newGame()">NAYA GAME</button></div></div>`;
  else if(!b)h+=`<div class="more"><button onclick="newGame()">DOOSRA DIN CHUNO</button></div>`;
  return h}
-function render(){const m=$('#m');if(ST&&DATA){const keep=document.activeElement?.id;m.innerHTML=game()+wallet();draw();qv&&$('#qty')&&qv();if(keep&&$('#'+keep)){$('#'+keep).focus()}}else m.innerHTML=picker()+wallet()}
+function render(){const m=$('#m');if(ST&&DATA){lastPos=ST.g.pos.length;lastDone=ST.g.done.length;lastFin=!!ST.g.fin;const keep=document.activeElement?.id;m.innerHTML=game()+wallet();draw();qv&&$('#qty')&&qv();if(keep&&$('#'+keep)){$('#'+keep).focus()}}else m.innerHTML=picker()+wallet()}
 // har second: ghadi, bhav, P&L, chart (poora render nahi, taaki input na toote)
-let lastSec=-1,lastPos=-1,lastDone=-1;
-function tick(){if(!ST||!DATA)return;step();const g=ST.g;
- if(g.pos.length!==lastPos||g.done.length!==lastDone||g.fin){lastPos=g.pos.length;lastDone=g.done.length;render();if(g.fin)return}
+let lastSec=-1,lastPos=-1,lastDone=-1,lastFin=false;
+function tick(){if(!ST||!DATA)return;if(ST.g.fin&&lastFin)return;step();const g=ST.g;
+ if(g.pos.length!==lastPos||g.done.length!==lastDone||g.fin!==lastFin){render();if(g.fin)return}
  if(g.sec===lastSec)return;lastSec=g.sec;const px=priceAt(DATA[SEL],g.sec);$('#clk')&&($('#clk').textContent=hms(g.sec));$('#ltp')&&($('#ltp').textContent=px2(px));$('#ltp2')&&($('#ltp2').textContent=px2(px));
  let unr=0;for(const p of g.pos){const q=priceAt(DATA[p.s],g.sec),u=fin(q)?(q-p.entry)*p.qty*p.side:0;unr+=u;const e=document.querySelector(`[data-u="${CSS.escape(p.id)}"]`);if(e){e.textContent=rs(u);e.className=rsc(u)}const f=document.querySelector(`[data-q="${CSS.escape(p.id)}"]`);if(f)f.textContent=px2(q)}
  for(const z of ST.top){const e=document.querySelector(`[data-c="${CSS.escape(z.s)}"]`);if(!e)continue;const p=priceAt(DATA[z.s],g.sec),c=fin(p)&&z.base?(p/z.base-1)*100:null;e.textContent=pc(c);e.className=z.s===SEL?'':c>0?'g':c<0?'rr':''}
