@@ -42,6 +42,7 @@ input{width:110px;text-transform:uppercase}
 .tb{width:100%;border-collapse:collapse;font-size:11.5px}.tb th{font-size:9.5px;color:var(--mut);text-align:right;font-weight:700;padding:4px;border-bottom:1px solid var(--ln);white-space:nowrap}.tb td{padding:5px 4px;border-bottom:1px solid #0c171e;text-align:right;white-space:nowrap}.tb td.l,.tb th.l{text-align:left}.tb tr.t20 td:first-child{color:var(--cy);font-weight:800}.w{font-size:10px;color:#9fb0ba;white-space:normal!important;text-align:left!important;padding-top:0!important}
 .bar{display:inline-block;height:6px;background:var(--cy);border-radius:2px;vertical-align:middle;margin-right:4px}
 .ck{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.ck div{border:1px solid var(--ln);border-radius:5px;padding:6px 8px}.ck b{font-size:15px}
+@media(max-width:560px){.tb th:nth-child(8),.tb tr:not(:has(.w)) td:nth-child(8){display:none}.tb td.w{max-width:none}.tb td,.tb th{padding:5px 3px}}
 @media(max-width:760px){main{padding:8px}nav{margin-left:0}.brand{font-size:13px}}
 </style></head><body>
 <header><div class="brand">◢ AAJ KAUNSE STOCK CHALENGE<small>F&amp;O STOCKS · AAJ KI RANGE KA ANDAZA · 09:15 / 09:30 · DISHA NAHI · SIRF JAANKARI</small></div>
@@ -76,6 +77,6 @@ function render(){const m=$('#m');
   ${ckBox(D.chk,(D.live?'Abhi tak':'Din bhar')+' asli range ('+actL.toLowerCase()+'): andaze ki list ka hisaab')}</div>
  <div class="card" style="overflow-x:auto"><h2 class="cy">${SO==='x'?'APNE NORMAL SE ZYADA CHALNE KA ANDAZA':'SABSE BADI RANGE KA ANDAZA'} · ${f.length}</h2>
   <table class="tb"><tr><th>#</th><th class="l">STOCK</th><th>ANDAZA</th><th>2%+</th><th>ATR</th><th>x ATR</th><th>${is930?'09:30 SE':'ASLI'}</th><th>OPEN SE</th></tr>${rows||'<tr><td colspan="8" class="empty">Koi stock nahi.</td></tr>'}</table>
-  <div class="sum">ANDAZA = aaj ki range (high-low) % ka andaza${is930?' (09:30 ke baad)':''}. ATR = pichhle 20 din ki roz ki range. x ATR = andaza / ATR (1 se upar = normal se zyada). ${is930?'09:30 SE':'ASLI'} = ab tak / din ki asli range.</div></div>${ht}`+note()}
+  <div class="sum">ANDAZA = aaj ki range (high-low) % ka andaza${is930?' (09:30 ke baad)':''}. ATR = pichhle 20 din ki roz ki range. OPEN SE = aaj open se ab tak (chhoti screen par chhupa). x ATR = andaza / ATR (1 se upar = normal se zyada). ${is930?'09:30 SE':'ASLI'} = ab tak / din ki asli range.</div></div>${ht}`+note()}
 load();
 </script></body></html>
