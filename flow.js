@@ -70,6 +70,7 @@ export function upGet(path) {
 export const candles = (raw) => (Array.isArray(raw) ? raw : []).map((r) => [Date.parse(r[0]), +r[1], +r[2], +r[3], +r[4], +r[5] || 0, +r[6] || 0])
   .filter((x) => fin(x[0]) && x[4] > 0).sort((a, b) => a[0] - b[0]);
 const intraday = async (key) => candles((await upGet(`/v3/historical-candle/intraday/${enc(key)}/minutes/5`)).data?.candles);
+const hist1 = async (key, from, to) => candles((await upGet(`/v3/historical-candle/${enc(key)}/minutes/1/${to}/${from}`)).data?.candles);
 const hist5 = async (key, from, to) => candles((await upGet(`/v3/historical-candle/${enc(key)}/minutes/5/${to}/${from}`)).data?.candles);
 const daily = async (key, from, to) => candles((await upGet(`/v3/historical-candle/${enc(key)}/days/1/${to}/${from}`)).data?.candles);
 async function quotes(keys) {
@@ -301,6 +302,7 @@ const SIDEWAYS_PAGE = fs.readFileSync(new URL('./sideways.html', import.meta.url
 const SETUPS_PAGE = fs.readFileSync(new URL('./setups.html', import.meta.url));
 const MOVERS_PAGE = fs.readFileSync(new URL('./movers.html', import.meta.url));
 const A1030_PAGE = fs.readFileSync(new URL('./after1030.html', import.meta.url));
+const GAME_PAGE = fs.readFileSync(new URL('./game.html', import.meta.url)), GAME_CORE = fs.readFileSync(new URL('./game_core.js', import.meta.url));
 const SW_JS = fs.readFileSync(new URL('./sw.js', import.meta.url));
 const PRC = new Map(); // /predict: index -> { at, rows, p } (roz ke close, 6 ghante cache; sirf page khulne par Upstox se)
 async function predRows(PM, s) {
@@ -670,6 +672,38 @@ async function a1Api(AM, MVM, want) {
   Object.assign(A1C, { at: now, v }); return v;
 }
 
+// ───────────────────────── /game (game_core.js): purane din ka replay, paper paise se trade ─────────────────────────
+// Pradeep 21 Dec 2026: din woh chune, stock woh chune; dikhane hain us din ke 10:30 andaza list ke top 10 (jaise 10:30 par the).
+// 10:30 se pehle ki candles seedhe, 10:30 se ghadi chalti hai. Har stock: us din ki 1-min candles (1 call, yaad) + har 5 min ke levels
+// (sirf us waqt tak ki candles se, aage ka nahi dikhta). Sab browser mein chalta hai, koi order nahi.
+async function gameApi(want) {
+  const r = await a1Api(await import('./after1030.js'), await import('./movers.js'), want);
+  const days = (r.days || []).filter((d) => !(r.live && d === r.date)); // chalu market wala din nahi (uska aage ka data hai hi nahi)
+  if (r.loading) return { loading: true, days, d: r.d, done: r.done, total: r.total, err: r.err || null, other: r.other || null };
+  if (r.live) return { days, d: r.date, live: true };
+  const top = (r.p10?.rows || []).slice(0, 10).map((x) => ({ s: x.s, rk: x.rk, p: x.p, base: x.base, sec: x.sec || '' }));
+  return { days, d: r.date, top, n: r.p10?.n || 0, wait: !top.length };
+}
+async function gameChart(s, d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) { const e = new Error('galat din'); e.code = 404; throw e; }
+  return ofhGet('game|' + s + '|' + d, 24 * 3600e3, async () => {
+    let raw = [], len = 60;
+    if (MOCK) { if (!S.date) mockInit(Date.now()); const m = d === S.date ? S : mockDay(Date.parse(d + 'T15:40:00+05:30'), 9); raw = m.st.get(s)?.c || []; len = 300; }
+    else { const x = (await loadUniverse(Date.now())).list.find((u) => u.s === s); if (!x) { const e = new Error('stock nahi mila'); e.code = 404; throw e; }
+      raw = (d === istDay() ? await bars1m(x.eq) : await hist1(x.eq, d, d)).filter((k) => ist(k[0]).date === d);
+      if (!raw.length) { raw = (await hist5(x.eq, d, d)).filter((k) => ist(k[0]).date === d); len = 300; } }
+    if (!raw.length) { const e = new Error(s + ' ki ' + d + ' ki candles nahi mili'); e.code = 404; throw e; }
+    // levels har 5 min (10:30 se 15:15): sirf us minute se pehle band hui 5-min candles se
+    if (!MOCK && !SWA.m && SWA.busy) await SWA.busy.catch(() => {}); // PDC ke liye roz ki candles
+    const CLV = await import('./chartlv.js'), prev = mvPrev(s, d), c5 = [];
+    for (const k of raw) { const m = ist(k[0]).min, m5 = m - ((m - 555) % 5), t5 = k[0] - (m - m5) * 60e3, z = c5[c5.length - 1];
+      if (z && z[0] === t5) { z[2] = Math.max(z[2], k[2]); z[3] = Math.min(z[3], k[3]); z[4] = k[4]; z[5] += k[5]; } else c5.push([t5, k[1], k[2], k[3], k[4], k[5]]); }
+    const lv = {};
+    for (let m = 630; m <= 915; m += 5) { const cut = c5.filter((k) => ist(k[0]).min + 5 <= m); if (cut.length) { const L = CLV.chartLevels(cut, prev); delete L.prob; lv[m] = L; } }
+    return { s, d, len, c: raw.map((k) => k.slice(0, 6)), prev, lv };
+  });
+}
+
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
   if (p === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(SW_JS); return true; }
@@ -783,6 +817,12 @@ export async function handleFlow(req, res) {
     try { send(req, res, await mvApi(await import('./movers.js'), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
   if (p === '/api/movers/c') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { send(req, res, await mvChart(String(q.get('s') || '').toUpperCase(), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
+  if (p === '/game') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(GAME_PAGE); return true; }
+  if (p === '/game_core.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(GAME_CORE); return true; }
+  if (p === '/api/game') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { send(req, res, await gameApi(q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
+  if (p === '/api/game/c') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { send(req, res, await gameChart(String(q.get('s') || '').toUpperCase(), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
   if (p === '/after1030') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(A1030_PAGE); return true; }
   if (p === '/api/after1030') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { send(req, res, await a1Api(await import('./after1030.js'), await import('./movers.js'), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
