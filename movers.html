@@ -92,7 +92,7 @@ function chart(sym){const r=(D.rows||[]).find(x=>x.s===sym),day=D.date||D.d,sh=$
  <canvas id="cv"></canvas><div class="sum" id="cvi">Chart aa raha hai…</div></div>`;
  fetch('/api/movers/c?s='+encodeURIComponent(sym)+'&d='+encodeURIComponent(day),{cache:'no-store'}).then(x=>x.json()).then(j=>{if(j.error)throw new Error(j.error);draw(j.c5||[])}).catch(e=>{$('#cvi').innerHTML='<span class="rr">Chart nahi mila: '+E(e.message)+'</span>'})}
 function shut(){$('#sh').classList.remove('on')}
-function draw(c){const cv=$('#cv');if(!cv)return;const B=c.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]||0})).filter(b=>b.o>0).sort((a,b)=>a.t-b.t);
+function draw(c){const cv=$('#cv');if(!cv)return;const B=c.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]||0})).filter(b=>{const m=Math.round(((b.t+19800000)%86400000)/60000);return b.o>0&&m>=555&&m<930}).sort((a,b)=>a.t-b.t);
  if(!B.length){$('#cvi').textContent='Is din ki candles nahi mili.';return}
  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
  const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim();

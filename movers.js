@@ -65,7 +65,7 @@ function why(con, raw) {
 }
 // 5-min candles [t, o, h, l, c, v] -> aaj: open, pehli 15 min, abhi tak / din ki asli range (open se, aur 09:30 ke baad)
 export function today(c5, nowMin = MV.end) {
-  const B = (c5 || []).map((k) => ({ m: istMin(k[0]), o: +k[1], h: +k[2], l: +k[3], c: +k[4] })).filter((b) => b.o > 0 && b.c > 0 && b.m >= MV.open && b.m < MV.end + 10 && b.m + 5 <= Math.max(nowMin, MV.open + 5)).sort((a, b) => a.m - b.m);
+  const B = (c5 || []).map((k) => ({ m: istMin(k[0]), o: +k[1], h: +k[2], l: +k[3], c: +k[4] })).filter((b) => b.o > 0 && b.c > 0 && b.m >= MV.open && b.m < MV.end && b.m + 5 <= Math.max(nowMin, MV.open + 5)).sort((a, b) => a.m - b.m);
   if (!B.length || B[0].m !== MV.open) return null;
   const O = B[0].o, f3 = B.filter((b) => b.m < MV.b0end), aft = B.filter((b) => b.m >= MV.b0end);
   const b0 = f3.length === 3 && nowMin >= MV.b0end ? [O, Math.max(...f3.map((b) => b.h)), Math.min(...f3.map((b) => b.l)), f3[2].c] : null;
