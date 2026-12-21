@@ -87,12 +87,22 @@ function render(){const m=$('#m');
   <table class="tb"><tr><th>#</th><th class="l">STOCK</th><th>ANDAZA</th><th>2%+</th><th>ATR</th><th>x ATR</th><th>${is930?'09:30 SE':'ASLI'}</th><th>OPEN SE</th></tr>${rows||'<tr><td colspan="8" class="empty">Koi stock nahi.</td></tr>'}</table>
   <div class="sum">ANDAZA = aaj ki range (high-low) % ka andaza${is930?' (09:30 ke baad)':''}. ATR = pichhle 20 din ki roz ki range. OPEN SE = aaj open se ab tak (chhoti screen par chhupa). x ATR = andaza / ATR (1 se upar = normal se zyada). ${is930?'09:30 SE':'ASLI'} = ab tak / din ki asli range.</div></div>${ht}`+note()}
 function chart(sym){const r=(D.rows||[]).find(x=>x.s===sym),day=D.date||D.d,sh=$('#sh');sh.classList.add('on');
- sh.innerHTML=`<div class="pn" onclick="event.stopPropagation()"><div class="hd"><b>${E(sym)}</b><span class="mut">${E(dname(day))} · 5-min</span><button class="x" onclick="shut()">BAND ✕</button></div>
+ sh.innerHTML=`<div class="pn" onclick="event.stopPropagation()"><div class="hd"><b>${E(sym)}</b><span class="mut">${E(dname(day))} · 5-min</span><button class="x" id="lvb" onclick="lvTog()" style="margin-left:auto">LEVELS ${LVON?'ON':'OFF'}</button><button class="x" style="margin-left:6px" onclick="shut()">BAND ✕</button></div>
  ${r?`<div class="sum"><span>#${r.rk} · andaza <b class="cy">${f2(r.rng)}%</b></span><span>ATR ${f2(r.atr)}%</span><span>${D.k==='930'?'09:30 se':'open se'} asli <b>${fin(r.act)?f2(r.act)+'%':'–'}</b></span><span>open se <span class="${pcc(r.oc)}">${pc(r.oc)}</span></span></div>`:''}
  <canvas id="cv"></canvas><div class="sum" id="cvi">Chart aa raha hai…</div></div>`;
- fetch('/api/movers/c?s='+encodeURIComponent(sym)+'&d='+encodeURIComponent(day),{cache:'no-store'}).then(x=>x.json()).then(j=>{if(j.error)throw new Error(j.error);draw(j.c5||[])}).catch(e=>{$('#cvi').innerHTML='<span class="rr">Chart nahi mila: '+E(e.message)+'</span>'})}
+ fetch('/api/movers/c?s='+encodeURIComponent(sym)+'&d='+encodeURIComponent(day),{cache:'no-store'}).then(x=>x.json()).then(j=>{if(j.error)throw new Error(j.error);LC={c:j.c5||[],bp:null,lv:j.lv};draw(LC.c,null,j.lv)}).catch(e=>{$('#cvi').innerHTML='<span class="rr">Chart nahi mila: '+E(e.message)+'</span>'})}
+let LVON=localStorage.getItem('lvOn')!=='0',LC=null;
+function lvTog(){LVON=!LVON;localStorage.setItem('lvOn',LVON?'1':'0');const b=$('#lvb');if(b)b.textContent='LEVELS '+(LVON?'ON':'OFF');if(LC)draw(LC.c,LC.bp,LC.lv)}
+// chart par levels: POC / HVN / LVN (volume profile), R / S (swing), PDC; label daayein, ek doosre par na chadhe
+function drawLv(g,lv,y,L,W,R,T,H,Bm,top,bot){const out=[];if(!lv)return out;const it=[];const add=(p,t,c,d)=>{if(fin(p))it.push({p,t,c,d})};
+ add(lv.pdc,'PDC','#e6fff1',[6,3]);add(lv.poc,'POC','#ffb020',[]);(lv.hvn||[]).forEach(p=>add(p,'HVN','#3ad7ff',[5,3]));(lv.lvn||[]).forEach(p=>add(p,'LVN','#b48cff',[2,3]));
+ (lv.res||[]).forEach(x=>add(x.p,'R'+(x.n>1?'×'+x.n:''),'#ff6b8a',[4,4]));(lv.sup||[]).forEach(x=>add(x.p,'S'+(x.n>1?'×'+x.n:''),'#5dffa8',[4,4]));
+ const vis=it.filter(x=>x.p<=top&&x.p>=bot).sort((a,b)=>y(a.p)-y(b.p));let last=-99;g.font='9px monospace';
+ for(const x of vis){const yy=y(x.p);g.strokeStyle=x.c;g.globalAlpha=.75;g.lineWidth=x.t==='POC'?1.6:1;g.setLineDash(x.d);g.beginPath();g.moveTo(L,yy);g.lineTo(W-R,yy);g.stroke();g.setLineDash([]);g.globalAlpha=1;
+  let ly=Math.max(yy+3,last+10);last=ly;const tx=x.t+' '+(x.p>=1000?x.p.toFixed(0):x.p.toFixed(1)),tw=g.measureText(tx).width;g.fillStyle='rgba(2,4,6,.8)';g.fillRect(W-R-tw-4,ly-8,tw+4,10);g.fillStyle=x.c;g.fillText(tx,W-R-tw-2,ly)}
+ g.lineWidth=1;return it.filter(x=>!(x.p<=top&&x.p>=bot))}
 function shut(){$('#sh').classList.remove('on')}
-function draw(c){const cv=$('#cv');if(!cv)return;const B=c.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]||0})).filter(b=>{const m=Math.round(((b.t+19800000)%86400000)/60000);return b.o>0&&m>=555&&m<930}).sort((a,b)=>a.t-b.t);
+function draw(c,bp,lv){const cv=$('#cv');if(!cv)return;const B=c.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]||0})).filter(b=>{const m=Math.round(((b.t+19800000)%86400000)/60000);return b.o>0&&m>=555&&m<930}).sort((a,b)=>a.t-b.t);
  if(!B.length){$('#cvi').textContent='Is din ki candles nahi mili.';return}
  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
  const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim();
@@ -107,7 +117,7 @@ function draw(c){const cv=$('#cv');if(!cv)return;const B=c.map(k=>({t:+k[0],o:+k
  for(const b of B){const x=xi(b),up=b.c>=b.o;g.strokeStyle=g.fillStyle=up?'#3dff8f':'#ff2e63';g.beginPath();g.moveTo(x,y(b.h));g.lineTo(x,y(b.l));g.stroke();
   const yo=y(b.o),yc=y(b.c);g.fillRect(x-Math.max(1,bw*.35),Math.min(yo,yc),Math.max(2,bw*.7),Math.max(1,Math.abs(yc-yo)))}
  g.strokeStyle='#ffb020';g.lineWidth=1.3;g.beginPath();B.forEach((b,i)=>{const x=xi(b);i?g.lineTo(x,y(vw[i])):g.moveTo(x,y(vw[i]))});g.stroke();
- const O=B[0].o,Cl=B[B.length-1].c;$('#cvi').innerHTML=`Open ${px2(O)} · High ${px2(hi)} · Low ${px2(lo)} · Close ${px2(Cl)} (<span class="${pcc((Cl/O-1)*100)}">${pc((Cl/O-1)*100)}</span>) · range ${f2((hi-lo)/O*100)}%<br><span class="or">━ VWAP</span> · <span class="cy">┆ 09:30 aur uska bhav</span>`}
+ const off=LVON?drawLv(g,lv,y,L,W,R,T,H,Bm,top,bot):[];const O=B[0].o,Cl=B[B.length-1].c;$('#cvi').innerHTML=`Open ${px2(O)} · High ${px2(hi)} · Low ${px2(lo)} · Close ${px2(Cl)} (<span class="${pcc((Cl/O-1)*100)}">${pc((Cl/O-1)*100)}</span>) · range ${f2((hi-lo)/O*100)}%<br><span class="or">━ VWAP</span> · <span class="cy">┆ 09:30 aur uska bhav</span>${LVON&&lv?`<br><span style="font-size:10px"><span class="or">━ POC</span> · <span class="cy">┄ HVN</span> · <span style="color:#b48cff">┈ LVN</span> · <span style="color:#ff6b8a">┄ R</span> / <span style="color:#5dffa8">S</span> (×n = itni baar chhua) · ┄ PDC (pichhla close)${off.length?' · chart ke bahar: '+off.map(x=>x.t+' '+px2(x.p)).join(', '):''}</span>`:''}`}
 const px2=x=>fin(x)?x.toLocaleString('en-IN',{maximumFractionDigits:2}):'–';
 load();
 </script></body></html>

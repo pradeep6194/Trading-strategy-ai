@@ -586,7 +586,13 @@ async function mvApi(MVM, want) {
   Object.assign(MVC, { at: now, v }); return v;
 }
 // ek stock ki ek din ki 5-min candles (/movers par naam dabane se chart): aaj = flow state, purana din = Upstox (1 call, yaad)
-async function mvChart(s, d) {
+async function mvChart(s, d) { const r = await mvChart0(s, d); try { r.lv = (await import('./chartlv.js')).chartLevels(r.c5, mvPrev(s, r.d)); } catch {} return r; }
+// pichhle din ka high / low / close (chart ke PDC / PDH / PDL): roz ki candles (sw_daily) se; mock mein flow state ka prev
+function mvPrev(s, d) {
+  if (MOCK) { const x = S.st.get(s); const pc = x?.prev || x?.c?.[0]?.[1]; return pc ? { h: pc * 1.01, l: pc * 0.99, c: pc } : null; }
+  const k = (SWA.m?.[s] || []).filter((z) => z[0] < d).pop(); return k ? { h: k[1], l: k[2], c: k[3] } : null;
+}
+async function mvChart0(s, d) {
   if (MOCK && !S.date) mockInit(Date.now());
   if (!S.date && !MOCK) await refresh(Date.now());
   if (!d || d === S.date) { const x = S.st.get(s); if (!x) { const e = new Error('stock nahi mila'); e.code = 404; throw e; } return { s, d: S.date, c5: x.c || [] }; }

@@ -45,6 +45,16 @@ const P2 = A.rank1030(its.map((x) => ({ ...x, c5: [...x.c5.slice(0, 15), ...x.c5
 ok(JSON.stringify(P2.rows.map((r) => [r.s, r.p])) === JSON.stringify(P.rows.map((r) => [r.s, r.p])), 'rank1030: 10:30 ke baad ki candles se list nahi badalti (jami hui)');
 const ck = A.check1030({ rows: [{ s: 'UPR', rk: 1 }, { s: 'SHANT', rk: 2 }, { s: 'NEE', rk: 11 }] }, R.rows);
 ok(ck.t10.n === 2 && ck.t10.hit === 1 && ck.t20.hit === 2 && ck.all.hit === 2 && ck.all.n === 4, 'check1030: top 10 / 20 mein kitne 2%+ chale');
+// chart levels (chartlv.js): POC = sabse zyada volume ka bhav, swing se support / resistance, PDC
+const CLV = await import('./chartlv.js');
+const lvd = Array.from({ length: 75 }, (_, i) => { const p = 100 + 2 * Math.sin(i / 6); return [t0 + i * 300e3, p, p + 0.3, p - 0.3, p + 0.05, i >= 30 && i < 40 ? 50000 : 1000]; });
+const LV = CLV.chartLevels(lvd, { h: 102, l: 97, c: 99.5 });
+const pocWant = Math.min(...lvd.slice(30, 40).map((k) => k[3])), pocHi = Math.max(...lvd.slice(30, 40).map((k) => k[2]));
+ok(LV.poc >= pocWant && LV.poc <= pocHi && LV.vah >= LV.poc && LV.val <= LV.poc, 'POC bhaari volume wali candles ke bhav par (' + LV.poc + ')');
+ok(LV.pdc === 99.5 && LV.pdh === 102 && LV.pdl === 97, 'PDC / PDH / PDL pichhle din se');
+ok(LV.res.length >= 1 && LV.sup.length >= 1 && LV.res.every((x) => x.p > LV.px) && LV.sup.every((x) => x.p < LV.px) && LV.res.some((x) => x.n >= 2), 'resistance upar, support neeche, baar baar chhua = ×n');
+ok(JSON.stringify(CLV.cluster([100, 100.2, 105, 100.1])) === JSON.stringify([{ p: 100.1, n: 3 }, { p: 105, n: 1 }]), 'paas ke pivot ek level');
+ok(CLV.chartLevels([], null).hvn.length === 0, 'candles nahi to khaali');
 // api + page (mock)
 const F = await import('./flow.js');
 const call = (url) => new Promise((res) => { const out = { code: 200, body: '' }; F.handleFlow({ url, headers: {} }, { writeHead: (c) => { out.code = c; }, setHeader() {}, end: (b) => { out.body = String(b ?? ''); res(out); } }); });
@@ -54,5 +64,7 @@ ok(j.rows.every((r, i, x) => i === 0 || x[i - 1].hit >= r.hit) && j.sum.mv && j.
 const old = j.days[2], j2 = JSON.parse((await call('/api/after1030?d=' + old)).body);
 ok(j2.date === old && j2.live === false && j2.rows.length > 10 && Array.isArray(j2.hist), '/api/after1030?d=purana din (' + old + ')');
 ok(j.p10?.rows?.length > 10 && j.chk10?.t10?.n === 10 && j2.p10?.rows?.length > 10 && j2.chk10 && j.test10?.top10, '/api/after1030: 10:30 andaza + jaanch (aaj aur purana din)');
-const pg = await call('/after1030'); ok(pg.code === 200 && /10:30 KE BAAD 2%/.test(pg.body) && /function chart\(/.test(pg.body) && /\/api\/after1030/.test(pg.body), '/after1030 page');
+const ch = JSON.parse((await call('/api/movers/c?s=' + j.rows[0].s)).body);
+ok(ch.lv && Number.isFinite(ch.lv.poc) && Number.isFinite(ch.lv.pdc) && Array.isArray(ch.lv.hvn) && Array.isArray(ch.lv.res), '/api/movers/c: chart ke levels (POC ' + ch.lv?.poc + ', PDC ' + ch.lv?.pdc + ')');
+const pg = await call('/after1030'); ok(pg.code === 200 && /10:30 KE BAAD 2%/.test(pg.body) && /function chart\(/.test(pg.body) && /\/api\/after1030/.test(pg.body) && /function drawLv\(/.test(pg.body), '/after1030 page');
 console.log(`test-after1030: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
