@@ -414,6 +414,8 @@ async function swDaily(days) {
   return m;
 }
 const swAtr = (SWM, d) => (SWA.m ? Object.fromEntries(Object.entries(SWA.m).map(([s, dl]) => [s, SWM.atrOf(dl, d)])) : null);
+// pichhle din ka close (breakout andaze mein market ki din ki chaal ke liye), wahi roz ki candles se
+const swPc = (d) => (SWA.m ? Object.fromEntries(Object.entries(SWA.m).map(([s, dl]) => [s, (dl.filter((k) => k[0] < d).pop() || [])[3] ?? null])) : null);
 // Market Flow (/flow) ka rank: s -> [side 'b'|'r', rank, kitne mein se] (snapshot() wala, wahi jo flow page dikhata hai)
 const swRanks = () => { const sn = S.snap || (S.snap = snapshot()); return Object.fromEntries(sn.st.map((r) => [r.s, [r.sd, r.rk, r.of]])); };
 const swStocks = (st) => [...st.values()].map((x) => ({ s: x.s, sec: SECTOR[x.s] || '', c5: x.c, ltp: x.ltp }));
@@ -422,7 +424,7 @@ async function swLoad(SWM, d) { // purana din: Upstox se, phir lab_kv
   const stocks = [];
   for (const x of uni) { try { const c = (await hist5(x.eq, d, d)).filter((k) => ist(k[0]).date === d); if (c.length) stocks.push({ s: x.s, sec: SECTOR[x.s] || '', c5: c }); } catch (e) { if (/401/.test(e.message)) throw e; } SWP.done++; }
   if (stocks.length < 20) throw new Error(d + ' ki candles nahi mili (' + stocks.length + ' stock)');
-  const rec = SWM.dayRec(d, stocks, 930, Date.now(), swAtr(SWM, d)); rec.n = uni.length;
+  const rec = SWM.dayRec(d, stocks, 930, Date.now(), swAtr(SWM, d), swPc(d)); rec.n = uni.length; if (SWP.fr) rec.fr = SWP.fr; // purana save kiya Market Flow rank rakho
   if (SB()) { await sb.upsert('lab_kv', [{ k: 'sw_' + d, v: rec, updated_at: new Date().toISOString() }], 'k'); SWS.add(d); }
   OFH.set('sw|' + d, { at: Date.now(), v: rec }); return rec;
 }
@@ -432,7 +434,8 @@ async function swApi(SWM, d, t) {
     const m = d === days[0] ? { st: S.st } : mockDay(Date.parse(d + 'T15:40:00+05:30'), 7 + days.indexOf(d)), p = ist(now);
     const nowMin = d === today && p.min >= SW_OPEN && p.min < CLOSE ? p.min : 930;
     const atr = Object.fromEntries([...m.st.keys()].map((s, i) => [s, 1.5 + (i % 7) * 0.35])); // nakli roz ki range
-    const rec = SWM.dayRec(d, swStocks(m.st), nowMin, now, atr); if (d === days[0]) rec.fr = swRanks(); // nakli: sabse naya din = flow state
+    const pcl = Object.fromEntries([...m.st.values()].map((x) => [x.s, x.prev || x.c?.[0]?.[1] || null])); // nakli pichhla close
+    const rec = SWM.dayRec(d, swStocks(m.st), nowMin, now, atr, pcl); if (d === days[0]) rec.fr = swRanks(); // nakli: sabse naya din = flow state
     return { days, note: SWM.SW_NOTE, ...SWM.view(rec, t) }; }
   if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
   await refresh(now); const days = await swDays(now);
@@ -442,16 +445,17 @@ async function swApi(SWM, d, t) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !days.includes(d)) d = S.date && S.phase === 'ready' ? S.date : days[0];
   if (d === S.date) { // aaj / pichhla session: flow state se (har call par naya hisaab)
     if (S.phase !== 'ready') return { days, d, loading: true, done: S.done, total: S.total, note: SWM.SW_NOTE };
-    const p = ist(now), live = S.live && isOpen(now) && S.date === p.date, rec = SWM.dayRec(d, swStocks(S.st), live ? p.min : 930, S.quotedAt || now, swAtr(SWM, d)); rec.n = S.st.size; rec.fr = swRanks(); // din khatam = closing rank, lab_kv mein bhi
+    const p = ist(now), live = S.live && isOpen(now) && S.date === p.date, rec = SWM.dayRec(d, swStocks(S.st), live ? p.min : 930, S.quotedAt || now, swAtr(SWM, d), swPc(d)); rec.n = S.st.size; rec.fr = swRanks(); // din khatam = closing rank, lab_kv mein bhi
     if (!live && SB() && !SWS.has(d) && (d < today || p.min >= CLOSE + 5)) { SWS.add(d); sb.upsert('lab_kv', [{ k: 'sw_' + d, v: rec, updated_at: new Date().toISOString() }], 'k').catch(() => SWS.delete(d)); } // poora din: yaad rakho
     return { days, note: SWM.SW_NOTE, ...SWM.view(rec, t) }; }
   let rec = OFH.get('sw|' + d)?.v || null;
   if (!rec && SB()) { rec = (await sb.select('lab_kv', 'select=v&k=eq.sw_' + d))?.[0]?.v || null; if (rec) { SWS.add(d); OFH.set('sw|' + d, { at: now, v: rec }); } }
+  let fr0 = null; if (rec && !(rec.v >= 2)) { fr0 = rec.fr || null; rec = null; OFH.delete('sw|' + d); } // breakout andaze se pehle ka record: ek baar dobara (~220 calls), Market Flow rank wahi
   if (rec) { if (SWA.m && rec.rows.some((r) => r.atr == null)) { const A = swAtr(SWM, d); rec = { ...rec, rows: rec.rows.map((r) => (r.atr == null && A[r.s] != null ? { ...r, atr: A[r.s] } : r)) }; }
     return { days, note: SWM.SW_NOTE, ...SWM.view(rec, t) }; }
   if (SWP.busy && SWP.d !== d) return { days, d, loading: true, other: SWP.d, done: SWP.done, total: SWP.total, note: SWM.SW_NOTE }; // ek waqt par ek hi din
   if (!SWP.busy) { if (SWP.err && SWP.d === d && now - SWP.errAt < 60e3) throw new Error(SWP.err);
-    SWP.busy = swLoad(SWM, d).catch((e) => { SWP.err = e.message; SWP.errAt = Date.now(); }).finally(() => { SWP.busy = null; }); }
+    SWP.fr = fr0; SWP.busy = swLoad(SWM, d).catch((e) => { SWP.err = e.message; SWP.errAt = Date.now(); }).finally(() => { SWP.busy = null; }); }
   return { days, d, loading: true, done: SWP.done, total: SWP.total, note: SWM.SW_NOTE };
 }
 const SW_OPEN = OPEN;

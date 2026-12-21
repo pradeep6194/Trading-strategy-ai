@@ -73,5 +73,22 @@ ok(api.rk === true && api.rows.some((r) => r.fr === 1) && api.rows.every((r) => 
 const vF = K.view({ ...recA, fr: { CUB: ['b', 15, 121] } }, 780);
 ok(vF.rk && vF.rows.find((r) => r.s === 'CUB').fr === 15 && vF.rows.find((r) => r.s === 'CUB').fs === 'b' && vF.rows.find((r) => r.s === 'TRND').fr === null, 'view: rank map se fr / fs');
 ok(/SIDEWAYS SE MARKET FLOW TOP/.test(pg.body), 'page: laal top box');
+
+// breakout andaza (21 Dec 2026): disha (pos + VWAP) aur 1%+ chaal ka chance; poore market ka hisaab sab stocks se
+ok(Object.keys(K.BO).join() === '690,720,750,780,810' && K.BO[780].ev.days === 74 && K.BO[780].ev.acc > K.BO[780].ev.base, 'BO: har samay ka model + Sep-Dec jaanch (disha andaze se behtar)');
+const c13b = K.statOf(CUB, 780, 930);
+ok(near(c13b.pos, 0.484, 0.002) && near(c13b.vr, 0.365, 0.002) && near(c13b.p30, 0.11), 'CUB 13:00: range mein 0.48 par, aakhri 30 min ka volume 0.37x, 12:30 se +0.11% (Python data se mila)');
+const mkt = { mkt: -0.18, m30: -0.14, n: 218 }, pr = K.boPredict({ ...c13b, q: 42.27, atr: 3.91 }, 780, mkt);
+ok(pr.pUp >= 40 && pr.pUp <= 50 && pr.pBig >= 40 && pr.pBig <= 60, 'CUB 18 Dec 13:00: disha ~44% upar (neeche ka andaza, asal mein upar toda), 1%+ chance ~49% (aam 30%)');
+ok(K.boPredict({ ...c13b, pos: 0.95, vwd: 0.2, q: 40, atr: 3 }, 780, mkt).pUp > 80 && K.boPredict({ ...c13b, pos: 0.05, vwd: -0.2, q: 40, atr: 3 }, 780, mkt).pUp < 20, 'boPredict: range ke upar wala = upar, neeche wala = neeche');
+ok(Object.keys(K.boPredict({ s: 'X' }, 780, mkt)).length === 0 && K.boPredict({ ...c13b }, 780, mkt).pBig === undefined && K.boPredict({ ...c13b, q: 40, atr: 3 }, 999, mkt).pUp === undefined, 'boPredict: aankde/samay na ho to kuch nahi');
+const many = Array.from({ length: 25 }, (_, i) => ({ s: 'S' + i, c5: mk((j) => 100 + (j % 2) * 0.2 + (j > 50 ? (j - 50) * 0.05 : 0)) }));
+const pcl = Object.fromEntries(many.map((x) => [x.s, 99]));
+const recB = K.dayRec('2026-12-18', many, 930, 1, Object.fromEntries(many.map((x) => [x.s, 2])), pcl), vB = K.view(recB, 780);
+ok(recB.v === 2 && recB.rows[0].pc === 99 && vB.bo && near(vB.bo.mkt, (vB.rows[0].px / 99 - 1) * 100, 0.02) && vB.rows.every((r) => r.pUp >= 0 && r.pUp <= 100 && r.pBig >= 0), 'view: market ki chaal (pichhle close se) + har row par pUp / pBig');
+ok(!K.view(K.dayRec('d', many.map((x) => ({ ...x, c5: x.c5.slice(0, 30) })), 700, 1, null, pcl), 780).bo, 'view: samay se pehle (live) andaza nahi');
+ok(K.view(recA, 780).bo === null && K.view(recA, 780).rows.every((r) => r.pUp === undefined), 'view: pichhla close na ho (purana record) to andaza nahi');
+ok(api.bo && api.rows.some((r) => r.pUp >= 0) && api.boTest.days === 74 && /Breakout andaza/.test(api.boNote), '/api/sideways: andaza + jaanch ke aankde');
+ok(/BREAKOUT ANDAZA/.test(pg.body) && /ANDAZA<\/th>/.test(pg.body), 'page: breakout andaza card + column');
 console.log(`test-sideways: ${pass} pass, ${fail} fail`);
 if (fail) process.exit(1);
