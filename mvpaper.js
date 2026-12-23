@@ -77,7 +77,11 @@ async function run() {
   const want = []; for (let d = MVP.start; d <= last; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) {
     const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w === 0 || w === 6) continue; if (d === today && nowMin < 935) continue; if (!kv.done[d]) want.push(d); }
   console.log('baaki din:', want.join(',') || 'koi nahi');
-  const h5 = async (key, d) => ((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${d}/${d}`)).data?.candles || []).map((c) => [Date.parse(c[0]), c[1], c[2], c[3], c[4], c[5]]).sort((a, b) => a[0] - b[0]);
+  // aaj ka din historical endpoint nahi deta: aaj ke liye intraday endpoint (khaali / galti par purana tarika)
+  const h5u = (key, d) => d === today ? `https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(key)}/minutes/5` : `https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${d}/${d}`;
+  const h5 = async (key, d) => { let c = []; try { c = (await U.upstoxJson(h5u(key, d))).data?.candles || []; } catch (e) { if (/401/.test(e.message) || d !== today) throw e; }
+    if (!c.length && d === today) c = (await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${d}/${d}`)).data?.candles || [];
+    return c.map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => new Date(k[0] + 19800e3).toISOString().slice(0, 10) === d).sort((a, b) => a[0] - b[0]); };
   const dcache = new Map();
   for (const d of want) {
     const items = []; let miss = 0;
