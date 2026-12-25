@@ -300,7 +300,8 @@ export const ABOUT = {
     'Har test ek look hai, isliye bar sirf sakht hota hai. Pass = untouched din par ek baar, phir paper.',
     'Memory (ideas se): har test hua idea, uski kamzori, result aur kaunsa check fail hua, sab yaad rehta hai (memory.ideas_remembered). Jis idea-type (feature + disha, jaise "VIX >") ki validation 3+ baar fail hui aur kabhi pass nahi hui, agent use agle rounds mein chhod deta hai (memory.avoiding); jo bar ke kareeb aaya use pehle aazmata hai (memory.trying_first). Ye seekhna isi tarah ka hai: features ki list, thresholds aur validation ka bar tay hain, agent naya feature ya code khud nahi banata.',
     'Memory (paper trades se): order flow, churn, absorption aur Stocks > Active ke har band paper trade ka result aur entry ke waqt ka context (time, VWAP se doori, OI build-up, order flow nishaan, index, breadth, VIX, Nifty) yaad hai (memory.paper_trades_remembered), aur haarne wali haalatein memory.losing_conditions mein hain. Ye trades abhi untouched window ke din ke hain, isliye agent inse apne idea abhi nahi badalta; ye din purane hone par (memory.paper_used_from) badalega. Tab tak ye lessons sirf dikhte hain.',
-    'Agar memory null hai to memory abhi bani nahi (agent ke agle round se pehle banti hai).'],
+    'Agar memory null hai to memory abhi bani nahi (agent ke agle round se pehle banti hai).',
+    'Intraday history (intraday_history): live PICK formula purane 1-min data par dobara chalaya jaata hai (OI hissa 0, kyunki purana stock OI nahi milta), sirf untouched window se pehle ke din par. Paper ke lessons wahan jaanche jaate hain: confirmed = purane bazaar mein bhi tha, not_confirmed = nahi tha, cant = OI/order flow wali haalat purane data mein nahi. Nayi haalat tabhi pakki jab pehle 60% din aur baaki 40% dono mein bar paar kare; uske baad asli paper trades par ek hi baar dekhi jaati hai. Isse koi live niyam khud nahi badalta.'],
   movers: ['Movers page F&O stocks ko aaj ki range (high-low) ke andaze se chhanta hai, disha nahi batata. ATR sabse bada ishara; kal ki range, gap, pehle 15 min ki range thoda jodte hain.'],
   setups: ['Breakout / reversal page: 5-min band candle par niyam; TRIGGERED, PENDING, FAIL status. Niyam poora hona munafe ki guarantee nahi.'],
   lab: ['Strategy Lab: discovery engine se nikli strategies paper par chalti hain (koi asli order nahi). Stage: testing, paper, paused.'],
@@ -310,7 +311,7 @@ export function pageFacts(R) {
   if (!R || R.error) return { error: R?.error || 'page data nahi mila' };
   if (R.kind === 'sym') return { about: ABOUT.sym, ...groqFacts(R) };
   if (R.kind === 'research') return { about: ABOUT.research, agent_on: R.on, discovery: R.disc, validation_looks: R.valLooks, agent_rounds: R.rounds, agent_looks: R.agentLooks, last_run: R.lastRun,
-    ideas_total: R.total, by_status: R.counts, on_paper: R.paper, recent: R.recent, memory: R.memory };
+    ideas_total: R.total, by_status: R.counts, on_paper: R.paper, recent: R.recent, memory: R.memory, intraday_history: R.intraday_history ?? null };
   if (R.kind === 'movers') return { about: ABOUT.movers, date: R.date, stale: R.stale, top: R.top, check: R.chk };
   if (R.kind === 'setups') return { about: ABOUT.setups, date: R.date, stale: R.stale, counts: R.counts, index: R.idx, recent: R.top };
   if (R.kind === 'lab') return { about: ABOUT.lab, stages: R.stages, last_day_paper_pnl: R.today, unhealthy: R.bad, paper_count: R.paper?.length };
@@ -385,7 +386,10 @@ export async function researchReport(req, now = Date.now()) {
     paper_trades_remembered: T.n ?? 0, paper_groups: (T.groups || []).map((g) => `${g.g}: ${g.n} trades, avg ${g.avg}${u(g.u)}, jeet ${g.win}%`),
     losing_conditions: (T.lessons || []).slice(0, 6).map((x) => cut(`${x.g}: "${x.d}" wale ${x.nIn} trades avg ${x.avgIn}${u(x.u)} (baaki ${x.avgOut}${u(x.u)}), ${x.days} din, t ${x.t}`, 200)),
     conditions_checked: T.checked ?? 0, t_bar: T.bar ?? null, untouched_window_from: W.lbFrom || null, paper_trades_agent_can_use_now: W.tradesOld ?? 0, paper_used_from: W.firstUse || null } : null;
-  return { kind: 'research', at: new Date(now).toISOString(), on: !!r.cfg?.on, disc: r.disc, valLooks: r.valLooks, counts: cnt, paper: (r.strategies || []).filter((x) => x.stage === 'paper').length, memory,
+  const X = r.intra, intraday_history = X ? { days: X.days ?? 0, trades: X.trades ?? 0, from: X.from || null, to: X.to || null, untouched_from: X.U || null,
+    paper_lessons: (X.check?.items || []).slice(0, 6).map((x) => cut(`${x.from}: "${x.lesson}" -> ${x.status}${x.hist ? ` (purana data ${x.hist.nIn} trades avg ${x.hist.avgIn}R vs ${x.hist.avgOut}R, t ${x.hist.t})` : ''}`, 220)),
+    new_conditions: (X.search?.passed || []).slice(0, 4).map((x) => cut(`${x.g}: "${x.d}" ${x.kind === 'avoid' ? 'bura' : 'accha'} (t ${x.val.t})${x.lock ? (x.lock.holds ? ', paper par bhi' : ', paper par nahi') : ''}`, 180)) } : null;
+  return { kind: 'research', at: new Date(now).toISOString(), on: !!r.cfg?.on, disc: r.disc, valLooks: r.valLooks, counts: cnt, paper: (r.strategies || []).filter((x) => x.stage === 'paper').length, memory, intraday_history,
     rounds: r.state?.rounds ?? null, agentLooks: r.state?.looks ?? null, lastRun: r.state?.at || null, total: log.length,
     recent: log.slice(-10).reverse().map((e) => ({ round: e.round ?? null, status: e.status, fam: e.seed?.fam || null, weak: cut(e.weak), idea: cut(e.idea || e.note),
       val: e.val ? { t: e.val.t, bar: e.val.z, stage: e.val.stage } : null, screen: e.screen ? { t: e.screen.t, n: e.screen.n } : null, failed: (e.review || []).filter((c) => !c.ok).map((c) => cut(c.label + (c.value ? ' (' + c.value + ')' : ''), 110)) })), action: 'NO_ORDER' };
@@ -418,7 +422,8 @@ export function brief(R) {
   if (R.kind === 'setups') { const c = R.counts; return `Breakout upar ${c.boUp}, neeche ${c.boDn}; reversal upar ${c.revUp}, neeche ${c.revDn}; ${c.pending} pending.${R.stale ? ' Data aakhri session ka hai.' : ''}`; }
   if (R.kind === 'research') { const d = R.disc || {}, m = R.memory;
     return `Discovery ${d.ver || ''} ${d.phase || ''}${d.space ? ', ' + Math.round((+d.cursor / d.space) * 100) + ' percent' : ''}. Research agent ${R.on ? 'chalu' : 'band'}, ${R.counts?.cand || 0} candidate, ${R.paper} paper par.` +
-      (m ? ` Memory: ${m.ideas_remembered} ideas aur ${m.paper_trades_remembered} paper trades yaad, ${m.avoiding.length} idea-type chhod raha hai, ${m.losing_conditions.length} haarne wali haalat mili.` : ''); }
+      (m ? ` Memory: ${m.ideas_remembered} ideas aur ${m.paper_trades_remembered} paper trades yaad, ${m.avoiding.length} idea-type chhod raha hai, ${m.losing_conditions.length} haarne wali haalat mili.` : '') +
+      (R.intraday_history ? ` Intraday history: ${R.intraday_history.days} purane din par PICK replay, ${R.intraday_history.new_conditions.length} nayi pakki haalat.` : ''); }
   if (R.kind === 'lab') return `Paper par ${R.stages.paper || 0} strategies. Aakhri din ka paper P&L ${fmtS(R.today)} rupaye.${R.bad.length ? ' Dhyan dein: ' + R.bad.join(', ') + ' ka health theek nahi.' : ''}`;
   return '';
 }

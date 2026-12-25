@@ -1,0 +1,269 @@
+// intra.js — Intraday research agent (paper-only, bina paid AI). Order flow ke lessons ko PURANE 1-minute data par aaj hi jaanchta hai,
+// June 2027 (jab paper trades untouched window se bahar aayenge) ka intezaar kiye bina.
+//
+// Kaise: live PICK ka wahi formula (flow.js analyze/rankAll/levelsOf, flow_paper.js openPick/scanBars/closeTrade) purane din par
+// minute-minute dobara chalata hai (REPLAY). 5-min candles 1-min se bante hain, aakhri candle adhoori (jaise live mein). Entry agle minute ke
+// open par, stop = card ka stop, target = t2, 15:15 par band, futures 1 lot ka kharcha. Fark: purane din ka stock OI nahi milta, isliye
+// score ka OI hissa 0 (baaki mom/vwap/trend/range same). Churn group ka alag replay nahi: dono PICK replay se jaanche jaate hain.
+//
+// Untouched niyam: replay sirf un dino par jo untouched window (daily ka lockbox: aakhri CFG.lockboxBars din) se PEHLE ke hain.
+// Paper trades (Dec 2026) usi window mein hain, unke din kabhi replay/screen nahi hote.
+//   fetch   : F&O stocks + Nifty ka 1-min data (Upstox), mahine-wise cache intradata/ (resumable, budget, market hours mein nahi)
+//   replay  : har mahine ka PICK replay -> intradata/picks/<mahina>.json.gz
+//   lessons : (a) live lessons (+ kareeb wale) purane data par, din-wise clustered t, Bonferroni bar
+//             (b) history search: pehle 60% din par haarne/jeetne wali haalat dhoondo, baaki 40% par pakka karo (Bonferroni)
+//             (c) jo (b) mein pakka hua: asli paper trades (untouched) ko EK hi baar dekho, nateeja yaad (intra_state.locks)
+//             report -> lab_kv intra_lessons (Research page). Koi live niyam nahi badalta.
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { CFG } from './config.js';
+import { ist } from './ob_lib.js';
+import { mean, normInv } from './stats.js';
+import { analyze, rankAll, levelsOf, parseMaster } from './flow.js';
+import { openPick, scanBars, closeTrade, ctxTracker, P as FP } from './flow_paper.js';
+import { normTrade, CONDS, featConds, MEM } from './memory.js';
+
+export const INTRA = { ver: 'r1', from: process.env.INTRA_FROM || '2024-01-01', half: 1e-4, screenShare: 0.6, screenBar: 2, minN: 30, minDays: 20, minGroup: 200 };
+const DIR = process.env.INTRA_DIR || 'intradata', NIFTY = 'NSE_INDEX|Nifty 50', IDXS = '_NIFTY';
+const enc = encodeURIComponent, fin = (x) => typeof x === 'number' && Number.isFinite(x), r2 = (x) => Math.round(x * 100) / 100;
+const dayMs = (d) => Date.parse(d + 'T00:00:00+05:30');
+export const msOf = (d, min) => dayMs(d) + min * 60e3;
+const rd = (x, d = 2) => (fin(x) ? +x.toFixed(d) : null);
+// Order flow ke wo haalatein jo sirf bhav/samay se ban sakti hain (purane din mein OI, order book, value area, gamma nahi hai)
+export const TESTABLE = new Set(['early', 'late', 'vwap_far', 'vwap_wrong', 'ran', 'idx_against', 'breadth_against', 'churn', 'rank3', 'wide_stop']);
+export const groupOf = (g) => { const m = /PICK-(BULLISH|BEARISH)/.exec(String(g || '')); return m ? 'PICK-' + m[1] : null; };
+
+// ───────────── pure: ek din ka replay ─────────────
+// S: { sym: [[min,o,h,l,c,v],...] } (09:15-15:29 IST, purane se naye), N: Nifty ke 1m bars, prev: { sym|_NIFTY: pichhle din ka close }, lots: { sym: lot }
+function newX(s, prev) { return { s, c: [], prev, ltp: 0, vw: 0, pv: 0, vv: 0 }; }
+function addBar(x, d, b) { // 1-min bar ko 5-min candle mein jodo (adhoori candle badhti hai, live jaisa)
+  const [min, o, h, l, c, v] = b, slot = Math.floor((min - 555) / 5), t = msOf(d, 555 + slot * 5), last = x.c[x.c.length - 1];
+  if (last && last[0] === t) { if (h > last[2]) last[2] = h; if (l < last[3]) last[3] = l; last[4] = c; last[5] += v; }
+  else x.c.push([t, o, h, l, c, v]);
+  x.ltp = c; x.pv += ((h + l + c) / 3) * v; x.vv += v; x.vw = x.vv > 0 ? x.pv / x.vv : c;
+}
+export function replayDay({ d, S, N, prev, lots, from = FP.from, to = FP.to, exitAt = FP.exitAt, half = INTRA.half }) {
+  // split/bonus ya kharab data wala din (open pichhle close se 20%+ door) chhodo: warna wo stock bina wajah rank #1 banta
+  const syms = Object.keys(S).filter((s) => prev[s] > 0 && S[s]?.length && lots[s] >= 1 && Math.abs(S[s][0][1] / prev[s] - 1) < 0.2), X = {}, at = {}, bm = {};
+  for (const s of syms) { X[s] = newX(s, prev[s]); at[s] = 0; bm[s] = new Map(S[s].map((b) => [b[0], b])); }
+  const ix = N?.length && prev[IDXS] > 0 ? newX(IDXS, prev[IDXS]) : null; let ia = 0;
+  const tracker = ctxTracker(), taken = new Set(), trades = [];
+  for (let m = 556; m <= exitAt; m++) { // minute m ki shuruaat: m se pehle ke saare 1m bar poore
+    for (const s of syms) { const a = S[s]; while (at[s] < a.length && a[at[s]][0] < m) addBar(X[s], d, a[at[s]++]); }
+    if (ix) while (ia < N.length && N[ia][0] < m) addBar(ix, d, N[ia++]);
+    if (m < from || m > to) continue;
+    const rows = syms.filter((s) => X[s].c.length).map((s) => ({ s, x: X[s], a: analyze(X[s]) })).filter((r) => r.a);
+    if (rows.length < 20) continue;
+    const { bull, bear } = rankAll(rows), now = msOf(d, m), idxA = ix?.c.length ? analyze(ix) : null, snap = { nb: bull.length, nr: bear.length, idx: idxA ? { pct: rd(idxA.pct) } : null };
+    tracker.push(rows, now);
+    for (const r of rows) {
+      if (typeof r.rule !== 'string' || !r.rule.startsWith('PICK-')) continue;
+      const k = r.s + (r.sd === 'b' ? 'L' : 'S'); if (taken.has(k)) continue;
+      const nb = bm[r.s].get(m); if (!nb) continue; // agla minute trade hi nahi hua: entry nahi
+      const a = r.a, lv = levelsOf(r.x.c, a, r.sd), e = nb[1];
+      const row = { s: r.s, sd: r.sd, rule: r.rule, rk: r.rk, cv: r.cv, S: a.S, b: a.b, oiP: null, pct: rd(a.pct), vw: rd(a.vw), lv };
+      const tr = openPick(row, { ltp: e, bid: e * (1 - half), ask: e * (1 + half) }, now, lots[r.s]); if (!tr) continue;
+      taken.add(k); const dir = r.sd === 'b' ? 1 : -1, st = lv.stop;
+      tr.extra.ctx = { nb: snap.nb, nr: snap.nr, ipct: snap.idx?.pct ?? null, churn: tracker.churn(r.sd, r.rk), min: m, stopPct: e > 0 && st > 0 ? r2(((dir * (e - st)) / e) * 100) : null };
+      // exit: entry wale minute se 15:14 tak ke 1m bar (stop pehle, saavdhaan wala); 15:15 par close (bid/ask)
+      tr.entry_at = new Date(now - 60e3).toISOString(); // scanBars entry minute ke BAAD wale bar se shuru karta hai: isse minute m ka bar bhi jaancha jaata hai
+      const bars = S[r.s].filter((b) => b[0] >= m && b[0] < exitAt).map((b) => [msOf(d, b[0]), b[1], b[2], b[3], b[4]]);
+      scanBars(tr, bars, msOf(d, exitAt));
+      if (tr.status === 'open') { const lb = bars[bars.length - 1], px = lb ? lb[4] * (1 - dir * half) : e; closeTrade(tr, px, 'eod', msOf(d, exitAt)); }
+      tr.entry_at = new Date(now).toISOString();
+      trades.push(tr);
+    }
+  }
+  return trades;
+}
+// replay trade -> memory.js normTrade jaisa record (wahi CONDS us par chalte hain). g = 'PICK-BULLISH' / 'PICK-BEARISH'.
+export function recOf(tr) {
+  const n = normTrade('flow', { id: tr.id, d: tr.d, sym: tr.sym, side: tr.side, rule: tr.rule, rk: tr.rk, build: null, entry: tr.entry, entry_at: tr.entry_at, net_r: tr.net_r, extra: tr.extra });
+  return { d: n.d, sym: n.sym, side: n.side, g: groupOf(tr.rule), out: n.out, why: tr.reason, c: n.c };
+}
+
+// ───────────── pure: statistics ─────────────
+// Do groups ke average ka fark, din-wise clustered (ek hi din ke trades ek hi market event: independent nahi).
+export function clusterDiff(yes, no) {
+  const ny = yes.length, nn = no.length; if (ny < 2 || nn < 2) return { t: 0, diff: 0 };
+  const my = mean(yes.map((t) => t.out)), mn = mean(no.map((t) => t.out)), D = new Map();
+  const add = (t, w) => { const c = D.get(t.d) || [0, 0]; c[w] += t.out - (w ? mn : my); D.set(t.d, c); };
+  for (const t of yes) add(t, 0); for (const t of no) add(t, 1);
+  let vy = 0, vn = 0, cv = 0; for (const [a, b] of D.values()) { vy += a * a; vn += b * b; cv += a * b; }
+  const v = vy / ny ** 2 + vn / nn ** 2 - (2 * cv) / (ny * nn), diff = my - mn;
+  return { t: v > 0 ? diff / Math.sqrt(v) : 0, diff };
+}
+export function condsFor(FEAT) { return [...CONDS.filter((c) => TESTABLE.has(c.id)), ...(FEAT ? featConds(FEAT) : [])]; }
+export function splitOf(c, a) { const yes = [], no = []; for (const t of a) { const r = c.f(t); if (r === true) yes.push(t); else if (r === false) no.push(t); } return { yes, no }; }
+export function statOf(c, a, g) {
+  const { yes, no } = splitOf(c, a), ct = clusterDiff(yes, no);
+  return { g, id: c.id, d: c.d, nIn: yes.length, nOut: no.length, days: new Set(yes.map((t) => t.d)).size, avgIn: r2(mean(yes.map((t) => t.out))), avgOut: r2(mean(no.map((t) => t.out))),
+    winIn: yes.length ? Math.round((yes.filter((t) => t.out > 0).length / yes.length) * 100) : null, winOut: no.length ? Math.round((no.filter((t) => t.out > 0).length / no.length) * 100) : null, t: r2(ct.t) };
+}
+const okN = (x) => x.nIn >= INTRA.minN && x.nOut >= INTRA.minN && x.days >= INTRA.minDays;
+// (a) live lessons purane data par. Lesson ka matlab "haalat wale trades baaki se bure": pakka = t <= -bar (aur avgIn < 0).
+export function checkLessons(hist, lessons, FEAT, U) {
+  const H = hist.filter((t) => t.d < U && fin(t.out)), conds = condsFor(FEAT), k = Math.max(1, lessons.length), bar = r2(Math.max(2.5, normInv(0.05 / k)));
+  const out = lessons.map((L) => {
+    const base = { lesson: L.d, from: L.g, proxy: /^Churn/.test(L.g), live: { nIn: L.nIn, avgIn: L.avgIn, avgOut: L.avgOut, t: L.t, days: L.days, u: L.u } };
+    const c = conds.find((x) => x.id === L.id), g = groupOf(L.g);
+    if (!c || !g) return { ...base, status: 'cant', why: !g ? 'is group ka purana replay nahi (sirf PICK)' : 'purane data mein ye cheez nahi hai (OI / order book / value area / gamma)' };
+    const s = statOf(c, H.filter((t) => t.g === g), g);
+    if (!okN(s)) return { ...base, hist: s, status: 'thin', why: `purane data mein kaafi trades nahi (${s.nIn}/${s.nOut}, ${s.days} din)` };
+    const status = s.avgIn < s.avgOut && s.avgIn < 0 && s.t <= -bar ? 'confirmed' : s.avgIn > s.avgOut && s.t >= bar ? 'opposite' : 'not_confirmed';
+    return { ...base, hist: s, status };
+  });
+  return { bar, k, items: out };
+}
+// (b) history search: screen = pehle 60% din (purane), validate = baaki (U se pehle). Dono par ek hi disha. Validate bar = Bonferroni (jitne screen se aage gaye).
+export function searchHistory(hist, FEAT, U) {
+  const H = hist.filter((t) => t.d < U && fin(t.out) && t.g), days = [...new Set(H.map((t) => t.d))].sort(), cut = days[Math.floor(days.length * INTRA.screenShare)];
+  if (!cut) return { cut: null, screened: 0, passed: [], bar: null };
+  const conds = condsFor(FEAT), G = {}; for (const t of H) (G[t.g] ??= []).push(t);
+  const cands = [];
+  let screened = 0;
+  for (const g in G) {
+    const A = G[g].filter((t) => t.d < cut), B = G[g].filter((t) => t.d >= cut); if (A.length < INTRA.minGroup) continue;
+    for (const c of conds) {
+      const s = statOf(c, A, g); screened++; if (!okN(s)) continue;
+      const kind = s.avgIn < s.avgOut && s.avgIn < 0 && s.t <= -INTRA.screenBar ? 'avoid' : s.avgIn > s.avgOut && s.avgIn > 0 && s.t >= INTRA.screenBar ? 'prefer' : null;
+      if (kind) cands.push({ g, c, kind, screen: s, B });
+    }
+  }
+  const bar = r2(Math.max(2.5, normInv(0.05 / Math.max(1, cands.length))));
+  const passed = [];
+  for (const x of cands) {
+    const v = statOf(x.c, x.B, x.g), ok = okN(v) && (x.kind === 'avoid' ? v.avgIn < v.avgOut && v.avgIn < 0 && v.t <= -bar : v.avgIn > v.avgOut && v.avgIn > 0 && v.t >= bar);
+    if (ok) passed.push({ key: `${x.g}|${x.c.id}|${x.kind}`, g: x.g, id: x.c.id, d: x.c.d, kind: x.kind, screen: x.screen, val: v });
+  }
+  passed.sort((a, b) => Math.abs(b.val.t) - Math.abs(a.val.t));
+  return { cut, from: days[0], to: days[days.length - 1], screened, tested: cands.length, bar, passed, near: cands.length - passed.length };
+}
+// (c) pakki history haalat ko asli paper trades (untouched) par EK baar dekho. locks = pichhle nateeje (dobara nahi dekhte).
+export function heldOutLook(passed, paper, FEAT, locks = {}, now = new Date().toISOString()) {
+  const conds = condsFor(FEAT), P = paper.filter((t) => fin(t.out) && groupOf(t.g)).map((t) => ({ ...t, g: groupOf(t.g) })), L = { ...locks }, opened = [];
+  for (const x of passed) {
+    if (L[x.key]) continue;
+    const c = conds.find((y) => y.id === x.id), a = P.filter((t) => t.g === x.g), s = statOf(c, a, x.g);
+    if (s.nIn < MEM.minN || s.nOut < MEM.minN || s.days < MEM.minDays) continue; // abhi kaafi paper trades nahi: lock nahi khola, baad mein
+    const holds = x.kind === 'avoid' ? s.avgIn < s.avgOut : s.avgIn > s.avgOut;
+    L[x.key] = { at: now, holds, paper: s }; opened.push(x.key);
+  }
+  return { locks: L, opened };
+}
+
+// ───────────── cache / network (GitHub Actions) ─────────────
+const rdz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f))), wrz = (f, o) => { fs.writeFileSync(f + '.tmp', zlib.gzipSync(JSON.stringify(o))); fs.renameSync(f + '.tmp', f); };
+let flagged = false; const markNew = () => { if (!flagged && process.env.GITHUB_OUTPUT) { fs.appendFileSync(process.env.GITHUB_OUTPUT, 'new=1\n'); flagged = true; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let last = 0;
+async function get(url) { // Upstox ~0.9 req/s: 2000/30 min ki hadd mein baaki jobs ke liye jagah
+  for (let k = 0; k < 8; k++) {
+    const w = last + 1100 - Date.now(); if (w > 0) await sleep(w); last = Date.now();
+    try { const r = await fetch(url, { headers: { Accept: 'application/json', Authorization: `Bearer ${process.env.UPSTOX_ANALYTICS_TOKEN}` } });
+      if (r.ok) return r.json(); if (r.status === 429 || r.status >= 500) { await sleep(2000 * 2 ** k); continue; } if (r.status === 404) return null;
+      throw new Error(`upstox ${r.status} ${(await r.text()).slice(0, 160)}`);
+    } catch (e) { if (/^upstox 4/.test(e.message)) throw e; await sleep(2000 * 2 ** k); }
+  }
+  throw new Error('retries khatam: ' + url.slice(0, 90));
+}
+// Cache chhota rakhne ko: har din ke columns, bhav paise mein, pichhle se fark (delta). pack/unpack ek dusre ke ulte (test-intra.js).
+export function packDay(rows) { const o = { t: [], o: [], h: [], l: [], c: [], v: [] }, lp = { t: 0, o: 0, h: 0, l: 0, c: 0 };
+  for (const r of rows) { const x = { t: r[0], o: Math.round(r[1] * 100), h: Math.round(r[2] * 100), l: Math.round(r[3] * 100), c: Math.round(r[4] * 100) };
+    for (const k in lp) { o[k].push(x[k] - lp[k]); lp[k] = x[k]; } o.v.push(r[5]); }
+  return o; }
+export function unpackDay(p) { const out = [], lp = { t: 0, o: 0, h: 0, l: 0, c: 0 };
+  for (let i = 0; i < p.t.length; i++) { for (const k in lp) lp[k] += p[k][i]; out.push([lp.t, lp.o / 100, lp.h / 100, lp.l / 100, lp.c / 100, p.v[i]]); }
+  return out; }
+const m1rows = (j) => { const by = {}; for (const c of j?.data?.candles || []) { const t = Date.parse(c[0]), z = ist(t); if (z.min < 555 || z.min > 929) continue; (by[z.date] ??= []).push([z.min, +c[1], +c[2], +c[3], +c[4], +c[5] || 0]); }
+  for (const d in by) by[d].sort((a, b) => a[0] - b[0]); return by; };
+const monthsOf = (from, toEx) => { const out = []; let [y, m] = from.slice(0, 7).split('-').map(Number); for (;;) { const k = `${y}-${String(m).padStart(2, '0')}`; if (k + '-01' >= toEx) break; out.push(k); if (++m > 12) { m = 1; y++; } } return out; };
+const monthEnd = (k) => { const [y, m] = k.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+const prevDay = (d) => new Date(Date.parse(d) - 864e5).toISOString().slice(0, 10);
+// U = untouched window ki shuruaat: daily Nifty calendar ke aakhri CFG.lockboxBars din (discover.js span() jaisa)
+async function untouchedFrom() {
+  const to = new Date().toISOString().slice(0, 10), from = new Date(Date.now() - 2 * 365 * 864e5).toISOString().slice(0, 10);
+  const j = await get(`https://api.upstox.com/v3/historical-candle/${enc(NIFTY)}/days/1/${to}/${from}`), cal = (j?.data?.candles || []).map((c) => c[0].slice(0, 10)).sort();
+  if (cal.length < CFG.lockboxBars + 50) throw new Error('daily calendar chhota: ' + cal.length);
+  return cal[cal.length - CFG.lockboxBars];
+}
+async function universe() {
+  const r = await fetch('https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz'); if (!r.ok) throw new Error('instrument master ' + r.status);
+  const gz = zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString(), u = await parseMaster([gz]);
+  return u.list.map((x) => ({ s: x.s, eq: x.eq, lot: x.lot }));
+}
+async function fetchAll() {
+  const START = Date.now(), BUDGET = (+process.env.INTRA_MIN || 150) * 6e4;
+  const timeLeft = () => { const n = new Date(), u = n.getUTCHours() * 60 + n.getUTCMinutes(), wk = n.getUTCDay() >= 1 && n.getUTCDay() <= 5; return Date.now() - START < BUDGET && !(wk && u >= 195 && u < 600); };
+  const U = await untouchedFrom(), U1 = prevDay(U), univ = await universe(); fs.mkdirSync(`${DIR}/m1`, { recursive: true });
+  wrz(`${DIR}/meta.json.gz`, { at: new Date().toISOString(), U, univ });
+  const months = monthsOf(INTRA.from, U).reverse(), items = [{ s: IDXS, eq: NIFTY }, ...univ]; let got = 0, left = 0;
+  console.log('intra fetch: untouched window', U, 'se (usse pehle tak hi data);', univ.length, 'F&O stocks,', months.length, 'mahine');
+  for (const k of months) {
+    const to = monthEnd(k) < U1 ? monthEnd(k) : U1, dir = `${DIR}/m1/${k}`; fs.mkdirSync(dir, { recursive: true });
+    for (const x of items) {
+      const f = `${dir}/${enc(x.s)}.json.gz`, old = fs.existsSync(f) ? rdz(f) : null; if (old && old.to >= to) continue;
+      if (!timeLeft()) { left++; continue; }
+      const a = old ? old.to : `${k}-01`, j = await get(`https://api.upstox.com/v3/historical-candle/${enc(x.eq)}/minutes/1/${to}/${a}`), by = m1rows(j);
+      const pk = Object.fromEntries(Object.entries(by).map(([d, r]) => [d, packDay(r)]));
+      wrz(f, { s: x.s, to, d: { ...(old?.d || {}), ...pk } }); markNew(); got++;
+    }
+    if (got && got % 200 === 0) console.log('intra fetch:', got, 'files');
+  }
+  console.log('intra fetch:', got, 'nayi files,', left, 'baaki (agle run mein)');
+}
+const monthDirs = () => (fs.existsSync(`${DIR}/m1`) ? fs.readdirSync(`${DIR}/m1`).filter((k) => /^\d{4}-\d\d$/.test(k)).sort() : []);
+function loadMonth(k) {
+  const dir = `${DIR}/m1/${k}`, M = {}; let to = null, n = 0;
+  for (const f of fs.readdirSync(dir)) { if (!f.endsWith('.json.gz')) continue; const o = rdz(`${dir}/${f}`); M[o.s] = Object.fromEntries(Object.entries(o.d).map(([d, p]) => [d, unpackDay(p)])); n++; if (to == null || o.to < to) to = o.to; }
+  return { M, to, n };
+}
+async function replayAll() {
+  const meta = rdz(`${DIR}/meta.json.gz`), U = meta.U, lots = Object.fromEntries(meta.univ.map((x) => [x.s, x.lot])); fs.mkdirSync(`${DIR}/picks`, { recursive: true });
+  let prev = {}, prevAt = null, nT = 0, nD = 0;
+  for (const k of monthDirs()) {
+    const want = monthEnd(k) < prevDay(U) ? monthEnd(k) : prevDay(U), { M, to, n } = loadMonth(k), f = `${DIR}/picks/${k}.json.gz`;
+    // adhoora mahina (download baaki) abhi nahi: warna kam stocks par rank banta. Uske baad wale mahine ka pehla din bhi (pichhla close nahi).
+    if (n < 0.9 * (meta.univ.length + 1) || !(to >= want)) { console.log('replay', k, 'abhi adhoora (', n, 'files)'); prev = {}; prevAt = null; continue; }
+    const days = [...new Set(Object.values(M).flatMap((d) => Object.keys(d)))].filter((d) => d < U).sort();
+    const old = fs.existsSync(f) ? rdz(f) : null, upto = days[days.length - 1] || null;
+    if (old && old.ver === INTRA.ver && old.upto === upto && old.n === n && old.after === prevAt) { prev = old.prevOut; prevAt = old.upto; nT += old.trades.length; nD += old.days; continue; }
+    const trades = [], after = prevAt; let nd = 0;
+    for (const d of days) {
+      const S = {}; for (const s in M) if (s !== IDXS && M[s][d]?.length) S[s] = M[s][d];
+      const fresh = prevAt && Date.parse(d) - Date.parse(prevAt) <= 6 * 864e5; // pichhla close pichhle trading din ka ho
+      if (fresh && Object.keys(S).length >= 50 && M[IDXS]?.[d]?.length) { for (const tr of replayDay({ d, S, N: M[IDXS][d], prev, lots })) trades.push(recOf(tr)); nd++; }
+      for (const s in M) { const b = M[s][d]; if (b?.length) prev[s] = b[b.length - 1][4]; }
+      prevAt = d;
+    }
+    wrz(f, { ver: INTRA.ver, U, upto, n, after, days: nd, prevOut: { ...prev }, trades }); markNew(); nT += trades.length; nD += nd;
+    console.log('replay', k, nd, 'din,', trades.length, 'PICK trades');
+  }
+  console.log('replay: kul', nD, 'din,', nT, 'trades (sab', U, 'se pehle)');
+}
+const kvGet = async (sb, k) => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, kvSet = (sb, k, v) => sb.upsert('lab_kv', [{ k, v }], 'k');
+async function lessons() {
+  const { sb } = await import('./sb.js'), { FEAT, tradeFeatures } = await import('./agent.js'), { load } = await import('./data.js'), { DISC_YEARS } = await import('./discover.js');
+  const meta = rdz(`${DIR}/meta.json.gz`), U = meta.U, hist = [];
+  for (const k of monthDirs()) { const f = `${DIR}/picks/${k}.json.gz`; if (fs.existsSync(f)) for (const t of rdz(f).trades) if (t.d < U) hist.push(t); }
+  if (!hist.length) { console.log('intra lessons: abhi replay trades nahi'); return; }
+  let D = null; try { D = await load({ years: DISC_YEARS }); for (const t of hist) t.fv = tradeFeatures(D, t); } catch (e) { console.log('daily features nahi (sirf intraday haalatein):', e.message); }
+  const F = D ? FEAT : null, L = (await kvGet(sb, 'agent_lessons')) || {}, live = [...(L.trades?.lessons || []), ...(L.trades?.near || [])];
+  const A = checkLessons(hist, live, F, U), B = searchHistory(hist, F, U);
+  const memT = (await kvGet(sb, 'agent_mem_t'))?.trades || [], st = (await kvGet(sb, 'intra_state')) || {};
+  const paper = memT.filter((t) => t.src === 'flow') // sirf PICK paper (churn ka apna side-lock niyam hai), C = heldOutLook(B.passed, paper, F, st.locks || {});
+  for (const x of B.passed) x.lock = C.locks[x.key] || null;
+  const G = {}; for (const t of hist) { const g = (G[t.g] ??= { g: t.g, n: 0, sum: 0, win: 0 }); g.n++; g.sum += t.out; g.win += t.out > 0 ? 1 : 0; }
+  const days = [...new Set(hist.map((t) => t.d))].sort();
+  await kvSet(sb, 'intra_state', { locks: C.locks, at: new Date().toISOString() });
+  await kvSet(sb, 'intra_lessons', { at: new Date().toISOString(), ver: INTRA.ver, U, from: days[0], to: days[days.length - 1], days: days.length, trades: hist.length,
+    groups: Object.values(G).map((g) => ({ g: g.g, n: g.n, avg: r2(g.sum / g.n), win: Math.round((g.win / g.n) * 100) })), daily: !!D,
+    note: 'Live PICK formula ka replay, 1-min data, OI hissa 0 (purana stock OI nahi). Entry agle minute ke open par, 15:15 band, futures 1 lot kharcha.',
+    check: A, search: { ...B, passed: B.passed.slice(0, 20) }, opened: C.opened });
+  console.log('intra lessons:', hist.length, 'trades,', days.length, 'din; live lessons', A.items.map((x) => `${x.from}/${x.lesson}: ${x.status}${x.hist ? ' t ' + x.hist.t : ''}`).join(' · '));
+  console.log('history search:', B.screened, 'jaanch,', B.tested, 'screen se aage,', B.passed.length, 'pakki (bar', B.bar + ');', C.opened.length, 'ne untouched paper dekha');
+}
+if (process.argv[1]?.split('/').pop() === 'intra.js') {
+  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { fetch: fetchAll, replay: replayAll, lessons }[cmd];
+  if (!F) console.log('usage: node intra.js fetch|replay|lessons'); else { await tracked('intra_' + cmd, F); process.exit(0); }
+}

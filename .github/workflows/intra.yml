@@ -1,0 +1,65 @@
+name: intraday-research
+# Intraday research agent (intra.js): live PICK formula ka purane 1-min data par replay, order flow lessons ki jaanch.
+# Paper-only, koi broker order nahi, koi live niyam nahi badalta. Sirf untouched window (daily lockbox) se PEHLE ke din.
+# fetch = F&O stocks + Nifty 1-min (Upstox, ~1 req/s, weekday 03:15-10:00 UTC download nahi) -> intradata cache (resumable)
+# replay = har poora mahina ek baar (cache), lessons = lab_kv intra_lessons (Research page)
+on:
+  schedule:
+    - cron: '20 3 * * 6' # Shaniwar 08:50 IST: hafte ka naya data + replay + lessons (cache hafte mein ek baar bachta hai)
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "download budget (minute)"
+        required: false
+        default: "150"
+
+concurrency:
+  group: intra
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore intraday data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: intradata
+          key: intradata-r${{ github.run_id }}
+          restore-keys: intradata-
+      - name: Restore stock data cache (daily features, sirf padhna)
+        uses: actions/cache/restore@v4
+        with:
+          path: stockdata
+          key: stockdata-intra-${{ github.run_id }}
+          restore-keys: stockdata-
+      - name: Download 1-min data
+        id: fetch
+        run: node intra.js fetch
+        env:
+          INTRA_MIN: ${{ github.event.inputs.minutes || '150' }}
+        continue-on-error: true
+      - name: Replay PICK formula
+        id: replay
+        run: node intra.js replay
+      - name: Save intraday data cache
+        if: ${{ always() && (steps.fetch.outputs.new == '1' || steps.replay.outputs.new == '1') }}
+        uses: actions/cache/save@v4
+        with:
+          path: intradata
+          key: intradata-r${{ github.run_id }}
+      - name: Lessons
+        run: node intra.js lessons
