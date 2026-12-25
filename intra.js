@@ -93,7 +93,28 @@ export function clusterDiff(yes, no) {
   const v = vy / ny ** 2 + vn / nn ** 2 - (2 * cv) / (ny * nn), diff = my - mn;
   return { t: v > 0 ? diff / Math.sqrt(v) : 0, diff };
 }
-export function condsFor(FEAT) { return [...CONDS.filter((c) => TESTABLE.has(c.id)), ...(FEAT ? featConds(FEAT) : [])]; }
+// Nifty PCR (put OI / call OI, pichhle trading din ke band par, sabse paas wali expiry, ATM ±500 ke strikes): sirf Oct 2024 se (Upstox expired options).
+// Na ho to null (ginti se bahar).
+export const PCR_CONDS = [
+  { id: 'pcr_hi', d: 'Nifty PCR (kal) 1.2 se upar', f: (t) => (t.c?.pcr == null ? null : t.c.pcr > 1.2) },
+  { id: 'pcr_lo', d: 'Nifty PCR (kal) 0.8 se neeche', f: (t) => (t.c?.pcr == null ? null : t.c.pcr < 0.8) },
+];
+export function condsFor(FEAT) { return [...CONDS.filter((c) => TESTABLE.has(c.id)), ...PCR_CONDS, ...(FEAT ? featConds(FEAT) : [])]; }
+// files: [{ E, c: { 'CE|strike': [[t,o,h,l,c,v,oi],...] } }] (ob_hist.js obdata/opt) -> { din: pcr }. Har din ke liye wo expiry jo us din ke BAAD ki sabse paas wali.
+export function pcrDaily(files) {
+  const byDay = {};
+  for (const F of files) for (const [k, rows] of Object.entries(F.c || {})) {
+    const pe = k.startsWith('PE'), last = {};
+    for (const r of rows) { const d = ist(r[0]).date; if (d < F.E) last[d] = r[6]; }
+    for (const [d, oi] of Object.entries(last)) { const x = ((byDay[d] ??= {})[F.E] ??= { ce: 0, pe: 0 }); if (fin(oi)) x[pe ? 'pe' : 'ce'] += oi; }
+  }
+  const out = {};
+  for (const [d, ex] of Object.entries(byDay)) { const E = Object.keys(ex).sort()[0], x = ex[E]; if (x.ce > 0 && x.pe > 0) out[d] = r2(x.pe / x.ce); }
+  return out;
+}
+// trade ke din se PEHLE wala (5 din ke andar) PCR
+export function pcrBefore(P, days, d) { let lo = 0, hi = days.length; while (lo < hi) { const m = (lo + hi) >> 1; if (days[m] < d) lo = m + 1; else hi = m; }
+  const k = days[lo - 1]; return k && Date.parse(d) - Date.parse(k) <= 5 * 864e5 ? P[k] : null; }
 export function splitOf(c, a) { const yes = [], no = []; for (const t of a) { const r = c.f(t); if (r === true) yes.push(t); else if (r === false) no.push(t); } return { yes, no }; }
 export function statOf(c, a, g) {
   const { yes, no } = splitOf(c, a), ct = clusterDiff(yes, no);
@@ -249,15 +270,18 @@ async function lessons() {
   if (!hist.length) { console.log('intra lessons: abhi replay trades nahi'); return; }
   let D = null; try { D = await load({ years: DISC_YEARS }); for (const t of hist) t.fv = tradeFeatures(D, t); } catch (e) { console.log('daily features nahi (sirf intraday haalatein):', e.message); }
   const F = D ? FEAT : null, L = (await kvGet(sb, 'agent_lessons')) || {}, live = [...(L.trades?.lessons || []), ...(L.trades?.near || [])];
+  const OB = process.env.OBH_DIR || 'obdata', P = fs.existsSync(`${OB}/opt`) ? pcrDaily(fs.readdirSync(`${OB}/opt`).filter((f) => f.endsWith('.json.gz')).map((f) => rdz(`${OB}/opt/${f}`))) : {}, pd = Object.keys(P).sort();
+  for (const t of hist) t.c.pcr = pcrBefore(P, pd, t.d);
+  console.log('Nifty PCR:', pd.length, 'din', pd[0] || '', '-', pd[pd.length - 1] || '');
   const A = checkLessons(hist, live, F, U), B = searchHistory(hist, F, U);
   const memT = (await kvGet(sb, 'agent_mem_t'))?.trades || [], st = (await kvGet(sb, 'intra_state')) || {};
-  const paper = memT.filter((t) => t.src === 'flow') // sirf PICK paper (churn ka apna side-lock niyam hai), C = heldOutLook(B.passed, paper, F, st.locks || {});
+  const paper = memT.filter((t) => t.src === 'flow') // sirf PICK paper (churn ka apna side-lock niyam hai).map((t) => ({ ...t, c: { ...t.c, pcr: pcrBefore(P, pd, t.d) } })), C = heldOutLook(B.passed, paper, F, st.locks || {});
   for (const x of B.passed) x.lock = C.locks[x.key] || null;
   const G = {}; for (const t of hist) { const g = (G[t.g] ??= { g: t.g, n: 0, sum: 0, win: 0 }); g.n++; g.sum += t.out; g.win += t.out > 0 ? 1 : 0; }
   const days = [...new Set(hist.map((t) => t.d))].sort();
   await kvSet(sb, 'intra_state', { locks: C.locks, at: new Date().toISOString() });
   await kvSet(sb, 'intra_lessons', { at: new Date().toISOString(), ver: INTRA.ver, U, from: days[0], to: days[days.length - 1], days: days.length, trades: hist.length,
-    groups: Object.values(G).map((g) => ({ g: g.g, n: g.n, avg: r2(g.sum / g.n), win: Math.round((g.win / g.n) * 100) })), daily: !!D,
+    groups: Object.values(G).map((g) => ({ g: g.g, n: g.n, avg: r2(g.sum / g.n), win: Math.round((g.win / g.n) * 100) })), daily: !!D, pcrDays: pd.length, pcrFrom: pd[0] || null,
     note: 'Live PICK formula ka replay, 1-min data, OI hissa 0 (purana stock OI nahi). Entry agle minute ke open par, 15:15 band, futures 1 lot kharcha.',
     check: A, search: { ...B, passed: B.passed.slice(0, 20) }, opened: C.opened });
   console.log('intra lessons:', hist.length, 'trades,', days.length, 'din; live lessons', A.items.map((x) => `${x.from}/${x.lesson}: ${x.status}${x.hist ? ' t ' + x.hist.t : ''}`).join(' · '));

@@ -55,9 +55,20 @@ for (const bad of ['ag_rsi_eq', 'ag_hack_lt', 'gap', 'ag_rsi_lt;process.exit()']
 ok(Object.keys(FEAT).length >= 12, 'features kam');
 
 // 3) Look-ahead: har feature saaf; jaanboojh kar kal ka data dekhne wala block pakda jaaye
-for (const f in FEAT) { const k = register(blockKey(f, 'gt')), r = leakCheck(D, k, FEAT[f].g[1]); ok(r.ok, 'leak check fail: ' + f + ' ' + JSON.stringify(r)); }
+for (const f in FEAT) { const k = register(blockKey(f, 'gt')), r = leakCheck(D, k, FEAT[f].g[Math.min(1, FEAT[f].g.length - 1)]); ok(r.ok, 'leak check fail: ' + f + ' ' + JSON.stringify(r)); }
 A.ag_cheat_gt = (D, x, v, i) => i + 1 < x.c.length && x.c[i + 1] > x.c[i];
 ok(!leakCheck(D, 'ag_cheat_gt', 0).ok, 'kal ka data dekhne wala block nahi pakda gaya');
+// Part 2 features: sector (khud ko chhod kar), results ka mausam, event din
+{ const sec = {}; for (let i = 0; i < 30; i++) sec['S' + i] = i < 12 ? 'A' : i < 24 ? 'B' : 'C';
+  D.sector = sec; delete D._secG; delete D._symOf;
+  const i = 600, x = D.S.S3, peers = Object.keys(sec).filter(s => sec[s] === 'A' && s !== 'S3'), m = peers.reduce((a, s) => a + D.S[s].c[i] / D.S[s].c[i - 20] - 1, 0) / peers.length;
+  ok(Math.abs(FEAT.sec20.f(D, x, i) - (m - (D.N.c[i] / D.N.c[i - 20] - 1)) * 100) < 1e-9, 'sec20 hisaab (khud ko chhod kar)');
+  ok(Number.isFinite(FEAT.sec5.f(D, D.S.S25, i)), 'sector C (6 stocks) mein value'); const s2 = { ...sec }; for (const k in s2) if (s2[k] === 'C' && k !== 'S24') s2[k] = 'Z'; s2.S25 = 'C'; s2.S26 = 'C';
+  D.sector = s2; delete D._secG; ok(Number.isNaN(FEAT.sec5.f(D, D.S.S24, i)), 'sector mein 3 se kam aur stocks = NaN'); D.sector = sec; delete D._secG;
+  for (const f of ['sec20', 'sec5']) for (const op of ['gt', 'lt']) { const r = leakCheck(D, register(blockKey(f, op)), FEAT[f].g[1]); ok(r.ok, 'leak ' + f + op + ' ' + JSON.stringify(r)); }
+  delete D.sector; delete D._secG; delete D._symOf; }
+ok(FEAT.ressea.f(D, null, cal.indexOf('2023-01-20')) === 1 && FEAT.ressea.f(D, null, cal.indexOf('2023-03-20')) === 0 && FEAT.ressea.f(D, null, cal.indexOf('2023-05-18')) === 1, 'results ka mausam');
+{ const x = { o: [100, 100, 104, 104, 105], c: [100, 100, 104, 105, 105], v: [1, 1, 9, 1, 1], vprev: [1, 1, 2, 2, 2] }; ok(FEAT.evtd.f(D, x, 4) === 2 && FEAT.evtd.f(D, x, 1) !== 0, 'event din se din'); }
 delete A.ag_cheat_gt;
 
 // 4) Random data: agent ideas bana sake, par koi validation se 'cand' tak na pahunche

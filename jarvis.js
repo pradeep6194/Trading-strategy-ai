@@ -295,7 +295,7 @@ export async function groqParse(text, o = {}) {
 // Har page kya karta hai (Groq ko sandarbh; apne shabdon mein, code se)
 export const ABOUT = {
   research: ['Research agent paper-only hai, paid AI nahi: har round discovery cycle ki families (sirf screen period ka data) leta hai.',
-    'Har family ke ghaate wale trades ko 16 tay features (VIX, Nifty 200-SMA, RSI, ATR, volume, gap waghera) se baant kar kamzori dhoondhta hai, phir us haalat ko hatane wala filter block idea banata hai.',
+    'Har family ke ghaate wale trades ko 20 tay features (VIX, Nifty 200-SMA, RSI, ATR, volume, gap, sector ki taakat, results ka mausam, haal ka bada event din waghera) se baant kar kamzori dhoondhta hai, phir us haalat ko hatane wala filter block idea banata hai.',
     'Review: look-ahead, cost (gross >= 2x cost), kaafi trades bache (35%+), padosi threshold bhi chalein, duplicate nahi. Pass hone par validation (Bonferroni t bar, random entries, portfolio, regime, stability).',
     'Har test ek look hai, isliye bar sirf sakht hota hai. Pass = untouched din par ek baar, phir paper.',
     'Memory (ideas se): har test hua idea, uski kamzori, result aur kaunsa check fail hua, sab yaad rehta hai (memory.ideas_remembered). Jis idea-type (feature + disha, jaise "VIX >") ki validation 3+ baar fail hui aur kabhi pass nahi hui, agent use agle rounds mein chhod deta hai (memory.avoiding); jo bar ke kareeb aaya use pehle aazmata hai (memory.trying_first). Ye seekhna isi tarah ka hai: features ki list, thresholds aur validation ka bar tay hain, agent naya feature ya code khud nahi banata.',

@@ -67,7 +67,7 @@ function intra(m){if(!m)return`<div class="card"><h2>⏱ INTRADAY HISTORY</h2><d
  const gr=(m.groups||[]).map(g=>`${E(g.g)} ${g.n} trades avg ${g.avg}R jeet ${g.win}%`).join(' · ');
  return`<div class="card"><h2>⏱ INTRADAY HISTORY (live PICK formula, purane din par)</h2>
  <div class="kp"><div><small>DIN</small><b>${f(m.days)}</b></div><div><small>REPLAY TRADES</small><b>${f(m.trades)}</b></div><div><small>HAALATEIN JAANCHI</small><b>${f(S.screened)}</b></div><div><small>PAKKI</small><b class="${(S.passed||[]).length?'g':''}">${(S.passed||[]).length}</b></div></div>
- <div class="mut" style="margin-top:4px">${E(m.from)} se ${E(m.to)} tak (untouched window ${E(m.U)} se pehle). ${gr}</div>
+ <div class="mut" style="margin-top:4px">${E(m.from)} se ${E(m.to)} tak (untouched window ${E(m.U)} se pehle). ${gr}${m.pcrDays?` · Nifty PCR ${f(m.pcrDays)} din (${E(m.pcrFrom)} se)`:''}</div>
  <div class="lbl">PAPER KE LESSONS, PURANE DATA PAR</div>${ch?`<ul class="ck">${ch}</ul>`:'<div class="mut">Abhi koi paper lesson nahi.</div>'}
  <div class="lbl">PURANE DATA SE NAYI HAALATEIN (pehle 60% din par mili, baaki 40% par pakki)</div>${ps?`<ul class="ck">${ps}</ul>`:`<div class="mut">Koi haalat dono hisson mein bar (t ${f(S.bar)}) paar nahi karti. ${f(S.tested)} pehle hisse se aage gayi.</div>`}
  <p class="mut" style="margin:8px 0 0">${E(m.note||'')} Isse koi live niyam nahi badalta; ye sirf batata hai ki paper ka lesson purane bazaar mein bhi tha ya nahi.</p></div>`}

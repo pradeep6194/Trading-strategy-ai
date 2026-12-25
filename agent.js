@@ -1,6 +1,6 @@
 // Research agent (paper-only, bina paid AI ke). Discovery cycle poora hone ke baad har round:
 // 1) PADHO: cycle ki families, sirf SCREEN period ke data se (validation/lockbox ke number idea sochne mein kabhi nahi).
-// 2) KAMZORI: family ke screen trades ko 16 features se baanto; kis haalat mein trades lagatar ghaate mein the.
+// 2) KAMZORI: family ke screen trades ko 20 features se baanto; kis haalat mein trades lagatar ghaate mein the.
 // 3) IDEA: us haalat ko hatane wala naya filter block (fixed FEAT table + fixed thresholds; koi arbitrary code nahi).
 // 4) CODE: block A['ag_<feature>_<lt|gt>'] ke roop mein register; discover.js ka engine use as-is chalata hai.
 // 5) REVIEW: look-ahead (data kaat kar dobara gino), cost (gross >= 2x cost), overfit (kaafi trades bache, padosi threshold bhi chalein), duplicate.
@@ -16,6 +16,7 @@ import { sim, metrics, portfolio } from './engine.js';
 import { normInv, rng, mean } from './stats.js';
 import { liveCheck } from './live.js';
 import { A, PV, span, signals, validate, famOf, atomsOf, exOf, hash, diagnose, advise, DISC_YEARS, specAt, VER } from './discover.js';
+import { SECTOR } from './flow.js';
 import { mergeIdeas, ideaLessons, weightOf, normTrade, tradeLessons, tradeSteer, ageOut, MEM } from './memory.js';
 
 const r1 = x => Math.round(x * 10) / 10;
@@ -36,8 +37,30 @@ export const FEAT = {
   ret5: { d: 'Stock pichhle 5 din', u: '%', g: [-5, 0, 5], f: (D, x, i) => (i >= 5 ? (x.c[i] / x.c[i - 5] - 1) * 100 : NaN) },
   ret20: { d: 'Stock pichhle 20 din', u: '%', g: [-10, 0, 10], f: (D, x, i) => (i >= 20 ? (x.c[i] / x.c[i - 20] - 1) * 100 : NaN) },
   clv: { d: 'Close din ki range mein (0 low, 1 high)', u: '', g: [0.3, 0.5, 0.7], f: (D, x, i) => (x.c[i] - x.l[i]) / (x.h[i] - x.l[i] || 1) },
-  rs20: { d: 'Stock minus Nifty, 20 din', u: '%', g: [-5, 0, 5], f: (D, x, i) => (i >= 20 ? (x.c[i] / x.c[i - 20] - D.N.c[i] / D.N.c[i - 20]) * 100 : NaN) }
+  rs20: { d: 'Stock minus Nifty, 20 din', u: '%', g: [-5, 0, 5], f: (D, x, i) => (i >= 20 ? (x.c[i] / x.c[i - 20] - D.N.c[i] / D.N.c[i - 20]) * 100 : NaN) },
+  // Naye (part 2, 25 Dec): sector ki taakat, results ka mausam, haal ka bada event din. Sab din i (ya pehle) ka data.
+  sec20: { d: 'Sector (baaki stocks) minus Nifty, 20 din', u: '%', g: [-3, 0, 3], f: (D, x, i) => secRel(D, x, i, 20) },
+  sec5: { d: 'Sector (baaki stocks) minus Nifty, 5 din', u: '%', g: [-1.5, 0, 1.5], f: (D, x, i) => secRel(D, x, i, 5) },
+  ressea: { d: 'Results ka mausam (1 haan, 0 nahi)', u: '', g: [0.5], f: (D, x, i) => resSeason(D.cal[i]) },
+  evtd: { d: 'Pichhle bade event din (gap 3%+ aur volume 2.5x) se din', u: ' din', g: [3, 10], f: (D, x, i) => evtDays(x, i) }
 };
+// Sector: flow.js ka SECTOR (F&O stocks); D.sector se badla ja sakta hai (test). Map mein nahi = NaN (feature laagu nahi).
+// Stock khud ginti mein nahi (warna stock ka apna move "sector" ban jaata); kam se kam 3 aur stocks chahiye.
+const SEC_MIN = 3;
+export function secRel(D, x, i, n) {
+  if (i < n) return NaN;
+  const sm = D._symOf ??= new Map(Object.entries(D.S).map(([s, y]) => [y, s])), map = D.sector || SECTOR, sec = map[sm.get(x)];
+  if (!sec) return NaN;
+  const G = (D._secG ??= {})[sec] ??= Object.entries(D.S).filter(([s]) => map[s] === sec).map(([, y]) => y);
+  let sum = 0, k = 0;
+  for (const y of G) { if (y === x) continue; const r = y.c[i] / y.c[i - n] - 1; if (Number.isFinite(r) && Math.abs(r) < 1) { sum += r; k++; } }
+  return k >= SEC_MIN ? (sum / k - (D.N.c[i] / D.N.c[i - n] - 1)) * 100 : NaN;
+}
+// Results ka mausam (NSE quarterly results zyada tar in hafton mein): tareekh se, koi bahar ka data nahi. Asli result din ka data source nahi hai.
+export function resSeason(d) { if (!d) return NaN; const m = +d.slice(5, 7), dd = +d.slice(8, 10);
+  return ((m === 1 || m === 4 || m === 7 || m === 10) && dd >= 10) || ((m === 2 || m === 8 || m === 11) && dd <= 15) || (m === 5 && dd <= 20) ? 1 : 0; }
+// Bada event din (aksar results / khabar): gap 3%+ aur volume 20-din average ka 2.5x. Pichhle 20 din mein na ho = 30.
+export function evtDays(x, i) { for (let j = i; j >= Math.max(1, i - 20); j--) if (Math.abs(x.o[j] / x.c[j - 1] - 1) >= 0.03 && x.v[j] >= 2.5 * x.vprev[j]) return i - j; return i >= 21 ? 30 : NaN; }
 export const AGENT = { seeds: 12, ideasPerSeed: 3, maxLooks: 12, keepMin: 0.35, minSeedTrades: 60, logMax: 300 };
 const OPS = { lt: '<', gt: '>' };
 // DSL -> code. Sirf FEAT ka feature aur lt/gt; kuch aur aaye to error (agent kabhi arbitrary code nahi chalata).
@@ -97,13 +120,16 @@ export function propose(D, seed, mem = null) {
 }
 // Look-ahead jaanch: data ko din c par kaat kar indicators dobara banao; c tak block ka jawab poore data wala hi hona chahiye.
 // Agar block kal ka data dekhta, kate hue data par jawab badal jaata.
+const FEAT_SECTOR_KEYS = new Set(['ag_sec20_lt', 'ag_sec20_gt', 'ag_sec5_lt', 'ag_sec5_gt']);
 export function leakCheck(D, key, v, nSym = 6) {
   const syms = Object.keys(D.S).slice(0, nSym), N = D.cal.length, fn = A[key], bars = x => x.c.map((_, i) => ({ o: x.o[i], h: x.h[i], l: x.l[i], c: x.c[i], v: x.v[i] }));
   const B = Object.fromEntries(syms.map(s => [s, bars(D.S[s])])), BN = bars(D.N), BV = bars(D.V);
   let checked = 0;
   for (const c of [Math.floor(N * 0.45), Math.floor(N * 0.7), N - 40]) {
     if (c < 260) continue;
-    const D2 = prep({ cal: D.cal.slice(0, c + 1), S: Object.fromEntries(syms.map(s => [s, B[s].slice(0, c + 1)])), N: BN.slice(0, c + 1), V: BV.slice(0, c + 1) });
+    const sy2 = D.sector || FEAT_SECTOR_KEYS.has(key) ? Object.keys(D.S) : syms; // sector feature ko poora sector chahiye
+    const D2 = prep({ cal: D.cal.slice(0, c + 1), S: Object.fromEntries(sy2.map(s => [s, (B[s] ??= bars(D.S[s])).slice(0, c + 1)])), N: BN.slice(0, c + 1), V: BV.slice(0, c + 1) });
+    if (D.sector) D2.sector = D.sector;
     for (const s of syms) for (let i = c - 30; i <= c; i++) { checked++; if (!!fn(D, D.S[s], v, i) !== !!fn(D2, D2.S[s], v, i)) return { ok: false, at: D.cal[i], s }; }
   }
   return { ok: checked > 0, checked };

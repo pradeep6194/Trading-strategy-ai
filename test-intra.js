@@ -1,7 +1,7 @@
 // Intraday research agent (intra.js) ki jaanch: PICK replay mein look-ahead nahi, 5-min candles sahi, live formula hi chalta hai,
 // untouched window ke din kabhi ginti mein nahi, lessons ka clustered t, history search ka screen/validate, paper ka lock ek hi baar.
 import assert from 'node:assert/strict';
-import { packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
+import { pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
 import { analyze, rankAll } from './flow.js';
 import { CONDS } from './memory.js';
 import { rng } from './stats.js';
@@ -101,6 +101,15 @@ t('paper (untouched) ek hi baar: lock ke baad nateeja nahi badalta', () => {
   const few = heldOutLook(passed, paper.slice(0, 15), null, {}, 'T3'); assert.equal(few.opened.length, 0); // kam paper trades: lock band hi rehta hai
 });
 t('cache pack/unpack: bhav paise tak wahi', () => { const D = fakeDay(2, 3), r = D.S.S0; assert.deepEqual(unpackDay(JSON.parse(JSON.stringify(packDay(r)))), r); });
-t('condsFor: daily FEAT ke saath bhi', () => { const F = { vix: { d: 'India VIX', u: '', g: [12, 15] } }; assert.equal(condsFor(F).length, condsFor(null).length + 4); });
+t('condsFor: daily FEAT ke saath bhi', () => { const F = { vix: { d: 'India VIX', u: '', g: [12, 15] } }; assert.equal(condsFor(F).length, condsFor(null).length + 4); assert.ok(condsFor(null).some((c) => c.id === 'pcr_hi')); });
+t('PCR: din ke aakhri OI, sabse paas wali expiry, expiry din nahi; trade ko pichhle din ka', () => {
+  const ms = (d, h) => Date.parse(d + 'T' + h + ':00+05:30');
+  const f1 = { E: '2025-01-09', c: { 'CE|23000': [[ms('2025-01-06', '10:00'), 0, 0, 0, 0, 0, 50], [ms('2025-01-06', '15:25'), 0, 0, 0, 0, 0, 100], [ms('2025-01-07', '15:25'), 0, 0, 0, 0, 0, 100], [ms('2025-01-09', '15:25'), 0, 0, 0, 0, 0, 1]],
+    'PE|23000': [[ms('2025-01-06', '15:25'), 0, 0, 0, 0, 0, 150], [ms('2025-01-07', '15:25'), 0, 0, 0, 0, 0, 60], [ms('2025-01-09', '15:25'), 0, 0, 0, 0, 0, 999]] } };
+  const f2 = { E: '2025-01-16', c: { 'CE|23000': [[ms('2025-01-06', '15:25'), 0, 0, 0, 0, 0, 10]], 'PE|23000': [[ms('2025-01-06', '15:25'), 0, 0, 0, 0, 0, 90]], 'CE|23100': [[ms('2025-01-09', '15:25'), 0, 0, 0, 0, 0, 10]], 'PE|23100': [[ms('2025-01-09', '15:25'), 0, 0, 0, 0, 0, 5]] } };
+  const P = pcrDaily([f1, f2]); assert.deepEqual(P, { '2025-01-06': 1.5, '2025-01-07': 0.6, '2025-01-09': 0.5 });
+  const days = Object.keys(P).sort(); assert.equal(pcrBefore(P, days, '2025-01-07'), 1.5); assert.equal(pcrBefore(P, days, '2025-01-06'), null); assert.equal(pcrBefore(P, days, '2025-03-01'), null);
+  assert.equal(PCR_CONDS[0].f({ c: { pcr: 1.5 } }), true); assert.equal(PCR_CONDS[1].f({ c: {} }), null);
+});
 t('replay speed: 200 stocks ka din kuch second mein', () => { const t0 = Date.now(); replayDay(fakeDay(8, 200)); const ms = Date.now() - t0; assert.ok(ms < 15000, ms + ' ms'); console.log('  200 stocks ka ek din:', ms, 'ms'); });
 console.log(`test-intra: ${n} checks pass`, INTRA.ver);

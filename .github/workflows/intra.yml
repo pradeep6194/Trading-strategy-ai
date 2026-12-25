@@ -46,6 +46,12 @@ jobs:
           path: stockdata
           key: stockdata-intra-${{ github.run_id }}
           restore-keys: stockdata-
+      - name: Restore option data cache (Nifty PCR, sirf padhna)
+        uses: actions/cache/restore@v4
+        with:
+          path: obdata
+          key: obdata-intra-${{ github.run_id }}
+          restore-keys: obdata-
       - name: Download 1-min data
         id: fetch
         run: node intra.js fetch
