@@ -60,7 +60,8 @@ export function propose(D, seed) {
   const { a0, mid } = span(D), sp = seed.sp, T = sim(D, signals(D, sp), sp.exit, a0, mid), base = metrics(T);
   const stopPct = T.length ? Math.round(T.filter(t => t.why === 'stop').length / T.length * 100) : 0;
   const gp = T.reduce((s, t) => s + Math.max(0, t.gross), 0), costPct = gp ? Math.round(T.reduce((s, t) => s + t.cost, 0) / gp * 100) : null;
-  const info = { n: base.n, t: r1(base.t), net: r1(base.netBps), stopPct, costPct };
+  const info = { n: base.n, k: base.k, t: r1(base.t), net: r1(base.netBps), stopPct, costPct };
+  if (base.k < CFG.minWeeks) return { info, ideas: [], thin: true, why: `trades sirf ${base.k} alag hafton mein (${CFG.minWeeks}+ chahiye): ek-do market events, edge nahi` };
   if (base.n < AGENT.minSeedTrades) return { info, ideas: [], why: `screen par sirf ${base.n} trades (${AGENT.minSeedTrades}+ chahiye)` };
   const used = new Set(sp.atoms.map(a => a.k)), out = [];
   const fv = T.map(t => { const x = D.S[t.s], i = t.ei - 1, o = {}; for (const k in FEAT) o[k] = FEAT[k].f(D, x, i); return o; });
@@ -110,7 +111,7 @@ export function review(D, seed, idea, tested = new Set(), leakCache = new Map())
   const h = hash(sp);
   checks.push(ck('dup', 'Naya idea (pehle test nahi hua), max 4 blocks', !tested.has(h) && sp.atoms.length <= 4, `${sp.atoms.length} blocks`));
   const m = screenM(D, sp);
-  checks.push(ck('screen', `Screen par chala aur seed (t ${seed.t}) se behtar`, screenOk(m) && m.t > seed.t, `t ${r1(m.t)} · ${m.n} trades · ${r1(m.netBps)} bps`));
+  checks.push(ck('screen', `Screen par chala, ${CFG.minWeeks}+ alag hafte, aur seed (t ${seed.t}) se behtar`, screenOk(m) && m.k >= CFG.minWeeks && m.t > seed.t, `t ${r1(m.t)} · ${m.n} trades · ${m.k} hafte · ${r1(m.netBps)} bps`));
   checks.push(ck('cost', 'Gross edge ≥ 2× cost', m.n > 0 && m.grossBps >= 2 * m.costBps, `${r1(m.grossBps)} vs ${r1(m.costBps)} bps`));
   checks.push(ck('keep', `Filter ne ${Math.round(AGENT.keepMin * 100)}%+ trades rakhe (zyada chhaant = curve-fit)`, seed.n && m.n >= AGENT.keepMin * seed.n, `${m.n}/${seed.n}`));
   const g = FEAT[idea.f].g, j = g.indexOf(idea.v), nb = [g[j - 1], g[j + 1]].filter(x => x != null).map(v => {
@@ -134,16 +135,19 @@ async function run() {
   if (ds.ver !== VER) return console.log(`disc_state ${ds.ver} hai, code ${VER}: seeds match nahi karenge, skip`);
   let st = (await kvGet('agent_state')) || {};
   if (st.cycle !== ds.ver) st = { cycle: ds.ver, seeded: [], rounds: st.rounds || 0, looks: st.looks || 0, tested: st.tested || [] };
-  const seeds = Object.entries(ds.best).filter(([f]) => !st.seeded.includes(f)).sort((a, b) => b[1].t - a[1].t).slice(0, AGENT.seeds);
+  // Seeds: screen t se upar se, par kam trades wali families pehle hi chhodo (stored n). Kam hafton wali (ek-do events) propose() chhodta hai, ginti mein nahi.
+  const seeds = Object.entries(ds.best).filter(([f, b]) => !st.seeded.includes(f) && b.n >= AGENT.minSeedTrades).sort((a, b) => b[1].t - a[1].t);
   if (!seeds.length) { await kvSet('agent_state', { ...st, at: new Date().toISOString(), idle: 'is cycle ki saari families dekh li' }); return console.log('saare seeds ho gaye'); }
   const D = await load({ years: DISC_YEARS }), { N, lb } = span(D), R = rng(17), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 25) * 6e4;
   const log = (await kvGet('agent_log')) || [], tested = new Set(st.tested), leak = new Map(), round = ++st.rounds, now = () => new Date().toISOString();
   const vl = (await kvGet('val_looks'))?.n || 0; let looks = 0; // val_looks sirf padhte hain (discover ka counter)
   const FL = (await kvGet('agent_famlock')) || {}, DFL = (await kvGet('famlock')) || {}; // agent ki apni family registry; discover wali sirf padhi
+  let used = 0, thin = 0;
   for (const [fam, b] of seeds) {
-    if (Date.now() - t0 > budget) break;
+    if (Date.now() - t0 > budget || used >= AGENT.seeds) break;
     const sp = specAt(b.i), seed = { fam, sp, t: b.t, n: b.n }, P = propose(D, seed), sd = { fam, atoms: atomsOf(sp), ex: exOf(sp.exit), ...P.info };
-    seed.n = P.info.n;
+    if (P.thin) { thin++; st.seeded.push(fam); continue; }
+    used++; seed.n = P.info.n; seed.t = P.info.t;
     if (!P.ideas.length) log.push({ id: 'n_' + hash(sp), at: now(), cycle: ds.ver, round, seed: sd, status: 'no_idea', note: P.why });
     for (const idea of P.ideas) {
       const rv = review(D, seed, idea, tested, leak), e = { id: rv.h, at: now(), cycle: ds.ver, round, seed: sd, weak: idea.weak, idea: idea.idea, rule: idea.rule, code: idea.code,
@@ -176,7 +180,7 @@ async function run() {
     }
     if (!P.ideas.length || P.ideas.every(i => tested.has(hash(i.spec)))) st.seeded.push(fam);
   }
-  st = { ...st, at: now(), looks: st.looks + looks, tested: [...tested].slice(-5000), idle: null };
+  st = { ...st, at: now(), looks: st.looks + looks, thin: (st.thin || 0) + thin, tested: [...tested].slice(-5000), idle: null };
   await kvSet('agent_log', log.slice(-AGENT.logMax));
   await kvSet('agent_state', st);
   console.log('round', round, 'khatam:', looks, 'validation looks, cycle', ds.ver, ds.phase, 'cursor', ds.cursor);
