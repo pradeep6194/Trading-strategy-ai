@@ -298,7 +298,9 @@ export const ABOUT = {
     'Har family ke ghaate wale trades ko 16 tay features (VIX, Nifty 200-SMA, RSI, ATR, volume, gap waghera) se baant kar kamzori dhoondhta hai, phir us haalat ko hatane wala filter block idea banata hai.',
     'Review: look-ahead, cost (gross >= 2x cost), kaafi trades bache (35%+), padosi threshold bhi chalein, duplicate nahi. Pass hone par validation (Bonferroni t bar, random entries, portfolio, regime, stability).',
     'Har test ek look hai, isliye bar sirf sakht hota hai. Pass = untouched din par ek baar, phir paper.',
-    'Seekhna: jo idea test ho chuka (tested list) dobara nahi chalata, jo line mein reh gaya agle round chalta hai. Pichhli fail ki wajah se apne niyam ya features nahi badalta; features aur thresholds tay hain.'],
+    'Memory (ideas se): har test hua idea, uski kamzori, result aur kaunsa check fail hua, sab yaad rehta hai (memory.ideas_remembered). Jis idea-type (feature + disha, jaise "VIX >") ki validation 3+ baar fail hui aur kabhi pass nahi hui, agent use agle rounds mein chhod deta hai (memory.avoiding); jo bar ke kareeb aaya use pehle aazmata hai (memory.trying_first). Ye seekhna isi tarah ka hai: features ki list, thresholds aur validation ka bar tay hain, agent naya feature ya code khud nahi banata.',
+    'Memory (paper trades se): order flow, churn, absorption aur Stocks > Active ke har band paper trade ka result aur entry ke waqt ka context (time, VWAP se doori, OI build-up, order flow nishaan, index, breadth, VIX, Nifty) yaad hai (memory.paper_trades_remembered), aur haarne wali haalatein memory.losing_conditions mein hain. Ye trades abhi untouched window ke din ke hain, isliye agent inse apne idea abhi nahi badalta; ye din purane hone par (memory.paper_used_from) badalega. Tab tak ye lessons sirf dikhte hain.',
+    'Agar memory null hai to memory abhi bani nahi (agent ke agle round se pehle banti hai).'],
   movers: ['Movers page F&O stocks ko aaj ki range (high-low) ke andaze se chhanta hai, disha nahi batata. ATR sabse bada ishara; kal ki range, gap, pehle 15 min ki range thoda jodte hain.'],
   setups: ['Breakout / reversal page: 5-min band candle par niyam; TRIGGERED, PENDING, FAIL status. Niyam poora hona munafe ki guarantee nahi.'],
   lab: ['Strategy Lab: discovery engine se nikli strategies paper par chalti hain (koi asli order nahi). Stage: testing, paper, paused.'],
@@ -308,7 +310,7 @@ export function pageFacts(R) {
   if (!R || R.error) return { error: R?.error || 'page data nahi mila' };
   if (R.kind === 'sym') return { about: ABOUT.sym, ...groqFacts(R) };
   if (R.kind === 'research') return { about: ABOUT.research, agent_on: R.on, discovery: R.disc, validation_looks: R.valLooks, agent_rounds: R.rounds, agent_looks: R.agentLooks, last_run: R.lastRun,
-    ideas_total: R.total, by_status: R.counts, on_paper: R.paper, recent: R.recent };
+    ideas_total: R.total, by_status: R.counts, on_paper: R.paper, recent: R.recent, memory: R.memory };
   if (R.kind === 'movers') return { about: ABOUT.movers, date: R.date, stale: R.stale, top: R.top, check: R.chk };
   if (R.kind === 'setups') return { about: ABOUT.setups, date: R.date, stale: R.stale, counts: R.counts, index: R.idx, recent: R.top };
   if (R.kind === 'lab') return { about: ABOUT.lab, stages: R.stages, last_day_paper_pnl: R.today, unhealthy: R.bad, paper_count: R.paper?.length };
@@ -319,6 +321,7 @@ export async function groqAsk(text, ctx, facts, o = {}) {
   const sys = 'You are JARVIS inside a paper-trading app for Indian markets (no real orders ever). The user asks in Hindi, Hinglish or English. Reply only JSON. ' +
     'If the question asks for a market report or page that fits a fixed command, reply {"cmd":"..."} with one of: "<SYMBOL> <TF>" (SYMBOL = NIFTY, BANKNIFTY, SENSEX or an NSE F&O stock symbol; TF = 1m 3m 5m 15m 30m 1h), "movers", "setups", "lab", "research", "open <page>" (page: ' + Object.keys(PAGES).join(', ').toLowerCase() + '). ' +
     'Otherwise reply {"answer":"..."}: 2 to 6 short lines in simple Hinglish (Roman Hindi with English words), answering from the PAGE FACTS only. Quote numbers exactly as given. If the facts do not contain the answer, say so plainly and say what the page does show. ' +
+    'For a yes/no question, the first word must match the facts: say Haan only for the part the facts confirm, say Nahi for what the facts say does not happen, and when it is partly true start with "Kuch had tak" and say exactly what does and does not happen. Never say yes and then describe something that contradicts it. ' +
     'Never invent numbers, never predict prices, never tell the user to buy or sell. No markdown headings.';
   const where = `Page: ${ctx?.p || '/'}${ctx?.s ? ', symbol: ' + ctx.s : ''}${ctx?.tf ? ', timeframe: ' + ctx.tf + 'm' : ''}`;
   let fj = JSON.stringify(facts || {}); if (fj.length > 6000) fj = fj.slice(0, 6000) + '…';
@@ -373,7 +376,16 @@ export async function researchReport(req, now = Date.now()) {
   const r = await local(req, '/api/research'); if (r?.error) return { error: 'Research: ' + r.error };
   const log = r.log || [], cnt = {}; for (const e of log) cnt[e.status] = (cnt[e.status] || 0) + 1;
   const cut = (x, n = 160) => (x == null ? null : String(x).slice(0, n));
-  return { kind: 'research', at: new Date(now).toISOString(), on: !!r.cfg?.on, disc: r.disc, valLooks: r.valLooks, counts: cnt, paper: (r.strategies || []).filter((x) => x.stage === 'paper').length,
+  const M = r.memory, I = M?.ideas || {}, T = M?.trades || {}, W = M?.window || {}, u = (x) => (x === 'R' ? 'R' : ' bps');
+  const memory = M ? { ideas_remembered: I.total ?? 0, validation_tested: I.tested ?? 0, validation_pass: I.valPass ?? 0,
+    avoiding: (I.types || []).filter((t) => t.verdict === 'avoid').slice(0, 6).map((t) => cut(t.d + ': ' + t.why, 140)),
+    trying_first: (I.types || []).filter((t) => t.verdict === 'promising').slice(0, 4).map((t) => cut(t.d + ': ' + t.why, 140)),
+    most_failed_checks: (I.checks || []).slice(0, 3).map((c) => c.id + ' ' + c.pct + '%'),
+    last_round: M.applied ? { round: M.applied.round, idea_types_skipped: M.applied.skipped?.length || 0, ideas_reordered: M.applied.boosted?.length || 0 } : null,
+    paper_trades_remembered: T.n ?? 0, paper_groups: (T.groups || []).map((g) => `${g.g}: ${g.n} trades, avg ${g.avg}${u(g.u)}, jeet ${g.win}%`),
+    losing_conditions: (T.lessons || []).slice(0, 6).map((x) => cut(`${x.g}: "${x.d}" wale ${x.nIn} trades avg ${x.avgIn}${u(x.u)} (baaki ${x.avgOut}${u(x.u)}), ${x.days} din, t ${x.t}`, 200)),
+    conditions_checked: T.checked ?? 0, t_bar: T.bar ?? null, untouched_window_from: W.lbFrom || null, paper_trades_agent_can_use_now: W.tradesOld ?? 0, paper_used_from: W.firstUse || null } : null;
+  return { kind: 'research', at: new Date(now).toISOString(), on: !!r.cfg?.on, disc: r.disc, valLooks: r.valLooks, counts: cnt, paper: (r.strategies || []).filter((x) => x.stage === 'paper').length, memory,
     rounds: r.state?.rounds ?? null, agentLooks: r.state?.looks ?? null, lastRun: r.state?.at || null, total: log.length,
     recent: log.slice(-10).reverse().map((e) => ({ round: e.round ?? null, status: e.status, fam: e.seed?.fam || null, weak: cut(e.weak), idea: cut(e.idea || e.note),
       val: e.val ? { t: e.val.t, bar: e.val.z, stage: e.val.stage } : null, screen: e.screen ? { t: e.screen.t, n: e.screen.n } : null, failed: (e.review || []).filter((c) => !c.ok).map((c) => cut(c.label + (c.value ? ' (' + c.value + ')' : ''), 110)) })), action: 'NO_ORDER' };
@@ -404,7 +416,9 @@ export function brief(R) {
     return `${R.sym} ${R.tf}: bias ${R.bias.toLowerCase()}, confidence ${R.confidence}. ${R.setup}.${pl ? ` Galat hone ka level ${fmtS(pl.stop)}, agla level ${fmtS(pl.target)}.` : ''} Action: no order.${old}`; }
   if (R.kind === 'movers') return `Aaj sabse zyada chalne ka andaza: ${R.top.slice(0, 3).map((r) => `${r.s} ${r.rng}%`).join(', ')}. Ye range hai, disha nahi.${R.stale ? ' Data aakhri session ka hai.' : ''}`;
   if (R.kind === 'setups') { const c = R.counts; return `Breakout upar ${c.boUp}, neeche ${c.boDn}; reversal upar ${c.revUp}, neeche ${c.revDn}; ${c.pending} pending.${R.stale ? ' Data aakhri session ka hai.' : ''}`; }
-  if (R.kind === 'research') { const d = R.disc || {}; return `Discovery ${d.ver || ''} ${d.phase || ''}${d.space ? ', ' + Math.round((+d.cursor / d.space) * 100) + ' percent' : ''}. Research agent ${R.on ? 'chalu' : 'band'}, ${R.counts?.cand || 0} candidate, ${R.paper} paper par.`; }
+  if (R.kind === 'research') { const d = R.disc || {}, m = R.memory;
+    return `Discovery ${d.ver || ''} ${d.phase || ''}${d.space ? ', ' + Math.round((+d.cursor / d.space) * 100) + ' percent' : ''}. Research agent ${R.on ? 'chalu' : 'band'}, ${R.counts?.cand || 0} candidate, ${R.paper} paper par.` +
+      (m ? ` Memory: ${m.ideas_remembered} ideas aur ${m.paper_trades_remembered} paper trades yaad, ${m.avoiding.length} idea-type chhod raha hai, ${m.losing_conditions.length} haarne wali haalat mili.` : ''); }
   if (R.kind === 'lab') return `Paper par ${R.stages.paper || 0} strategies. Aakhri din ka paper P&L ${fmtS(R.today)} rupaye.${R.bad.length ? ' Dhyan dein: ' + R.bad.join(', ') + ' ka health theek nahi.' : ''}`;
   return '';
 }

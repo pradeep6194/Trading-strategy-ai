@@ -16,6 +16,7 @@ import { sim, metrics, portfolio } from './engine.js';
 import { normInv, rng, mean } from './stats.js';
 import { liveCheck } from './live.js';
 import { A, PV, span, signals, validate, famOf, atomsOf, exOf, hash, diagnose, advise, DISC_YEARS, specAt, VER } from './discover.js';
+import { mergeIdeas, ideaLessons, weightOf, normTrade, tradeLessons, tradeSteer, ageOut, MEM } from './memory.js';
 
 const r1 = x => Math.round(x * 10) / 10;
 // Features: sirf din i (ya pehle) ka data. Har ek ke fixed thresholds (g) — data dekh kar threshold nahi chuna jaata, sirf in mein se.
@@ -56,7 +57,9 @@ export const ruleText = (f, op, v) => `${FEAT[f].d} ${OPS[op]} ${v}${unit(f)}`;
 export const codeText = (f, op, v) => `A.${blockKey(f, op)} = (D,x,v,i) => (${FEAT[f].f.toString()})(D,x,i) ${OPS[op]} v   // v = ${v}`;
 
 // 2+3) Kamzori + idea: seed family ke screen trades (signal din = ei-1) par har feature/threshold se baant kar dekho.
-export function propose(D, seed) {
+// mem (memory.js): { L: ideaLessons, steer } — jo idea-type baar-baar validation fail hua use chhodo, jo kareeb aaya use pehle.
+// mem na ho to bilkul purana tareeka (estT se).
+export function propose(D, seed, mem = null) {
   const { a0, mid } = span(D), sp = seed.sp, T = sim(D, signals(D, sp), sp.exit, a0, mid), base = metrics(T);
   const stopPct = T.length ? Math.round(T.filter(t => t.why === 'stop').length / T.length * 100) : 0;
   const gp = T.reduce((s, t) => s + Math.max(0, t.gross), 0), costPct = gp ? Math.round(T.reduce((s, t) => s + t.cost, 0) / gp * 100) : null;
@@ -76,11 +79,17 @@ export function propose(D, seed) {
       out.push({ f, op, v, estT: r1(m.t), keepN: keep.length, dropN: drop.length, keepBps: r1(m.netBps), dropBps: r1(dropBps) });
     }
   }
-  out.sort((a, b) => b.estT - a.estT);
+  const skipped = [];
+  for (const c of out) { const w = mem ? weightOf(mem.L, c.f, c.op, mem.steer) : { w: 1 }; c.score = c.estT * w.w; c.mem = w.why || null; c.skip = !!w.skip; }
+  out.sort((a, b) => b.score - a.score || b.estT - a.estT);
   const ideas = [], seen = new Set();
-  for (const c of out) { if (seen.has(c.f)) continue; seen.add(c.f); ideas.push(c); if (ideas.length >= AGENT.ideasPerSeed) break; }
+  for (const c of out) if (c.skip && !skipped.some(x => x.type === c.f + '_' + c.op)) skipped.push({ type: c.f + '_' + c.op, why: c.mem });
+  for (const c of out) {
+    if (c.skip) continue;
+    if (seen.has(c.f)) continue; seen.add(c.f); ideas.push(c); if (ideas.length >= AGENT.ideasPerSeed) break;
+  }
   return {
-    info, why: ideas.length ? null : 'koi feature ghaate wale trades ko saaf alag nahi karta',
+    info, skipped, why: ideas.length ? null : skipped.length ? `jo kamzori mili uske idea-type memory ke hisaab se pehle fail ho chuke (${skipped.map(x => x.type).join(', ')})` : 'koi feature ghaate wale trades ko saaf alag nahi karta',
     ideas: ideas.map(c => ({ ...c, weak: `${c.dropN} trades jab ${FEAT[c.f].d} ${c.op === 'gt' ? '≤' : '≥'} ${c.v}${unit(c.f)} tha: avg ${c.dropBps} bps (baaki ${c.keepN} trades: ${c.keepBps} bps).`,
       idea: `Naya block: entry sirf jab ${ruleText(c.f, c.op, c.v)}.`, rule: ruleText(c.f, c.op, c.v), code: codeText(c.f, c.op, c.v),
       spec: { atoms: [...sp.atoms, { k: blockKey(c.f, c.op), v: c.v }].sort((a, b) => (a.k < b.k ? -1 : 1)), exit: sp.exit } }))
@@ -140,17 +149,23 @@ async function run() {
   if (!seeds.length) { await kvSet('agent_state', { ...st, at: new Date().toISOString(), idle: 'is cycle ki saari families dekh li' }); return console.log('saare seeds ho gaye'); }
   const D = await load({ years: DISC_YEARS }), { N, lb } = span(D), R = rng(17), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 25) * 6e4;
   const log = (await kvGet('agent_log')) || [], tested = new Set(st.tested), leak = new Map(), round = ++st.rounds, now = () => new Date().toISOString();
+  // Memory: pichhle saare tested ideas (validation tak; untouched din ka koi number nahi) + paper trades (sirf untouched window se pehle ke din)
+  const memI = (await kvGet('agent_mem_i')) || { ideas: [] }, memT = (await kvGet('agent_mem_t')) || { trades: [] };
+  const L = ideaLessons(mergeIdeas(memI.ideas, log), FEAT), SR = tradeSteer(memT.trades, FEAT, D.cal[lb]), mem = { L, steer: SR.steer };
+  const applied = { round, at: now(), skipped: [], boosted: [], steerFrom: SR.used };
   const vl = (await kvGet('val_looks'))?.n || 0; let looks = 0; // val_looks sirf padhte hain (discover ka counter)
   const FL = (await kvGet('agent_famlock')) || {}, DFL = (await kvGet('famlock')) || {}; // agent ki apni family registry; discover wali sirf padhi
   let used = 0, thin = 0;
   for (const [fam, b] of seeds) {
     if (Date.now() - t0 > budget || used >= AGENT.seeds) break;
-    const sp = specAt(b.i), seed = { fam, sp, t: b.t, n: b.n }, P = propose(D, seed), sd = { fam, atoms: atomsOf(sp), ex: exOf(sp.exit), ...P.info };
+    const sp = specAt(b.i), seed = { fam, sp, t: b.t, n: b.n }, P = propose(D, seed, mem), sd = { fam, atoms: atomsOf(sp), ex: exOf(sp.exit), ...P.info };
     if (P.thin) { thin++; st.seeded.push(fam); continue; }
     used++; seed.n = P.info.n; seed.t = P.info.t;
+    for (const x of P.skipped || []) applied.skipped.push({ fam, ...x });
     if (!P.ideas.length) log.push({ id: 'n_' + hash(sp), at: now(), cycle: ds.ver, round, seed: sd, status: 'no_idea', note: P.why });
     for (const idea of P.ideas) {
-      const rv = review(D, seed, idea, tested, leak), e = { id: rv.h, at: now(), cycle: ds.ver, round, seed: sd, weak: idea.weak, idea: idea.idea, rule: idea.rule, code: idea.code,
+      if (idea.mem) applied.boosted.push({ fam, type: idea.f + '_' + idea.op, why: idea.mem });
+      const rv = review(D, seed, idea, tested, leak), e = { id: rv.h, at: now(), cycle: ds.ver, round, seed: sd, f: idea.f, op: idea.op, v: idea.v, mem: idea.mem || null, weak: idea.weak, idea: idea.idea, rule: idea.rule, code: idea.code,
         spec: { atoms: atomsOf(idea.spec), ex: exOf(idea.spec.exit) }, review: rv.checks, screen: rv.screen, status: 'review_fail' };
       tested.add(rv.h);
       if (rv.ok && looks < AGENT.maxLooks) {
@@ -183,7 +198,43 @@ async function run() {
   st = { ...st, at: now(), looks: st.looks + looks, thin: (st.thin || 0) + thin, tested: [...tested].slice(-5000), idle: null };
   await kvSet('agent_log', log.slice(-AGENT.logMax));
   await kvSet('agent_state', st);
+  const ideas = mergeIdeas(memI.ideas, log);
+  await kvSet('agent_mem_i', { ideas, at: now() });
+  await saveLessons({ ideas: ideaLessons(ideas, FEAT), applied: { ...applied, skipped: applied.skipped.slice(0, 40), boosted: applied.boosted.slice(0, 40) } });
   console.log('round', round, 'khatam:', looks, 'validation looks, cycle', ds.ver, ds.phase, 'cursor', ds.cursor);
+}
+async function saveLessons(patch) { const cur = (await kvGet('agent_lessons')) || {}; await kvSet('agent_lessons', { ...cur, ...patch, at: new Date().toISOString() }); }
+// Memory: saare band paper trades (order flow, churn, absorption, Stocks > Active) + entry ke waqt ka context. Har round se pehle.
+// Daily context (VIX, Nifty, stock ke FEAT) entry se PEHLE wale din ke close par — entry ke waqt jo maaloom tha wahi.
+const TRADE_SRC = [
+  ['flow', 'flow_trades', 'status=eq.closed&select=id,d,sym,side,rule,rk,build,entry,entry_at,net_r,extra&order=d.desc&limit=2000'],
+  ['churn', 'flow_churn_trades', 'status=eq.closed&select=id,d,sym,side,rule,rk,build,entry,entry_at,net_r,extra&order=d.desc&limit=2000'],
+  ['absorb', 'absorb_trades', 'status=eq.closed&select=id,d,s,side,entry,entry_at,risk,lot,r,net,ctx&order=d.desc&limit=1000'],
+  ['lab', 'lab_trades', 'source=eq.paper&select=key,strategy_id,symbol,entry_at,entry,qty,net,reason&order=entry_at.desc&limit=2000']];
+const IDXSYM = { NIFTY: 'N', 'NIFTY 50': 'N' };
+export function tradeFeatures(D, t) {
+  let i = D.cal.findIndex(d => d >= t.d); if (i < 0) i = D.cal.length; i -= 1; // entry wale din se pichhla band din
+  if (i < 0) return null;
+  const x = D.S[t.sym] || (IDXSYM[t.sym] ? D.N : null), o = {};
+  for (const k in FEAT) { if (!x && !['nifty200', 'nifty5', 'vix', 'vix10'].includes(k)) continue; const y = FEAT[k].f(D, x || D.N, i); if (Number.isFinite(y)) o[k] = Math.round(y * 100) / 100; }
+  return o;
+}
+async function memory() {
+  const all = [];
+  for (const [src, tb, q] of TRADE_SRC) {
+    try { const rows = await sb.select(tb, q); for (const r of rows) all.push(normTrade(src, r)); console.log('memory:', tb, rows.length); }
+    catch (e) { console.log('memory:', tb, 'nahi padh paaye:', String(e.message).slice(0, 120)); }
+  }
+  const D = await load({ years: DISC_YEARS }), { lb } = span(D), lbFrom = D.cal[lb];
+  const trades = all.filter(t => Number.isFinite(t.out)).map(t => ({ ...t, fv: tradeFeatures(D, t) })).sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-MEM.tradesMax);
+  const now = new Date().toISOString(), old = trades.filter(t => t.d < lbFrom).length, last = trades.length ? trades[trades.length - 1].d : null, first = trades.find(t => t.d >= lbFrom)?.d;
+  await kvSet('agent_mem_t', { trades, at: now });
+  const log = (await kvGet('agent_log')) || [], memI = (await kvGet('agent_mem_i')) || { ideas: [] }, ideas = mergeIdeas(memI.ideas, log);
+  await kvSet('agent_mem_i', { ideas, at: now });
+  const SR = tradeSteer(trades, FEAT, lbFrom);
+  await saveLessons({ ideas: ideaLessons(ideas, FEAT), trades: tradeLessons(trades, FEAT, { at: now }),
+    window: { lbFrom, lastDay: D.cal[D.cal.length - 1], tradesOld: old, tradesNew: trades.length - old, firstUse: first ? ageOut(first, CFG.lockboxBars) : null, lastTrade: last, steerTypes: Object.keys(SR.steer) } });
+  console.log('memory:', trades.length, 'trades,', ideas.length, 'ideas; untouched window', lbFrom, 'se;', old, 'trades purane din ke (agent inse seekh sakta hai)');
 }
 // Agent ki paper strategies (agt_*): discover.js ka paper() inke blocks nahi jaanta, isliye yahan (same rule).
 async function paper() {
@@ -200,6 +251,6 @@ async function paper() {
   }
 }
 if (process.argv[1]?.split('/').pop() === 'agent.js') {
-  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { run, paper }[cmd];
-  if (!F) console.log('usage: node agent.js run|paper'); else { await tracked('agent_' + cmd, F); process.exit(0); }
+  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { run, paper, memory }[cmd];
+  if (!F) console.log('usage: node agent.js run|paper|memory'); else { await tracked('agent_' + cmd, F); process.exit(0); }
 }

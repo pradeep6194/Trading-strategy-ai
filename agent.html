@@ -36,10 +36,29 @@ function card(e){const s=ST[e.status]||['mut',e.status,'F'],sd=e.seed||{};
  const v=e.val,l=e.lock;
  return`<div class="idea ${s[2]}"><div class="top"><span>Family <b>${E(sd.fam)}</b> <span class="mut">${E(sd.atoms)} · stop/target/hold ${E(sd.ex)} · screen t ${f(sd.t)}, ${f(sd.n)} trades</span></span><span class="st ${s[0]}">${s[1]}</span></div>
  <div class="lbl">KAMZORI</div><div>${E(e.weak)}</div>
- <div class="lbl">IDEA</div><div class="cy">${E(e.idea)}</div>
+ <div class="lbl">IDEA</div><div class="cy">${E(e.idea)}</div>${e.mem?`<div class="mut" style="font-size:10.5px">🧠 ${E(e.mem)}</div>`:''}
  <div class="lbl">TEST RESULT</div><div>Screen: t ${f(e.screen?.t)} · ${f(e.screen?.n)} trades · ${f(e.screen?.net)} bps${v?`<br>Validation: <b class="${v.stage==='cand'?'g':'or'}">${E(VS[v.stage]||v.stage)}</b> · t ${f(v.t)} (bar ${f(v.z)}) · ${f(v.n)} trades · ${f(v.net)} bps`:e.status==='review_fail'?'<br><span class="mut">Review fail, isliye validation par test nahi hua (look bacha).</span>':''}${l?`<br>Untouched din: <b class="${l.ok?'g':'rr'}">${l.ok?'pass':'fail'}</b> · ${f(l.n)} trades · ${f(l.net)} bps · PF ${f(l.pf)}`:''}</div>
  <details><summary>Code aur review (${(e.review||[]).filter(c=>c.ok).length}/${(e.review||[]).length} checks)</summary><pre>${E(e.code)}</pre><div class="mut" style="font-size:10.5px;margin-top:3px">Poora spec: ${E(e.spec?.atoms)} · ${E(e.spec?.ex)}</div><ul class="ck">${ck}</ul></details>
  <div class="mut" style="font-size:10px;margin-top:4px">Cycle ${E(e.cycle)} · round ${f(e.round)} · ${E((e.at||'').slice(0,16).replace('T',' '))} UTC</div></div>`}
+const CKN={dsl:'DSL',leak:'look-ahead',dup:'duplicate',screen:'screen',cost:'cost',keep:'trades bache',plateau:'padosi threshold'};
+const VD={avoid:['rr','CHHOD RAHA'],promising:['g','PEHLE AAZMAATA'],weak:['or','PEECHE RAKHA'],open:['mut','KHULA']};
+function mem(m){if(!m)return`<div class="card"><h2>🧠 MEMORY</h2><div class="mut">Memory abhi bani nahi. Agent ke agle round se pehle banegi.</div></div>`;
+ const I=m.ideas||{},T=m.trades||{},W=m.window||{},ap=m.applied,u=x=>x==='R'?'R':' bps';
+ const ty=(I.types||[]).filter(t=>t.verdict!=='open').slice(0,10).map(t=>`<li><span class="st ${VD[t.verdict][0]}">${VD[t.verdict][1]}</span> ${E(t.d)} <span class="mut">· ${E(t.why)}</span></li>`).join('');
+ const ck=(I.checks||[]).slice(0,3).map(c=>`${E(CKN[c.id]||c.id)} ${c.pct}%`).join(' · ');
+ const les=(T.lessons||[]).slice(0,8).map(x=>`<li><b>${E(x.g)}</b>: "${E(x.d)}" wale ${x.nIn} trades avg <span class="rr">${x.avgIn}${u(x.u)}</span>, jeet ${x.winIn}% <span class="mut">(baaki ${x.nOut}: ${x.avgOut}${u(x.u)}, jeet ${x.winOut}% · ${x.days} din · t ${x.t})</span></li>`).join('');
+ const near=(T.near||[]).slice(0,4).map(x=>`<li class="mut">${E(x.g)}: "${E(x.d)}" ${x.nIn} trades avg ${x.avgIn}${u(x.u)} vs ${x.avgOut}${u(x.u)} (t ${x.t}, bar ${T.bar})</li>`).join('');
+ const grp=(T.groups||[]).map(g=>`${E(g.g)} ${g.n}`).join(' · ');
+ return`<div class="card"><h2>🧠 MEMORY (agent kya seekh raha hai)</h2>
+ <div class="kp"><div><small>IDEAS YAAD</small><b>${f(I.total)}</b></div><div><small>VALIDATION TEST</small><b>${f(I.tested)}</b></div><div><small>VALIDATION PASS</small><b>${f(I.valPass)}</b></div><div><small>PAPER TRADES YAAD</small><b>${f(T.n)}</b></div><div><small>HAARNE WALI HAALAT</small><b class="${(T.lessons||[]).length?'rr':''}">${(T.lessons||[]).length}</b></div></div>
+ <div class="lbl">PICHHLE IDEAS SE</div>${ty?`<ul class="ck">${ty}</ul>`:'<div class="mut">Abhi koi idea-type itni baar test nahi hua ki faisla ho (3 validation fail = chhodna).</div>'}
+ ${ck?`<div class="mut" style="margin-top:4px">Review mein sabse zyada fail: ${ck}</div>`:''}
+ ${ap?`<div class="mut" style="margin-top:4px">Round ${f(ap.round)}: memory se ${ap.skipped?.length||0} idea-type chhode, ${ap.boosted?.length||0} idea memory ke hisaab se aage/peeche kiye.</div>`:''}
+ <div class="lbl">PAPER TRADES SE (entry ke waqt ka context)</div>
+ ${les?`<ul class="ck">${les}</ul>`:`<div class="mut">Koi haalat bar (t ≤ -${f(T.bar)}) paar nahi karti. ${f(T.checked)} haalatein jaanchi.</div>`}
+ ${near?`<div class="lbl">SHAK (abhi bar se kam)</div><ul class="ck">${near}</ul>`:''}
+ ${grp?`<div class="mut" style="margin-top:4px">${grp}</div>`:''}
+ <p class="mut" style="margin:8px 0 0">Ye sab paper trades untouched window (${E(W.lbFrom||'aakhri 126 din')} se) ke din ke hain. Agent inse apne idea tab badlega jab ye din purane ho jaayenge${W.firstUse?` (pehle wale ~${E(W.firstUse)} se)`:''}; tab tak ye sirf yahan dikhte hain, kyunki untouched din dekh kar idea chunna test ko jhootha bana deta. Haarne wali haalat = sirf ishaara; filter tabhi maana jaayega jab history par test pass kare.</p></div>`}
 function view(d){const log=[...(d.log||[])].reverse(),c=s=>log.filter(e=>e.status===s).length,on=d.cfg?.on,ds=d.disc||{};
  const state=!on?'<b class="or">BAND</b>':`<b class="g">CHALU</b> <span class="mut">${ds.phase&&ds.phase!=='done'?`cycle ${E(ds.ver)} ki ab tak screen ho chuki families par (cycle chalta rahega)`:`cycle ${E(ds.ver)} ki families par`}${d.state?.at?' · aakhri round '+E(d.state.at.slice(0,16).replace('T',' '))+' UTC':''}</span>`;
  const L={all:'Sab',pass:'Review pass',paper:'Paper par',fail:'Review fail'},keep=e=>flt==='all'||(flt==='pass'?e.review?.length&&e.review.every(x=>x.ok):flt==='paper'?['paper','cand'].includes(e.status):e.status==='review_fail'||e.status==='no_idea');
@@ -47,6 +66,7 @@ function view(d){const log=[...(d.log||[])].reverse(),c=s=>log.filter(e=>e.statu
  return`<div class="card"><h2>Research agent</h2><div>${state}</div>
  <div class="kp" style="margin-top:8px"><div><small>IDEAS</small><b>${log.filter(e=>e.status!=='no_idea').length}</b></div><div><small>REVIEW PASS</small><b>${log.filter(e=>e.review?.length&&e.review.every(x=>x.ok)).length}</b></div><div><small>VALIDATION PASS</small><b>${c('paper')+c('lock_fail')+c('cand')}</b></div><div><small>PAPER PAR</small><b class="g">${c('paper')}</b></div><div><small>CHHODI (KAM HAFTE)</small><b>${f(d.state?.thin||0)}</b></div><div><small>ROUNDS</small><b>${f(d.state?.rounds||0)}</b></div><div><small>VALIDATION LOOKS</small><b>${d.valLooks==null?'–':d.valLooks+(d.state?.looks||0)}</b></div></div>
  <p class="mut" style="margin:8px 0 0">Agent sirf screen-period data dekh kar sochta hai. Validation ka bar discovery jaisa hi hai (discovery ke looks + agent ke looks), aur har test ke saath sakht hota hai. Untouched din har family ke liye sirf ek baar khulte hain.${ds.ver&&ds.phase!=='done'&&ds.space?` Abhi cycle ${E(ds.ver)}: ${Math.round(ds.cursor/ds.space*100)}% screen hua.`:''}</p></div>
+ ${mem(d.memory)}
  <div class="chips">${Object.entries(L).map(([k,n])=>`<span class="chip ${flt===k?'on':''}" onclick="flt=localStorage.agflt='${k}';draw()">${n}</span>`).join('')}</div>
  ${rows.length?rows.map(card).join(''):`<div class="card mut">${log.length?'Is filter mein kuch nahi.':'Abhi koi idea nahi. Agent pehla round discovery cycle khatam hone ke baad chalayega.'}</div>`}`}
 function draw(){app.innerHTML=view(D)}

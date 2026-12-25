@@ -31,6 +31,9 @@ Koi real order nahi lagta. Teen labs hain: **stocks (cash, daily signals)**, **b
 - Optional: Render env `DASH_USER` + `DASH_PASS` (dashboard login); GitHub secret `RENDER_DEPLOY_HOOK` (merge ke baad auto deploy).
 - `keepalive.yml` har mahine scheduled workflows ko chalu rakhta hai.
 
+## Research agent memory (`memory.js`)
+Har agent round se pehle `node agent.js memory`: (1) har test hua idea (feature + disha, kamzori, result, fail check) `lab_kv agent_mem_i` mein; jis idea-type ki validation 3+ baar fail hui aur kabhi pass nahi hui use agent chhodta hai, jo bar ke kareeb aaya use pehle aazmata hai. Untouched (lockbox) din ka koi number isme nahi jaata. (2) order flow, churn, absorption aur Stocks > Active ke band paper trades + entry ke waqt ka context (time, VWAP doori, OI build-up, order flow nishaan, index, breadth, VIX/Nifty/stock daily features pichhle close par) `agent_mem_t` mein; haarne wali haalatein (Bonferroni bar, 4+ din) `agent_lessons` mein, Research page aur JARVIS par. Paper trade ke din untouched window ke andar hon to agent inse idea nahi badalta; din purane hone par (~6 mahine) hi.
+
 ## JARVIS (`jarvis.js`, `/jarvis`)
 Ek command ("BANKNIFTY 15m", "RELIANCE 5m", "movers", "research") -> ek report. Naya signal nahi: site ke apne endpoint (`/api/orderflow`, `/api/setups`, `/api/summary`, `/api/open`, `/api/movers`, `/api/research`) loopback se padhta hai. Hisse: market (EMA 9/21, VWAP, structure, kal ka range, value area), order flow (footprint delta, conviction line; sirf runner wale symbol), strategy (breakout/reversal status, paper strategies), research (movers, research agent), risk (stop/target/R:R, data taaza hai ya nahi). ACTION hamesha NO_ORDER.
 Optional Groq (Render env `GROQ_API_KEY`, `GROQ_MODEL` default `openai/gpt-oss-120b`, `GROQ_DAILY_MAX` default 90): free text ko tay command mein badalna aur report ke numbers se chhota saar. Key nahi / limit khatam / galti = tay commands.

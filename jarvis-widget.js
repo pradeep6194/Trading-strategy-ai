@@ -69,7 +69,10 @@
     if (D.kind === 'lab') return `<div class="j${D.bad?.length ? ' w' : ''}">${E(D.brief)}<ul>${(D.paper || []).slice(0, 6).map((x) => `<li>${E(x.name)}${x.open ? ` <span class="mu">${x.open} khule</span>` : ''}</li>`).join('')}</ul><div style="margin-top:4px"><a href="/">Strategy Lab →</a></div></div>`;
     if (D.kind === 'answer') return `<div class="j"><div style="white-space:pre-wrap">${E(D.say)}</div><div class="mu" style="margin-top:4px;font-size:10px">Groq ne is page ke data se likha · action NO_ORDER</div>${D.cmd ? `<div style="margin-top:4px"><a href="#" data-q="${E(D.cmd)}">Page ki poori report →</a></div>` : ''}</div>`;
     if (D.kind === 'nav') return `<div class="j">${E(D.brief)}</div>`;
-    return `<div class="j w">${E(D.brief || 'Samajh nahi aaya.')}<div class="mu" style="margin-top:3px">Commands: ${(D.help || []).map(E).join(' · ')}</div></div>`;
+    // anjaana kind (jaise naya server, purana widget) ya help: jo likha hai wahi dikhao; "Commands:" sirf jab list ho
+    if (D.say || (D.kind !== 'help' && D.brief)) return `<div class="j"><div style="white-space:pre-wrap">${E(D.say || D.brief)}</div></div>`;
+    const hl = (D.help || []).map(E).join(' · ');
+    return `<div class="j w">${E(D.brief || 'Samajh nahi aaya.')}${hl ? `<div class="mu" style="margin-top:3px">Commands: ${hl}</div>` : ''}</div>`;
   }
   function draw() { M.innerHTML = hist.length ? hist.map((h) => `<div class="u">${E(h.q || '(is page ka haal)')}</div>${h.html}`).join('') : `<div class="j">JARVIS online. ${E(NAMES[location.pathname] || '')} page par hoon. Poochho, ya 🎙 dabao.<div class="mu" style="margin-top:3px">Sirf jaankari: koi order nahi bhejta.</div></div>`; M.scrollTop = M.scrollHeight; }
   function say(t) { if (!speak || !t || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(String(t).slice(0, 400)); u.lang = 'en-IN';

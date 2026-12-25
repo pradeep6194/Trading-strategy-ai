@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 // test-jarvis.js — JARVIS (jarvis.js): command samajhna, hisaab, NO_ORDER, data taaza hai ya nahi, Groq ka fallback. Network / DB nahi.
 import assert from 'node:assert/strict';
 import { parseCmd, pageDefault, brief, aggregate, toBars, marketPart, strategyPart, researchPart, combine, freshness, groqChat, groqParse, groqWrite, groqFacts, groqStatus, groqAsk, pageFacts, jparse } from './jarvis.js';
@@ -105,7 +106,11 @@ await at('ask text around json', async () => { const r = await groqAsk('x', { p:
 await at('400 json -> plain retry', async () => { let k = 0, plain = null; const f = async (u, o) => { k++; const b = JSON.parse(o.body); if (b.response_format) return { ok: false, status: 400, headers: new Map() }; plain = b; return ok('{"answer":"ok"}')(); };
   const r = await groqAsk('x', { p: '/' }, {}, { env, now: now + 200e3, fetchFn: f }); assert.equal(k, 2); assert.equal(r.answer, 'ok'); assert.ok(!plain.response_format); });
 t('jparse', () => assert.deepEqual(jparse('abc {"a":1} xyz'), { a: 1 }));
-t('facts research', () => { const F = pageFacts(RES); assert.equal(F.agent_rounds, 3); assert.ok(F.about.some((x) => /Seekhna/.test(x))); });
+t('facts research', () => { const F = pageFacts(RES); assert.equal(F.agent_rounds, 3); assert.ok(F.about.some((x) => /Memory \(ideas se\)/.test(x)));
+  assert.ok(F.about.some((x) => /abhi nahi badalta/.test(x)), 'paper trades ki seema saaf likhi ho'); assert.ok(!F.about.some((x) => /apne niyam ya features nahi badalta/.test(x))); });
+await at('ask yes/no rule in prompt', async () => { let sent = null; const f = async (u, o) => { sent = JSON.parse(o.body); return ok('{"answer":"Kuch had tak."}')(); };
+  await groqAsk('kya ye seekh raha hai', { p: '/research' }, pageFacts(RES), { env, now: now + 200e3, fetchFn: f }); assert.match(sent.messages[0].content, /yes\/no question/); });
+t('widget: Commands label sirf list ke saath', () => { const w = fs.readFileSync(new URL('./jarvis-widget.js', import.meta.url), 'utf8'); assert.ok(/hl \? `<div class="mu" style="margin-top:3px">Commands:/.test(w)); assert.ok(/D\.say \|\| \(D\.kind !== 'help'/.test(w)); });
 t('daily cap', () => assert.equal(groqStatus(now + 130e3, { ...env, GROQ_DAILY_MAX: '1' }).on, false));
 
 console.log(`test-jarvis: ${n} checks ok`);

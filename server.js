@@ -53,13 +53,13 @@ http.createServer(async (req, res) => {
     if (path === '/research') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(AGENT_PAGE); }
     if (path === '/api/research') {
       const [kv, ds, strategies, { SPACE }] = await Promise.all([
-        sb.select('lab_kv', 'k=in.(agent_cfg,agent_state,agent_log,val_looks)&select=k,v'),
+        sb.select('lab_kv', 'k=in.(agent_cfg,agent_state,agent_log,val_looks,agent_lessons)&select=k,v'),
         sb.select('lab_kv', 'k=eq.disc_state&select=ver:v->>ver,phase:v->>phase,cursor:v->cursor'),
         sb.select('lab_strategies', 'id=like.agt_*&select=id,name,stage,verdict,paper'),
         import('./discover.js')
       ]);
       const K = Object.fromEntries(kv.map(r => [r.k, r.v])), st = K.agent_state ? { ...K.agent_state, tested: undefined, seeded: (K.agent_state.seeded || []).length } : null;
-      return J(res, { cfg: K.agent_cfg || { on: false }, state: st, log: K.agent_log || [], valLooks: K.val_looks?.n ?? null, disc: ds[0] ? { ...ds[0], space: SPACE } : null, strategies });
+      return J(res, { cfg: K.agent_cfg || { on: false }, state: st, log: K.agent_log || [], valLooks: K.val_looks?.n ?? null, disc: ds[0] ? { ...ds[0], space: SPACE } : null, strategies, memory: K.agent_lessons || null });
     }
     // Ek cycle (jaise s4, o3) mein validation tak pahunchi har family: top 40 (t se) + har stage ki ginti
     const vm = req.url.match(/^\/api\/validated\/([a-z]\d{1,2})$/);

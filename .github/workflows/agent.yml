@@ -3,12 +3,13 @@ name: research-agent
 # Paper-only, koi broker order nahi. Agent tabhi kaam karta hai jab lab_kv 'agent_cfg'.on true ho (band karna: on false).
 # Chalu (Pradeep, 25 Dec): har 2 ghante, aur agent.js badalne par turant. Chalte cycle ke saath bhi: cycle ki state/val_looks/famlock
 # mein nahi likhta, isliye apni alag queue (discover ke runs ko nahi rokta).
+# Memory (25 Dec): har round se pehle paper trades + pichhle ideas ka hisaab (lab_kv agent_mem_i / agent_mem_t / agent_lessons).
 on:
   schedule:
     - cron: '35 */2 * * *'
   push:
     branches: [main]
-    paths: ['agent.js', '.github/workflows/agent.yml']
+    paths: ['agent.js', 'memory.js', '.github/workflows/agent.yml']
   workflow_dispatch:
     inputs:
       minutes:
@@ -46,6 +47,9 @@ jobs:
           path: stockdata
           key: stockdata-${{ steps.dt.outputs.d }}
           restore-keys: stockdata-
+      # Memory (memory.js): paper trades + tested ideas ka hisaab, round se pehle. Fail ho to bhi round chale.
+      - run: node agent.js memory
+        continue-on-error: true
       - run: node agent.js run
       - run: node agent.js paper
         if: always()

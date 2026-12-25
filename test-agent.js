@@ -97,5 +97,30 @@ ok(dj.includes('export const A={gap:') && dj.includes("export const VER='s9'"), 
       { id: 'b', at: '2026-12-26T10:00:00Z', cycle: 's9', round: 1, seed: { fam: 'dip+rsilo', atoms: 'dip:3|rsilo:30', ex: '2/3/10', n: 20 }, status: 'no_idea', note: 'kam trades' }], strategies: [] };
   const html = view(sample); ok(html.includes('A.ag_rsi_lt = ...') && html.includes('x &lt;b&gt;') && html.includes('Research agent'), 'page render'); }
 
+// 8) Memory: propose() memory ke saath — 'avoid' wala idea-type nahi aata, baaki wahi; memory na ho to output bilkul purana
+{ const { ideaLessons } = await import('./memory.js');
+  const best = new Map(); for (let i = 0; i < 3000 && best.size < 40; i++) { const sp = specAt((i * 7919) % SPACE), f = famOf(sp), r = screenOnly(D, sp); if (r.S.n >= 60 && r.S.netBps > 0 && !best.has(f)) best.set(f, { sp, t: Math.round(r.S.t * 10) / 10, n: r.S.n }); }
+  const seed = [...best.values()].find(sd => propose(D, sd).ideas.length >= 2);
+  ok(!!seed, 'memory test ke liye seed nahi mila');
+  if (seed) {
+    const P0 = propose(D, seed), P1 = propose(D, seed, null), top = P0.ideas[0];
+    ok(JSON.stringify(P0.ideas.map(i => i.rule)) === JSON.stringify(P1.ideas.map(i => i.rule)), 'memory null par output badla');
+    const fake = ['a', 'bb', 'ccc'].map(id => ({ id, at: '2026-12-25T10:00:00Z', st: 'val_fail', f: top.f, op: top.op, fail: [], vt: 0.5, z: 4.5 }));
+    const P2 = propose(D, seed, { L: ideaLessons(fake, FEAT), steer: {} });
+    ok(!P2.ideas.some(i => i.f === top.f && i.op === top.op), 'memory ne avoid kiya type phir bhi aaya');
+    ok(P2.skipped.some(x => x.type === top.f + '_' + top.op), 'skipped mein naam nahi');
+    const P3 = propose(D, seed, { L: { types: [] }, steer: { [P0.ideas[1].f + '_' + P0.ideas[1].op]: 'test' } });
+    ok(P3.ideas.some(i => i.mem && /paper trades/.test(i.mem)), 'steer ka note idea par nahi');
+    console.log('memory: top type', top.f + '_' + top.op, 'chhoda; naye ideas', P2.ideas.map(i => i.f + '_' + i.op).join(','));
+  } }
+{ const pg2 = fs.readFileSync('./agent.html', 'utf8'), src = pg2.slice(pg2.indexOf('let flt='), pg2.indexOf('function draw('));
+  const view = new Function('E', 'f', 'localStorage', src + 'return view;')(s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), x => (x == null ? '–' : x), {});
+  const memory = { ideas: { total: 5, tested: 3, valPass: 0, types: [{ type: 'vix_gt', d: 'India VIX >', verdict: 'avoid', why: '3 baar validation fail' }], checks: [{ id: 'plateau', n: 2, pct: 40 }] },
+    trades: { n: 900, bar: 2.9, checked: 30, groups: [{ g: 'Order flow · PICK-BULLISH', n: 478 }], lessons: [{ g: 'Order flow · PICK-BULLISH', d: 'Entry 10:00 se pehle', nIn: 167, nOut: 311, avgIn: -0.38, avgOut: 0.04, winIn: 24, winOut: 44, days: 12, t: -3.4, u: 'R' }], near: [] },
+    window: { lbFrom: '2026-06-20', firstUse: '2027-06-01' }, applied: { round: 4, skipped: [1], boosted: [] } };
+  const h = view({ cfg: { on: true }, state: {}, disc: {}, log: [], strategies: [], memory });
+  ok(h.includes('MEMORY') && h.includes('CHHOD RAHA') && h.includes('Entry 10:00 se pehle') && h.includes('2027-06-01') && h.includes('1 idea-type chhode'), 'memory card render');
+  ok(fs.readFileSync('./.github/workflows/agent.yml', 'utf8').includes('node agent.js memory'), 'workflow mein memory step'); }
+
 if (fails) { console.log(fails, 'agent test fail'); process.exit(1); }
 console.log('agent tests ok');
