@@ -1,0 +1,55 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Research agent · Strategy Lab</title>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#020406"><link rel="icon" href="/icon-192.png">
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--cy:#3ad7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.45 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}.cy{color:var(--cy)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--cy);font-size:14px}.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+main{max-width:980px;margin:0 auto;padding:12px;display:grid;gap:10px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:10px 12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+.kp{display:flex;flex-wrap:wrap;gap:8px 18px}.kp div small{display:block;color:var(--mut);font-size:9.5px;letter-spacing:.08em}.kp b{font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{cursor:pointer;border:1px solid var(--ln);border-radius:12px;padding:3px 10px;font-size:10.5px;color:var(--mut);background:#0b141a}
+.chip.on{color:var(--bg);background:var(--cy);border-color:var(--cy);font-weight:700}
+.idea{border:1px solid var(--ln);border-radius:6px;padding:9px 11px;background:#04090c;border-left:3px solid #3a4650}
+.idea.P{border-left-color:var(--g)}.idea.V{border-left-color:var(--or)}.idea.F{opacity:.8}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px}.st{font-size:10px;letter-spacing:.08em;font-weight:700}
+.lbl{color:var(--mut);font-size:9.5px;letter-spacing:.1em;margin-top:6px}
+code,pre{background:#0b141a;border:1px solid var(--ln);border-radius:4px;padding:4px 6px;font-size:10.5px;white-space:pre-wrap;word-break:break-all;margin:3px 0 0;display:block;color:#b9d6e4}
+ul.ck{list-style:none;margin:3px 0 0;padding:0}ul.ck li{font-size:11px}
+details summary{cursor:pointer;color:var(--mut);font-size:10.5px;margin-top:6px}
+</style></head><body>
+<header><div class="brand">🧪 RESEARCH AGENT<small>naye strategy ideas: kamzori → idea → code → review → test · paper-only</small></div>
+<nav><a href="/">STRATEGY LAB</a><a href="/flow">MARKET FLOW</a></nav><span id="upd" class="mut"></span></header>
+<main id="app"><div class="card mut">Load ho raha hai…</div></main>
+<script>
+const E=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),f=x=>x==null?'–':x;
+let flt=localStorage.agflt||'all',D=null;
+const ST={paper:['g','PAPER PAR','P'],cand:['g','CANDIDATE','P'],lock_fail:['rr','UNTOUCHED DIN FAIL','V'],val_fail:['or','VALIDATION FAIL','V'],wait:['or','LOCKBOX KA INTEZAAR','V'],queued:['cy','TEST KI LINE MEIN','V'],review_fail:['mut','REVIEW FAIL','F'],no_idea:['mut','KOI IDEA NAHI','F']};
+const VS={val:'t bar se kam',incub:'t bar se kam (near-miss)',rand:'random entries se behtar nahi',port:'portfolio fail',regime:'regime fail',fragile:'stability fail',cand:'pass'};
+function card(e){const s=ST[e.status]||['mut',e.status,'F'],sd=e.seed||{};
+ if(e.status==='no_idea')return`<div class="idea F"><div class="top"><span>Family <b>${E(sd.fam)}</b> <span class="mut">${E(sd.atoms)} · ${E(sd.ex)}</span></span><span class="st ${s[0]}">${s[1]}</span></div><div class="mut">${E(e.note)}</div></div>`;
+ const ck=(e.review||[]).map(c=>`<li>${c.ok?'<span class="g">✓</span>':'<span class="rr">✗</span>'} ${E(c.label)} <span class="mut">${E(c.value)}</span></li>`).join('');
+ const v=e.val,l=e.lock;
+ return`<div class="idea ${s[2]}"><div class="top"><span>Family <b>${E(sd.fam)}</b> <span class="mut">${E(sd.atoms)} · stop/target/hold ${E(sd.ex)} · screen t ${f(sd.t)}, ${f(sd.n)} trades</span></span><span class="st ${s[0]}">${s[1]}</span></div>
+ <div class="lbl">KAMZORI</div><div>${E(e.weak)}</div>
+ <div class="lbl">IDEA</div><div class="cy">${E(e.idea)}</div>
+ <div class="lbl">TEST RESULT</div><div>Screen: t ${f(e.screen?.t)} · ${f(e.screen?.n)} trades · ${f(e.screen?.net)} bps${v?`<br>Validation: <b class="${v.stage==='cand'?'g':'or'}">${E(VS[v.stage]||v.stage)}</b> · t ${f(v.t)} (bar ${f(v.z)}) · ${f(v.n)} trades · ${f(v.net)} bps`:e.status==='review_fail'?'<br><span class="mut">Review fail, isliye validation par test nahi hua (look bacha).</span>':''}${l?`<br>Untouched din: <b class="${l.ok?'g':'rr'}">${l.ok?'pass':'fail'}</b> · ${f(l.n)} trades · ${f(l.net)} bps · PF ${f(l.pf)}`:''}</div>
+ <details><summary>Code aur review (${(e.review||[]).filter(c=>c.ok).length}/${(e.review||[]).length} checks)</summary><pre>${E(e.code)}</pre><div class="mut" style="font-size:10.5px;margin-top:3px">Poora spec: ${E(e.spec?.atoms)} · ${E(e.spec?.ex)}</div><ul class="ck">${ck}</ul></details>
+ <div class="mut" style="font-size:10px;margin-top:4px">Cycle ${E(e.cycle)} · round ${f(e.round)} · ${E((e.at||'').slice(0,16).replace('T',' '))} UTC</div></div>`}
+function view(d){const log=[...(d.log||[])].reverse(),c=s=>log.filter(e=>e.status===s).length,on=d.cfg?.on,ds=d.disc||{};
+ const state=!on?'<b class="or">BAND</b> <span class="mut">(aapke haan ke baad chalu hoga)</span>':ds.phase!=='done'?`<b class="cy">INTEZAAR</b> <span class="mut">cycle ${E(ds.ver)} abhi ${E(ds.phase)} — agent cycle khatam hone ke baad chalta hai</span>`:'<b class="g">CHALU</b>';
+ const L={all:'Sab',pass:'Review pass',paper:'Paper par',fail:'Review fail'},keep=e=>flt==='all'||(flt==='pass'?e.review?.length&&e.review.every(x=>x.ok):flt==='paper'?['paper','cand'].includes(e.status):e.status==='review_fail'||e.status==='no_idea');
+ const rows=log.filter(keep);
+ return`<div class="card"><h2>Research agent</h2><div>${state}</div>
+ <div class="kp" style="margin-top:8px"><div><small>IDEAS</small><b>${log.filter(e=>e.status!=='no_idea').length}</b></div><div><small>REVIEW PASS</small><b>${log.filter(e=>e.review?.length&&e.review.every(x=>x.ok)).length}</b></div><div><small>VALIDATION PASS</small><b>${c('paper')+c('lock_fail')+c('cand')}</b></div><div><small>PAPER PAR</small><b class="g">${c('paper')}</b></div><div><small>ROUNDS</small><b>${f(d.state?.rounds||0)}</b></div><div><small>VALIDATION LOOKS</small><b>${f(d.valLooks)}</b></div></div>
+ <p class="mut" style="margin:8px 0 0">Agent sirf screen-period data dekh kar sochta hai. Validation ka bar discovery jaisa hi hai, aur har test ke saath sakht hota hai. Untouched din har family ke liye sirf ek baar khulte hain.${ds.ver&&ds.phase!=='done'&&ds.space?` Abhi cycle ${E(ds.ver)}: ${Math.round(ds.cursor/ds.space*100)}% screen hua.`:''}</p></div>
+ <div class="chips">${Object.entries(L).map(([k,n])=>`<span class="chip ${flt===k?'on':''}" onclick="flt=localStorage.agflt='${k}';draw()">${n}</span>`).join('')}</div>
+ ${rows.length?rows.map(card).join(''):`<div class="card mut">${log.length?'Is filter mein kuch nahi.':'Abhi koi idea nahi. Agent pehla round discovery cycle khatam hone ke baad chalayega.'}</div>`}`}
+function draw(){app.innerHTML=view(D)}
+async function load(){try{D=await fetch('/api/research').then(r=>r.json());if(D.error)throw new Error(D.error);draw();upd.textContent='updated '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}catch(e){app.innerHTML=`<div class="card rr">Load nahi hua: ${E(e.message)}</div>`}}
+load();setInterval(load,5*60e3);
+</script></body></html>

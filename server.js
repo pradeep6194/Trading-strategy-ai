@@ -5,6 +5,7 @@ import { handleOb } from './ob_view.js';
 import { handleFlow } from './flow.js';
 
 const page = fs.readFileSync(new URL('./index.html', import.meta.url));
+const AGENT_PAGE = fs.readFileSync(new URL('./agent.html', import.meta.url));
 // Phone par "Install app" ke liye (Pradeep 17 Dec): manifest + icons. Inme kuch nijee nahi, isliye login se pehle.
 const PWA = { '/manifest.webmanifest': ['application/manifest+json', 'manifest.webmanifest'], '/icon-192.png': ['image/png', 'icon-192.png'], '/icon-512.png': ['image/png', 'icon-512.png'] };
 for (const k in PWA) PWA[k][1] = fs.readFileSync(new URL('./' + PWA[k][1], import.meta.url));
@@ -44,6 +45,19 @@ http.createServer(async (req, res) => {
         health: Object.fromEntries(Object.entries(kv).filter(([k]) => k.startsWith('health_')).map(([k, v]) => [k.slice(7), v])),
         today: trades.reduce((sum, trade) => sum + Number(trade.net || 0), 0)
       });
+    }
+    // /research: research agent (agent.js) ke ideas — kamzori, idea, code, review, test result
+    const path = req.url.split('?')[0];
+    if (path === '/research') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); return res.end(AGENT_PAGE); }
+    if (path === '/api/research') {
+      const [kv, ds, strategies, { SPACE }] = await Promise.all([
+        sb.select('lab_kv', 'k=in.(agent_cfg,agent_state,agent_log,val_looks)&select=k,v'),
+        sb.select('lab_kv', 'k=eq.disc_state&select=ver:v->>ver,phase:v->>phase,cursor:v->cursor'),
+        sb.select('lab_strategies', 'id=like.agt_*&select=id,name,stage,verdict,paper'),
+        import('./discover.js')
+      ]);
+      const K = Object.fromEntries(kv.map(r => [r.k, r.v])), st = K.agent_state ? { ...K.agent_state, tested: undefined, seeded: (K.agent_state.seeded || []).length } : null;
+      return J(res, { cfg: K.agent_cfg || { on: false }, state: st, log: K.agent_log || [], valLooks: K.val_looks?.n ?? null, disc: ds[0] ? { ...ds[0], space: SPACE } : null, strategies });
     }
     // Ek cycle (jaise s4, o3) mein validation tak pahunchi har family: top 40 (t se) + har stage ki ginti
     const vm = req.url.match(/^\/api\/validated\/([a-z]\d{1,2})$/);

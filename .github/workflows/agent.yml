@@ -1,0 +1,46 @@
+name: research-agent
+# Research agent (agent.js): discovery cycle poora hone ke baad cycle ki families se naye ideas -> review -> validation -> untouched din.
+# Paper-only, koi broker order nahi. Agent tabhi kaam karta hai jab lab_kv 'agent_cfg'.on true ho aur disc_state.phase 'done' ho.
+# Abhi sirf haath se (workflow_dispatch). Chalu karna: neeche schedule jodo (har 3 ghante) + agent_cfg {on:true}.
+# discover.yml ke saath ek hi queue (concurrency group) mein: dono ek saath kabhi nahi chalte (famlock / val_looks ek hi jagah likhte hain).
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "kitne minute (default 25)"
+        required: false
+        default: "25"
+
+concurrency:
+  group: stock-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      BUDGET_MIN: ${{ github.event.inputs.minutes || '25' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Date key
+        id: dt
+        run: echo "d=$(date -u +%F-%H)" >> "$GITHUB_OUTPUT"
+      - name: Restore stock data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: stockdata
+          key: stockdata-${{ steps.dt.outputs.d }}
+          restore-keys: stockdata-
+      - run: node agent.js run
+      - run: node agent.js paper
+        if: always()

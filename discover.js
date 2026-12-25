@@ -2,7 +2,7 @@
 import{createHash}from'node:crypto';import{sb}from'./sb.js';import{load}from'./data.js';import{CFG}from'./config.js';import{sim,metrics,portfolio}from'./engine.js';import{mean,rng,normInv}from'./stats.js';import{regimes,regimeCheck}from'./regime.js';import{liveCheck}from'./live.js';
 const r1=x=>Math.round(x*10)/10,pick=(a,R)=>a[Math.floor(R()*a.length)];
 // Building blocks (daily bar i ke close tak ka data). Naya concept = yahan ek line.
-const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v,mom:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>1,
+export const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v,mom:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]>1,
  dip:(D,x,v,i)=>i>=v&&x.c[i]/x.c[i-v]-1<-.02*Math.sqrt(v/3),brk:(D,x,v,i)=>i>v&&x.c[i]>Math.max(...x.c.slice(i-v,i)),
  trend:(D,x,v,i)=>x.c[i]>x['sma'+v][i],mkt:(D,x,v,i)=>D.N.c[i]>D.N['sma'+v][i],vixdn:(D,x,v,i)=>D.V.c[i]<D.V.sma10[i],
  strong:(D,x,v,i)=>(x.c[i]-x.l[i])/(x.h[i]-x.l[i]||1)>=v,lowvol:(D,x,v,i)=>x.atr[i]/x.c[i]<v,up:(D,x,v,i)=>x.c[i]>x.o[i],
@@ -25,7 +25,7 @@ const A={gap:(D,x,v,i)=>x.o[i]/x.c[i-1]-1>=v,vol:(D,x,v,i)=>x.v[i]/x.vprev[i]>=v
  below:(D,x,v,i)=>x.c[i]<x['sma'+v][i],lowclose:(D,x,v,i)=>(x.c[i]-x.l[i])/(x.h[i]-x.l[i]||1)<=v,wr:(D,x,v,i)=>x.rng[i]>=v*x.atr[i],
  nup:(D,x,v,i)=>i>0&&D.N.c[i]/D.N.c[i-1]-1>=v,ndn:(D,x,v,i)=>i>0&&D.N.c[i]/D.N.c[i-1]-1<=-v,ext:(D,x,v,i)=>x.c[i]/x.sma20[i]-1>=v,
  outside:(D,x,v,i)=>i>0&&x.h[i]>x.h[i-1]&&x.l[i]<x.l[i-1],ll:(D,x,v,i)=>{if(i<v)return false;for(let j=i-v+1;j<i;j++)if(x.c[j]<=x.c[i])return false;return true}};
-const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,50],trend:[20,50,200],mkt:[50,200],vixdn:[10],strong:[.7],lowvol:[.02,.03],up:[0],
+export const PV={gap:[.01,.015,.025],vol:[1.5,2,3],mom:[63,126,252],dip:[3,5],brk:[20,50],trend:[20,50,200],mkt:[50,200],vixdn:[10],strong:[.7],lowvol:[.02,.03],up:[0],
  rsilo:[30,40],rsihi:[60,70],bbl:[1.5,2],inside:[0],nr:[4,7],hi52:[.95,.98],rs:[20,63],dn:[3,4],mktdn:[50,200],vixhi:[1.1,1.25],
  gapdn:[.01,.02],tom:[25,28],dow:[1,5],rsi2:[5,10],volcon:[.7,.8],crossup:[50,200],off52:[.6,.75],
  squeeze:[.6,.75],hl:[3,4],engulf:[0],fthru:[0],gapfill:[.005,.01],upstreak:[3,5],vixfall:[.05,.08],quiet:[.5,.7],
@@ -36,7 +36,7 @@ export const DISC_YEARS=10;
 // Har naya cycle validation looks badhata hai, to pass ka bar (t) aur sakht hota hai.
 // NEWK = sabse naye (v7) blocks, sirf test-discovery.js ki sanity jaanch ke liye.
 export const NEWK=new Set(['below','lowclose','wr','nup','ndn','ext','outside','ll']);
-const EX={stopATR:[1.5,2,3],targetATR:[2,3,5],hold:[5,10,20]};
+export const EX={stopATR:[1.5,2,3],targetATR:[2,3,5],hold:[5,10,20]};
 export const hash=sp=>createHash('sha1').update(JSON.stringify(sp)).digest('hex').slice(0,10);
 export const atomsOf=sp=>sp.atoms.map(a=>a.k+':'+a.v).join('|'),exOf=e=>`${e.stopATR}/${e.targetATR}/${e.hold}`;
 export function sample(R,w={}){const ks=Object.keys(A),n=R()<.3?2:3,at=[];
