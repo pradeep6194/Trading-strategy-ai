@@ -87,8 +87,8 @@ ok(poisoned === JSON.stringify(res), 'lockbox data badalne se agent ka output ba
 const srv = fs.readFileSync('./server.js', 'utf8'), idx = fs.readFileSync('./index.html', 'utf8'), pg = fs.readFileSync('./agent.html', 'utf8'), wf = fs.readFileSync('./.github/workflows/agent.yml', 'utf8'), dj = fs.readFileSync('./discover.js', 'utf8');
 ok(srv.includes("'/research'") && srv.includes("'/api/research'"), 'server route');
 ok(idx.includes("location.href='/research'"), 'index par Research button');
-ok(/concurrency:\s*\n\s*group: stock-\$\{\{ github.ref \}\}/.test(wf), 'agent workflow discover ke saath ek hi queue mein nahi');
-ok(!/^\s*schedule:/m.test(wf) || process.env.AGENT_SCHEDULED === '1', 'agent workflow abhi schedule par (sirf haath se chalna chahiye jab tak on na ho)');
+ok(/group: agent-/.test(wf), 'agent ki apni queue (discover ke runs na ruken)');
+{ const ag = fs.readFileSync('./agent.js', 'utf8'); ok(!/kvSet\('(val_looks|famlock|disc_state)'/.test(ag), 'agent discovery ki state (val_looks/famlock/disc_state) mein likhta hai'); }
 ok(dj.includes('export const A={gap:') && dj.includes("export const VER='s9'"), 'discover.js: sirf export joda, VER wahi');
 { const src = pg.slice(pg.indexOf('let flt='), pg.indexOf('function draw(')); ok(src.includes('function view(d)'), 'page view() nahi mila');
   const view = new Function('E', 'f', 'localStorage', src + 'return view;')(s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])), x => (x == null ? '–' : x), {});

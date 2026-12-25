@@ -6,7 +6,9 @@
 // 5) REVIEW: look-ahead (data kaat kar dobara gino), cost (gross >= 2x cost), overfit (kaafi trades bache, padosi threshold bhi chalein), duplicate.
 // 6) TEST: discover jaisa hi validation (Bonferroni t, random entries, portfolio, regime, stability). Har test ek "look": val_looks badhta hai,
 //    yaani bar sirf sakht hota hai. Pass = family ka untouched (lockbox) din EK hi baar; pass to Stocks > Active mein paper.
-// Agent tabhi chalta hai jab lab_kv 'agent_cfg'.on ho aur discovery cycle 'done' ho (chalte cycle ko kabhi nahi chhoota).
+// Agent tabhi chalta hai jab lab_kv 'agent_cfg'.on ho. Chalte cycle mein bhi: seeds = cycle ki ab tak screen ho chuki families (sirf padhta hai).
+// Cycle ki state, val_looks aur famlock mein kabhi nahi likhta: apne looks (agent_state.looks) aur family locks (agent_famlock) alag rakhta hai.
+// Bar = discovery ke looks + agent ke looks, yaani hamesha discovery ke bar se sakht.
 import { sb } from './sb.js';
 import { load, prep } from './data.js';
 import { CFG } from './config.js';
@@ -128,7 +130,7 @@ async function run() {
   const cfg = await kvGet('agent_cfg');
   if (!cfg?.on && !process.env.AGENT_FORCE) return console.log('agent band hai (lab_kv agent_cfg.on false)');
   const ds = await kvGet('disc_state');
-  if (!ds || ds.phase !== 'done') return console.log(`cycle ${ds?.ver} abhi ${ds?.phase}: agent cycle khatam hone ka intezaar karta hai`);
+  if (!ds?.best || !Object.keys(ds.best).length) return console.log('cycle mein abhi koi screen pass family nahi');
   if (ds.ver !== VER) return console.log(`disc_state ${ds.ver} hai, code ${VER}: seeds match nahi karenge, skip`);
   let st = (await kvGet('agent_state')) || {};
   if (st.cycle !== ds.ver) st = { cycle: ds.ver, seeded: [], rounds: st.rounds || 0, looks: st.looks || 0, tested: st.tested || [] };
@@ -136,8 +138,8 @@ async function run() {
   if (!seeds.length) { await kvSet('agent_state', { ...st, at: new Date().toISOString(), idle: 'is cycle ki saari families dekh li' }); return console.log('saare seeds ho gaye'); }
   const D = await load({ years: DISC_YEARS }), { N, lb } = span(D), R = rng(17), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 25) * 6e4;
   const log = (await kvGet('agent_log')) || [], tested = new Set(st.tested), leak = new Map(), round = ++st.rounds, now = () => new Date().toISOString();
-  let vl = (await kvGet('val_looks'))?.n || 0, looks = 0;
-  const FL = await kvGet('famlock'); // discover.js ki family registry; na mile to lockbox nahi kholte (migration discover ka kaam)
+  const vl = (await kvGet('val_looks'))?.n || 0; let looks = 0; // val_looks sirf padhte hain (discover ka counter)
+  const FL = (await kvGet('agent_famlock')) || {}, DFL = (await kvGet('famlock')) || {}; // agent ki apni family registry; discover wali sirf padhi
   for (const [fam, b] of seeds) {
     if (Date.now() - t0 > budget) break;
     const sp = specAt(b.i), seed = { fam, sp, t: b.t, n: b.n }, P = propose(D, seed), sd = { fam, atoms: atomsOf(sp), ex: exOf(sp.exit), ...P.info };
@@ -148,21 +150,21 @@ async function run() {
         spec: { atoms: atomsOf(idea.spec), ex: exOf(idea.spec.exit) }, review: rv.checks, screen: rv.screen, status: 'review_fail' };
       tested.add(rv.h);
       if (rv.ok && looks < AGENT.maxLooks) {
-        looks++; vl++; await kvSet('val_looks', { n: vl }); // har test ek look: aage ke cycles ka bar bhi sakht
-        const z = Math.max(2, normInv(0.05 / vl)), r = validate(D, idea.spec, z, R), m = r.m;
-        e.val = { stage: r.stage, t: r1(m.t), n: m.n, k: m.k, net: r1(m.netBps), z: r1(z), looks: vl };
+        looks++; const tot = vl + st.looks + looks; // har test ek look: bar = discovery + agent ke saare looks
+        const z = Math.max(2, normInv(0.05 / tot)), r = validate(D, idea.spec, z, R), m = r.m;
+        e.val = { stage: r.stage, t: r1(m.t), n: m.n, k: m.k, net: r1(m.netBps), z: r1(z), looks: tot };
         e.status = r.stage === 'cand' ? 'cand' : 'val_fail';
         if (r.stage === 'cand') {
           const f = famOf(idea.spec), lbFrom = D.cal[lb];
-          if (!FL || (FL[f] && lbFrom <= FL[f].end)) e.status = 'wait';
+          if ((FL[f] && lbFrom <= FL[f].end) || (DFL[f] && lbFrom <= DFL[f].end)) e.status = 'wait';
           else {
             const L = lockbox(D, idea.spec), sid = 'agt_' + rv.h, adv = advise({ stab: r.stab, vd: r.vd, ld: L.ld, lockOk: L.ok, reopen: addDays(D.cal[N - 1], 183) });
             e.lock = { ok: L.ok, n: L.L.n, k: L.L.k, net: r1(L.L.netBps), pf: r1(L.L.pf) }; e.status = L.ok ? 'paper' : 'lock_fail'; e.sid = sid;
-            FL[f] = { end: D.cal[N - 1], by: sid, ok: L.ok, looks: 1 }; await kvSet('famlock', FL);
+            FL[f] = { end: D.cal[N - 1], by: sid, ok: L.ok, looks: 1 }; await kvSet('agent_famlock', FL);
             const ck = (id, label, ok, value) => ({ id, label, ok, value });
             await sb.upsert('lab_strategies', [{ id: sid, name: 'Research agent: ' + fam + ' + ' + idea.rule, hypothesis: `${idea.weak} ${idea.idea} | ${atomsOf(idea.spec)} | stop/target/hold ${exOf(idea.spec.exit)} | ${ds.ver}`,
               stage: L.ok ? 'paper' : 'rejected', params: idea.spec, verdict: L.ok ? 'Research agent idea: validation + random + stability + untouched din pass. Forward paper.' : `Rejected: untouched din par fail. ${adv[0] || ''}`,
-              checks: [...rv.checks, ck('val', `Validation t ≥ ${r1(z)} (${vl} looks)`, true, `${r1(m.t)} · ${m.k} hafte`), ck('lock', 'Untouched din (family ka ek hi baar): net>0, PF≥1.1, 8+ hafte', L.ok, `${L.L.n} trades, ${Math.round(L.L.netBps)} bps, PF ${r1(L.L.pf)}`)],
+              checks: [...rv.checks, ck('val', `Validation t ≥ ${r1(z)} (${e.val.looks} looks)`, true, `${r1(m.t)} · ${m.k} hafte`), ck('lock', 'Untouched din (family ka ek hi baar): net>0, PF≥1.1, 8+ hafte', L.ok, `${L.L.n} trades, ${Math.round(L.L.netBps)} bps, PF ${r1(L.L.pf)}`)],
               wf: { n: m.n, netBps: r1(m.netBps), grossBps: r1(m.grossBps), costBps: r1(m.costBps), t: r1(m.t), pf: r1(m.pf), dd: r1(m.dd), win: r1(m.win), net: Math.round(m.net), curve: [], diag: r.vd, stab: r.stab, reg: r.reg, port: r.port, lockDiag: L.ld, lock: { n: L.L.n, netBps: r1(L.L.netBps), pf: r1(L.L.pf), port: portfolio(L.T) }, advice: adv },
               lockbox_from: lbFrom, lockbox_opened_at: now(), ...(L.ok ? { frozen_at: D.cal[N - 1] } : {}), updated_at: now() }], 'id');
           }
@@ -177,7 +179,7 @@ async function run() {
   st = { ...st, at: now(), looks: st.looks + looks, tested: [...tested].slice(-5000), idle: null };
   await kvSet('agent_log', log.slice(-AGENT.logMax));
   await kvSet('agent_state', st);
-  console.log('round', round, 'khatam:', looks, 'validation looks, val_looks', vl);
+  console.log('round', round, 'khatam:', looks, 'validation looks, cycle', ds.ver, ds.phase, 'cursor', ds.cursor);
 }
 // Agent ki paper strategies (agt_*): discover.js ka paper() inke blocks nahi jaanta, isliye yahan (same rule).
 async function paper() {

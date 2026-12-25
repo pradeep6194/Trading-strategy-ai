@@ -1,9 +1,14 @@
 name: research-agent
 # Research agent (agent.js): discovery cycle poora hone ke baad cycle ki families se naye ideas -> review -> validation -> untouched din.
-# Paper-only, koi broker order nahi. Agent tabhi kaam karta hai jab lab_kv 'agent_cfg'.on true ho aur disc_state.phase 'done' ho.
-# Abhi sirf haath se (workflow_dispatch). Chalu karna: neeche schedule jodo (har 3 ghante) + agent_cfg {on:true}.
-# discover.yml ke saath ek hi queue (concurrency group) mein: dono ek saath kabhi nahi chalte (famlock / val_looks ek hi jagah likhte hain).
+# Paper-only, koi broker order nahi. Agent tabhi kaam karta hai jab lab_kv 'agent_cfg'.on true ho (band karna: on false).
+# Chalu (Pradeep, 25 Dec): har 2 ghante, aur agent.js badalne par turant. Chalte cycle ke saath bhi: cycle ki state/val_looks/famlock
+# mein nahi likhta, isliye apni alag queue (discover ke runs ko nahi rokta).
 on:
+  schedule:
+    - cron: '35 */2 * * *'
+  push:
+    branches: [main]
+    paths: ['agent.js', '.github/workflows/agent.yml']
   workflow_dispatch:
     inputs:
       minutes:
@@ -12,7 +17,7 @@ on:
         default: "25"
 
 concurrency:
-  group: stock-${{ github.ref }}
+  group: agent-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
