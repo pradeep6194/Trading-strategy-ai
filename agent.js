@@ -15,7 +15,7 @@ import { CFG } from './config.js';
 import { sim, metrics, portfolio } from './engine.js';
 import { normInv, rng, mean } from './stats.js';
 import { liveCheck } from './live.js';
-import { A, PV, span, signals, validate, famOf, atomsOf, exOf, hash, diagnose, advise, DISC_YEARS, specAt, VER } from './discover.js';
+import { A, PV, EX, span, signals, validate, famOf, atomsOf, exOf, hash, diagnose, advise, DISC_YEARS, specAt, VER } from './discover.js';
 import { SECTOR } from './flow.js';
 import { mergeIdeas, ideaLessons, weightOf, normTrade, tradeLessons, tradeSteer, ageOut, MEM } from './memory.js';
 
@@ -160,6 +160,75 @@ export function lockbox(D, sp) {
   return { ok, L, T, ld: diagnose(D, sp, T, lb, N) };
 }
 
+// ───────────── Part 3+4 (25 Dec): exit ke ideas (trailing stop, time exit) aur VIX regime ke hisaab se alag exit ─────────────
+// Entry wahi (seed ke blocks), sirf exit badalta hai. Sab fixed grid se; data dekh kar naya number nahi.
+export const EXITS = { trail: [1.5, 2, 3], stale: [3, 5], vixTh: [14, 17, 20] };
+export const IDEA_VER = 'x1'; // naye idea-type aaye: purane seeds dobara (pehle test hue ideas dobara nahi)
+const XD = { trail: 'Trailing stop', stale: 'Time exit (munafa nahi to bahar)', regime: 'VIX regime: alag exit' };
+export const exTxt = e => exOf(e) + (e.trailATR ? ` · trail ${e.trailATR} ATR` : '') + (e.stale ? ` · ${e.stale} din mein munafa nahi to bahar` : '') + (e.vx ? ` · VIX > ${e.vx.th}: ${e.vx.stopATR}/${e.vx.targetATR}/${e.vx.hold}` : '');
+const whyMix = T => { const c = {}; for (const t of T) c[t.why] = (c[t.why] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${Math.round(n / T.length * 100)}%`).join(', '); };
+function exitSpec(sp, kind, v, alt) {
+  const e = { ...sp.exit }; if (kind === 'trail') e.trailATR = v; else if (kind === 'stale') e.stale = v; else e.vx = { th: v, ...alt };
+  return { atoms: sp.atoms, exit: e };
+}
+export function proposeExits(D, seed, mem = null) {
+  const { a0, mid } = span(D), sp = seed.sp, T = sim(D, signals(D, sp), sp.exit, a0, mid), base = metrics(T), out = [], skipped = [];
+  if (base.k < CFG.minWeeks || base.n < AGENT.minSeedTrades) return { ideas: [], skipped };
+  const mix = whyMix(T);
+  for (const kind of ['trail', 'stale']) {
+    if (sp.exit[kind === 'trail' ? 'trailATR' : 'stale']) continue;
+    const w = mem ? weightOf(mem.L, 'exit', kind, mem.steer) : { w: 1 }; if (w.skip) { skipped.push({ type: 'exit_' + kind, why: w.why }); continue; }
+    let best = null;
+    for (const v of EXITS[kind]) { if (kind === 'stale' && v >= sp.exit.hold) continue; const s2 = exitSpec(sp, kind, v), m = screenM(D, s2); if (screenOk(m) && m.t > base.t && (!best || m.t > best.m.t)) best = { v, s2, m }; }
+    if (best) out.push({ kind, f: 'exit', op: kind, v: best.v, spec: best.s2, estT: r1(best.m.t), score: best.m.t * w.w, mem: w.why || null,
+      weak: `Seed ke screen trades ka exit: ${mix}; t ${base.t}.`, idea: kind === 'trail' ? `Naya exit: trailing stop, entry ke baad ke sabse ooche high se ${best.v} ATR neeche.` : `Naya exit: ${best.v} din baad bhi munafe mein nahi to us din close par bahar.`,
+      rule: kind === 'trail' ? `trailing stop ${best.v} ATR` : `${best.v} din mein munafa nahi to bahar`, code: kind === 'trail' ? `exit.trailATR = ${best.v}` : `exit.stale = ${best.v}` });
+  }
+  // VIX regime: signal din VIX > th wale trades ka exit alag (EX grid se), baaki seed jaisa. Dono hisson mein kaafi trades chahiye.
+  const w = mem ? weightOf(mem.L, 'vixreg', 'exit', mem.steer) : { w: 1 };
+  if (w.skip) skipped.push({ type: 'vixreg_exit', why: w.why });
+  else if (!sp.exit.vx) {
+    let best = null;
+    for (const th of EXITS.vixTh) {
+      const hi = T.filter(t => D.V.c[t.ei - 1] > th).length; if (hi < 30 || T.length - hi < 30) continue;
+      for (const sa of EX.stopATR) for (const ta of EX.targetATR) for (const h of EX.hold) {
+        if (sa === sp.exit.stopATR && ta === sp.exit.targetATR && h === sp.exit.hold) continue;
+        const s2 = exitSpec(sp, 'regime', th, { stopATR: sa, targetATR: ta, hold: h }), m = screenM(D, s2); if (screenOk(m) && m.t > base.t && (!best || m.t > best.m.t)) best = { th, s2, m, hi };
+      }
+    }
+    if (best) { const x = best.s2.exit.vx; out.push({ kind: 'regime', f: 'vixreg', op: 'exit', v: best.th, spec: best.s2, estT: r1(best.m.t), score: best.m.t * w.w, mem: w.why || null,
+      weak: `Seed ke ${best.hi}/${T.length} screen trades VIX > ${best.th} wale din ke: ek hi exit dono haalat mein.`, idea: `VIX > ${best.th} wale din: stop ${x.stopATR} ATR, target ${x.targetATR} ATR, ${x.hold} din; baaki din seed ka exit.`,
+      rule: `VIX > ${best.th} par exit ${x.stopATR}/${x.targetATR}/${x.hold}`, code: `exit.vx = { th: ${best.th}, stopATR: ${x.stopATR}, targetATR: ${x.targetATR}, hold: ${x.hold} }` }); }
+  }
+  out.sort((a, b) => b.score - a.score);
+  return { ideas: out, skipped };
+}
+// Exit look-ahead: data din c par kaat kar sim; jo trades c se pehle band hue unka hisaab poore data wala hi hona chahiye.
+export function exitLeak(D, sp, nSym = 8) {
+  const syms = Object.keys(D.S).slice(0, nSym), N = D.cal.length, bars = x => x.c.map((_, i) => ({ o: x.o[i], h: x.h[i], l: x.l[i], c: x.c[i], v: x.v[i] }));
+  const Ds = { ...D, S: Object.fromEntries(syms.map(s => [s, D.S[s]])) }, full = sim(Ds, signals(Ds, sp), sp.exit, 260, N); let checked = 0;
+  for (const c of [Math.floor(N * 0.5), Math.floor(N * 0.75)]) {
+    const D2 = prep({ cal: D.cal.slice(0, c + 1), S: Object.fromEntries(syms.map(s => [s, bars(D.S[s]).slice(0, c + 1)])), N: bars(D.N).slice(0, c + 1), V: bars(D.V).slice(0, c + 1) });
+    const key = t => `${t.s}|${t.ei}|${t.xi}|${t.ex}|${t.why}`, A = full.filter(t => t.xi < c).map(key).sort();
+    const B = sim(D2, signals(D2, sp), sp.exit, 260, c + 1).filter(t => t.xi < c && t.why !== 'window').map(key).sort();
+    checked += A.length; if (JSON.stringify(A) !== JSON.stringify(B)) return { ok: false, at: D.cal[c] };
+  }
+  return { ok: true, checked };
+}
+export function reviewX(D, seed, idea, tested = new Set()) {
+  const ck = (id, label, ok, value) => ({ id, label, ok: !!ok, value }), sp = idea.spec, checks = [], h = hash(sp);
+  checks.push(ck('dsl', 'Exit sirf tay grid se (koi arbitrary code nahi)', idea.kind === 'regime' ? EXITS.vixTh.includes(idea.v) : (EXITS[idea.kind] || []).includes(idea.v), idea.code));
+  const lk = exitLeak(D, sp); checks.push(ck('leak', 'Look-ahead nahi: data kaat kar dobara gina, band trades same', lk.ok, lk.ok ? `${lk.checked} trades jaanche` : `badla: ${lk.at}`));
+  checks.push(ck('dup', 'Naya idea (pehle test nahi hua)', !tested.has(h), exTxt(sp.exit)));
+  const m = screenM(D, sp);
+  checks.push(ck('screen', `Screen par chala, ${CFG.minWeeks}+ alag hafte, aur seed (t ${seed.t}) se behtar`, screenOk(m) && m.k >= CFG.minWeeks && m.t > seed.t, `t ${r1(m.t)} · ${m.n} trades · ${m.k} hafte · ${r1(m.netBps)} bps`));
+  checks.push(ck('cost', 'Gross edge ≥ 2× cost', m.n > 0 && m.grossBps >= 2 * m.costBps, `${r1(m.grossBps)} vs ${r1(m.costBps)} bps`));
+  const g = idea.kind === 'regime' ? EXITS.vixTh : EXITS[idea.kind], j = g.indexOf(idea.v), nb = [g[j - 1], g[j + 1]].filter(x => x != null).map(v => {
+    const s2 = idea.kind === 'regime' ? { ...sp, exit: { ...sp.exit, vx: { ...sp.exit.vx, th: v } } } : exitSpec(seed.sp, idea.kind, v), mm = screenM(D, s2); return { v, ok: screenOk(mm) && mm.t > seed.t, t: r1(mm.t) }; });
+  checks.push(ck('plateau', 'Padosi value bhi seed se behtar (ek hi number par tika nahi)', nb.length && nb.every(x => x.ok), nb.map(x => `${x.v}: t ${x.t}`).join(' · ')));
+  return { ok: checks.every(c => c.ok), checks, screen: { n: m.n, t: r1(m.t), net: r1(m.netBps) }, h };
+}
+
 const kvGet = async k => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, kvSet = (k, v) => sb.upsert('lab_kv', [{ k, v }], 'k');
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 async function run() {
@@ -170,6 +239,7 @@ async function run() {
   if (ds.ver !== VER) return console.log(`disc_state ${ds.ver} hai, code ${VER}: seeds match nahi karenge, skip`);
   let st = (await kvGet('agent_state')) || {};
   if (st.cycle !== ds.ver) st = { cycle: ds.ver, seeded: [], rounds: st.rounds || 0, looks: st.looks || 0, tested: st.tested || [] };
+  if (st.ideaVer !== IDEA_VER) st = { ...st, seeded: [], ideaVer: IDEA_VER }; // naye idea-type: saare seeds dobara (tested wale ideas chhoot jaate hain)
   // Seeds: screen t se upar se, par kam trades wali families pehle hi chhodo (stored n). Kam hafton wali (ek-do events) propose() chhodta hai, ginti mein nahi.
   const seeds = Object.entries(ds.best).filter(([f, b]) => !st.seeded.includes(f) && b.n >= AGENT.minSeedTrades).sort((a, b) => b[1].t - a[1].t);
   if (!seeds.length) { await kvSet('agent_state', { ...st, at: new Date().toISOString(), idle: 'is cycle ki saari families dekh li' }); return console.log('saare seeds ho gaye'); }
@@ -187,12 +257,13 @@ async function run() {
     const sp = specAt(b.i), seed = { fam, sp, t: b.t, n: b.n }, P = propose(D, seed, mem), sd = { fam, atoms: atomsOf(sp), ex: exOf(sp.exit), ...P.info };
     if (P.thin) { thin++; st.seeded.push(fam); continue; }
     used++; seed.n = P.info.n; seed.t = P.info.t;
-    for (const x of P.skipped || []) applied.skipped.push({ fam, ...x });
+    const X = proposeExits(D, seed, mem); P.ideas = [...P.ideas, ...X.ideas].filter(i => !tested.has(hash(i.spec))); if (X.ideas.length) P.why = null;
+    for (const x of [...(P.skipped || []), ...X.skipped]) applied.skipped.push({ fam, ...x });
     if (!P.ideas.length) log.push({ id: 'n_' + hash(sp), at: now(), cycle: ds.ver, round, seed: sd, status: 'no_idea', note: P.why });
     for (const idea of P.ideas) {
       if (idea.mem) applied.boosted.push({ fam, type: idea.f + '_' + idea.op, why: idea.mem });
-      const rv = review(D, seed, idea, tested, leak), e = { id: rv.h, at: now(), cycle: ds.ver, round, seed: sd, f: idea.f, op: idea.op, v: idea.v, mem: idea.mem || null, weak: idea.weak, idea: idea.idea, rule: idea.rule, code: idea.code,
-        spec: { atoms: atomsOf(idea.spec), ex: exOf(idea.spec.exit) }, review: rv.checks, screen: rv.screen, status: 'review_fail' };
+      const rv = idea.kind ? reviewX(D, seed, idea, tested) : review(D, seed, idea, tested, leak), e = { id: rv.h, at: now(), cycle: ds.ver, round, seed: sd, f: idea.f, op: idea.op, v: idea.v, mem: idea.mem || null, weak: idea.weak, idea: idea.idea, rule: idea.rule, code: idea.code,
+        spec: { atoms: atomsOf(idea.spec), ex: exTxt(idea.spec.exit) }, review: rv.checks, screen: rv.screen, status: 'review_fail' };
       tested.add(rv.h);
       if (rv.ok && looks < AGENT.maxLooks) {
         looks++; const tot = vl + st.looks + looks; // har test ek look: bar = discovery + agent ke saare looks
@@ -207,7 +278,7 @@ async function run() {
             e.lock = { ok: L.ok, n: L.L.n, k: L.L.k, net: r1(L.L.netBps), pf: r1(L.L.pf) }; e.status = L.ok ? 'paper' : 'lock_fail'; e.sid = sid;
             FL[f] = { end: D.cal[N - 1], by: sid, ok: L.ok, looks: 1 }; await kvSet('agent_famlock', FL);
             const ck = (id, label, ok, value) => ({ id, label, ok, value });
-            await sb.upsert('lab_strategies', [{ id: sid, name: 'Research agent: ' + fam + ' + ' + idea.rule, hypothesis: `${idea.weak} ${idea.idea} | ${atomsOf(idea.spec)} | stop/target/hold ${exOf(idea.spec.exit)} | ${ds.ver}`,
+            await sb.upsert('lab_strategies', [{ id: sid, name: 'Research agent: ' + fam + ' + ' + idea.rule, hypothesis: `${idea.weak} ${idea.idea} | ${atomsOf(idea.spec)} | stop/target/hold ${exTxt(idea.spec.exit)} | ${ds.ver}`,
               stage: L.ok ? 'paper' : 'rejected', params: idea.spec, verdict: L.ok ? 'Research agent idea: validation + random + stability + untouched din pass. Forward paper.' : `Rejected: untouched din par fail. ${adv[0] || ''}`,
               checks: [...rv.checks, ck('val', `Validation t ≥ ${r1(z)} (${e.val.looks} looks)`, true, `${r1(m.t)} · ${m.k} hafte`), ck('lock', 'Untouched din (family ka ek hi baar): net>0, PF≥1.1, 8+ hafte', L.ok, `${L.L.n} trades, ${Math.round(L.L.netBps)} bps, PF ${r1(L.L.pf)}`)],
               wf: { n: m.n, netBps: r1(m.netBps), grossBps: r1(m.grossBps), costBps: r1(m.costBps), t: r1(m.t), pf: r1(m.pf), dd: r1(m.dd), win: r1(m.win), net: Math.round(m.net), curve: [], diag: r.vd, stab: r.stab, reg: r.reg, port: r.port, lockDiag: L.ld, lock: { n: L.L.n, netBps: r1(L.L.netBps), pf: r1(L.L.pf), port: portfolio(L.T) }, advice: adv },

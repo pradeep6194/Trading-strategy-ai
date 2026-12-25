@@ -1,13 +1,24 @@
 import{CFG}from'./config.js';import{cost}from'./costs.js';import{mean,sd}from'./stats.js';
 // Window [from,to). Stop pehle (conservative), gap pe open price fill, notional-based sizing, cost-vs-move filter.
-export function sim(D,sigs,p,from,to){const T=[];
+// Optional (research agent): p.trailATR = trailing stop (entry ke baad ke sabse ooche high se itne ATR neeche; kal tak ke high se, aaj ke low par),
+// p.stale = itne din baad bhi munafe mein nahi to close par bahar, p.vx = {th, stopATR, targetATR, hold}: signal din VIX > th ho to ye exit.
+// Teeno na hon to purana rasta bilkul wahi (discover cycle ke results nahi badalte; test-exits.js).
+export function sim(D,sigs,p0,from,to){const T=[];
  for(const s in sigs){const x=D.S[s],g=sigs[s];
   for(let i=Math.max(from,1);i<to-1;i++){if(!g[i]||!(x.atr[i]>0)||(x.elig&&!x.elig[i]))continue;
+   const p=p0.vx&&D.V.c[i]>p0.vx.th?{...p0,...p0.vx,vx:undefined}:p0;
    const e=x.o[i+1],a=x.atr[i],stop=e-p.stopATR*a,tgt=e+p.targetATR*a;if(!(stop>0))continue;
    const q=Math.floor(Math.min(CFG.capital*CFG.riskPct/100/(e-stop),CFG.capital*CFG.maxNotionalPct/100/e));if(q<1)continue;
    if(Math.min(p.targetATR,3)*a/e*1e4<CFG.gates.moveMult*cost(e,e,q)/(e*q)*1e4)continue;
    let j=i+1,ex=null,why;
-   for(;j<to;j++){if(x.l[j]<=stop){ex=Math.min(x.o[j],stop);why='stop';break}
+   if(p.trailATR||p.stale){let hi=-Infinity;
+    for(;j<to;j++){const ts=hi>-Infinity&&p.trailATR?hi-p.trailATR*a:-Infinity,st=Math.max(stop,ts);
+     if(x.l[j]<=st){ex=Math.min(x.o[j],st);why=st>stop?'trail':'stop';break}
+     if(x.h[j]>=tgt){ex=Math.max(x.o[j],tgt);why='target';break}
+     if(j-i>=p.hold){ex=x.c[j];why='time';break}
+     if(p.stale&&j-i>=p.stale&&x.c[j]<=e){ex=x.c[j];why='stale';break}
+     hi=Math.max(hi,x.h[j])}}
+   else for(;j<to;j++){if(x.l[j]<=stop){ex=Math.min(x.o[j],stop);why='stop';break}
     if(x.h[j]>=tgt){ex=Math.max(x.o[j],tgt);why='target';break}
     if(j-i>=p.hold){ex=x.c[j];why='time';break}}
    if(ex===null){j=to-1;ex=x.c[j];why='window'}
