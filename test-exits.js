@@ -41,4 +41,8 @@ t('trend wale data par: mom seed ko trailing stop idea, review ke 6 checks chalt
   const seed = { sp: s2, t: Math.round(m.t * 10) / 10, n: m.n }, P = proposeExits(D2, seed); assert.ok(P.ideas.length >= 1);
   const rv = reviewX(D2, seed, P.ideas[0]); assert.ok(rv.checks.find(c => c.id === 'leak').ok); assert.ok(rv.checks.find(c => c.id === 'screen').ok); assert.equal(reviewX(D2, seed, P.ideas[0], new Set([rv.h])).checks.find(c => c.id === 'dup').ok, false);
 });
+t('exit look-ahead: universe ke tradeable din (elig) bhi wahi rehte (asli data par false alarm nahi)', () => {
+  const R3 = rng(9), E = {}; for (const s in D.S) { E[s] = D.S[s].elig; D.S[s].elig = Uint8Array.from(D.S[s].c, () => (R3() < 0.6 ? 1 : 0)); }
+  try { const r = exitLeak(D, { atoms: sp.atoms, exit: { ...sp.exit, trailATR: 2 } }); assert.ok(r.ok && r.checked > 0, JSON.stringify(r)); } finally { for (const s in D.S) D.S[s].elig = E[s]; }
+});
 console.log(`test-exits: ${n} checks pass`);

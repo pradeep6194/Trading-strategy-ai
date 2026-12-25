@@ -209,6 +209,7 @@ export function exitLeak(D, sp, nSym = 8) {
   const Ds = { ...D, S: Object.fromEntries(syms.map(s => [s, D.S[s]])) }, full = sim(Ds, signals(Ds, sp), sp.exit, 260, N); let checked = 0;
   for (const c of [Math.floor(N * 0.5), Math.floor(N * 0.75)]) {
     const D2 = prep({ cal: D.cal.slice(0, c + 1), S: Object.fromEntries(syms.map(s => [s, bars(D.S[s]).slice(0, c + 1)])), N: bars(D.N).slice(0, c + 1), V: bars(D.V).slice(0, c + 1) });
+    for (const s of syms) if (D.S[s].elig) D2.S[s].elig = D.S[s].elig.slice(0, c + 1); // tradeable din poore universe se tay (kal tak ka turnover): wahi rakho, warna 8 stocks mein sab tradeable lagte
     const key = t => `${t.s}|${t.ei}|${t.xi}|${t.ex}|${t.why}`, A = full.filter(t => t.xi < c).map(key).sort();
     const B = sim(D2, signals(D2, sp), sp.exit, 260, c + 1).filter(t => t.xi < c && t.why !== 'window').map(key).sort();
     checked += A.length; if (JSON.stringify(A) !== JSON.stringify(B)) return { ok: false, at: D.cal[c] };
