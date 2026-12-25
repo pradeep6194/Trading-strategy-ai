@@ -1,7 +1,7 @@
 // Intraday research agent (intra.js) ki jaanch: PICK replay mein look-ahead nahi, 5-min candles sahi, live formula hi chalta hai,
 // untouched window ke din kabhi ginti mein nahi, lessons ka clustered t, history search ka screen/validate, paper ka lock ek hi baar.
 import assert from 'node:assert/strict';
-import { pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
+import { promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
 import { analyze, rankAll } from './flow.js';
 import { CONDS } from './memory.js';
 import { rng } from './stats.js';
@@ -112,4 +112,30 @@ t('PCR: din ke aakhri OI, sabse paas wali expiry, expiry din nahi; trade ko pich
   assert.equal(PCR_CONDS[0].f({ c: { pcr: 1.5 } }), true); assert.equal(PCR_CONDS[1].f({ c: {} }), null);
 });
 t('replay speed: 200 stocks ka din kuch second mein', () => { const t0 = Date.now(); replayDay(fakeDay(8, 200)); const ms = Date.now() - t0; assert.ok(ms < 15000, ms + ' ms'); console.log('  200 stocks ka ek din:', ms, 'ms'); });
+t('kadi 2: variant promote: history+paper saath = ok, paper khilaaf = nahi; lesson confirmed = ok', () => {
+  const U = '2026-06-25', H = hist({ eff: -0.6, days: 220 }).map((x) => ({ ...x, out: x.out + 0.15 })), B = searchHistory(H, null, U), x = B.passed.find((y) => y.id === 'late');
+  assert.ok(x, 'late pakka hona chahiye');
+  const good = { ...x, lock: { at: 'T', holds: true, paper: { nIn: 40, nOut: 60, avgIn: -0.5, avgOut: 0.2 } } }, bad = { ...x, lock: { at: 'T', holds: false, paper: { nIn: 40, nOut: 60, avgIn: 0.4, avgOut: -0.1 } } };
+  const P1 = promoteCheck({ search: { ...B, passed: [good] } }, H, null, U)[0], P2 = promoteCheck({ search: { ...B, passed: [bad] } }, H, null, U)[0], P3 = promoteCheck({ search: { ...B, passed: [x] } }, H, null, U)[0];
+  assert.equal(P1.ok, true, JSON.stringify(P1.hist)); assert.equal(P2.ok, false); assert.equal(P3.ok, false, 'paper abhi dekha nahi = nahi');
+  assert.ok(P1.hist.n >= 100 && P1.hist.mean > 0);
+  const C = checkLessons(H, LES, null, U), L = promoteCheck({ check: C, search: { cut: null, passed: [] } }, H, null, U); assert.equal(L.length, 1); assert.equal(L[0].src, 'lesson'); assert.equal(L[0].ok, true);
+  assert.match(sidOf(P1.key), /^int_pick_bearish_late_avoid$/);
+  const none = promoteCheck({ check: checkLessons(hist({ eff: -0.6, days: 220 }).map((y) => ({ ...y, out: y.out - 0.5 })), LES, null, U), search: { passed: [] } }, hist({ eff: -0.6, days: 220 }).map((y) => ({ ...y, out: y.out - 0.5 })), null, U);
+  assert.ok(none.every((v) => !v.ok), 'variant khud ghaate mein = paper nahi');
+});
+t('kadi 2: forward paper sirf freeze ke baad, filter ke saath; untouched/paper din history mein nahi', () => {
+  const paper = hist({ eff: -0.5, days: 12, per: 30, from: '2026-12-09', seed: 41 }).map((x) => ({ ...x, g: 'Order flow · PICK-BEARISH', id: 'flow:' + x.d + x.sym })), v = { g: 'PICK-BEARISH', id: 'late', kind: 'avoid' };
+  const F = forwardOf(v, paper, null, '2026-12-15'); assert.ok(F.length > 0 && F.every((t) => t.d > '2026-12-15' && t.c.min < 780));
+  const late = CONDS.find((c) => c.id === 'late'); assert.equal(keepOf(late, 'avoid')({ c: { min: 800 } }), false); assert.equal(keepOf(late, 'prefer')({ c: { min: 800 } }), true); assert.equal(keepOf(late, 'avoid')({ c: {} }), null);
+  const m = meanT([{ d: 'a', out: 1 }, { d: 'a', out: 1 }, { d: 'b', out: -1 }]); assert.equal(m.n, 3); assert.equal(m.days, 2);
+});
+const { intraSteer } = await import('./agent.js');
+t('kadi 1: sirf saabit (confirmed / 60-40 + paper saath) daily haalatein agent ke idea-type ko aage karti hain', () => {
+  const F = { vix: { d: 'India VIX', u: '', g: [12, 15, 20] } };
+  const I = { check: { items: [{ id: 'vix_gt_20', status: 'confirmed', from: 'Order flow · PICK-BEARISH', lesson: 'India VIX > 20', hist: { t: -3 } }, { id: 'vix_lt_12', status: 'not_confirmed' }, { id: 'late', status: 'confirmed' }] },
+    search: { passed: [{ id: 'vix_lt_15', kind: 'prefer', g: 'PICK-BULLISH', d: 'x', lock: { holds: true } }, { id: 'vix_gt_15', kind: 'avoid', g: 'PICK-BULLISH', d: 'y', lock: { holds: false } }] } };
+  const S = intraSteer(I, F); assert.deepEqual(Object.keys(S).sort(), ['vix_lt']); assert.match(S.vix_lt, /purane 1-min/);
+  assert.deepEqual(intraSteer(null, F), {});
+});
 console.log(`test-intra: ${n} checks pass`, INTRA.ver);

@@ -229,6 +229,15 @@ export function reviewX(D, seed, idea, tested = new Set()) {
   return { ok: checks.every(c => c.ok), checks, screen: { n: m.n, t: r1(m.t), net: r1(m.netBps) }, h };
 }
 
+// Kadi 1: paper ke lessons + intraday history ki pakki haalatein -> agent ke ideas ka kram (sirf x1.3 pehle aazmana; validation wahi).
+// Sirf wo jo purane (untouched se pehle ke) data par saabit hue: paper ka lesson 'confirmed', ya history 60/40 pass + untouched paper par saath.
+// Sirf daily FEAT wali haalatein (jaise "VIX > 20") agent ke daily idea-type par map hoti hain; samay/VWAP wali intraday PICK variant banti hain (intra.js).
+export function intraSteer(I, F = FEAT) {
+  const S = {}, put = (id, flip, why) => { const m = /^([a-z0-9]+)_(gt|lt)_(-?[\d.]+)$/.exec(id || ''); if (!m || !F[m[1]]) return; const op = flip ? (m[2] === 'gt' ? 'lt' : 'gt') : m[2], k = m[1] + '_' + op; if (!S[k]) S[k] = why; };
+  for (const x of I?.check?.items || []) if (x.status === 'confirmed') put(x.id, true, `paper ka lesson purane 1-min data par bhi: ${x.from} "${x.lesson}" (t ${x.hist?.t})`);
+  for (const x of I?.search?.passed || []) if (x.lock?.holds) put(x.id, x.kind === 'avoid', `intraday history (60/40 + untouched paper): ${x.g} "${x.d}" ${x.kind === 'avoid' ? 'bura' : 'accha'}`);
+  return S;
+}
 const kvGet = async k => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, kvSet = (k, v) => sb.upsert('lab_kv', [{ k, v }], 'k');
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 async function run() {
@@ -247,8 +256,8 @@ async function run() {
   const log = (await kvGet('agent_log')) || [], tested = new Set(st.tested), leak = new Map(), round = ++st.rounds, now = () => new Date().toISOString();
   // Memory: pichhle saare tested ideas (validation tak; untouched din ka koi number nahi) + paper trades (sirf untouched window se pehle ke din)
   const memI = (await kvGet('agent_mem_i')) || { ideas: [] }, memT = (await kvGet('agent_mem_t')) || { trades: [] };
-  const L = ideaLessons(mergeIdeas(memI.ideas, log), FEAT), SR = tradeSteer(memT.trades, FEAT, D.cal[lb]), mem = { L, steer: SR.steer };
-  const applied = { round, at: now(), skipped: [], boosted: [], steerFrom: SR.used };
+  const IS = intraSteer(await kvGet('intra_lessons')), L = ideaLessons(mergeIdeas(memI.ideas, log), FEAT), SR = tradeSteer(memT.trades, FEAT, D.cal[lb]), mem = { L, steer: { ...IS, ...SR.steer } };
+  const applied = { round, at: now(), skipped: [], boosted: [], steerFrom: SR.used, intraSteer: Object.keys(IS) };
   const vl = (await kvGet('val_looks'))?.n || 0; let looks = 0; // val_looks sirf padhte hain (discover ka counter)
   const FL = (await kvGet('agent_famlock')) || {}, DFL = (await kvGet('famlock')) || {}; // agent ki apni family registry; discover wali sirf padhi
   let used = 0, thin = 0;

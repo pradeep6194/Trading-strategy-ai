@@ -126,7 +126,7 @@ const okN = (x) => x.nIn >= INTRA.minN && x.nOut >= INTRA.minN && x.days >= INTR
 export function checkLessons(hist, lessons, FEAT, U) {
   const H = hist.filter((t) => t.d < U && fin(t.out)), conds = condsFor(FEAT), k = Math.max(1, lessons.length), bar = r2(Math.max(2.5, normInv(0.05 / k)));
   const out = lessons.map((L) => {
-    const base = { lesson: L.d, from: L.g, proxy: /^Churn/.test(L.g), live: { nIn: L.nIn, avgIn: L.avgIn, avgOut: L.avgOut, t: L.t, days: L.days, u: L.u } };
+    const base = { id: L.id, lesson: L.d, from: L.g, proxy: /^Churn/.test(L.g), live: { nIn: L.nIn, avgIn: L.avgIn, avgOut: L.avgOut, t: L.t, days: L.days, u: L.u } };
     const c = conds.find((x) => x.id === L.id), g = groupOf(L.g);
     if (!c || !g) return { ...base, status: 'cant', why: !g ? 'is group ka purana replay nahi (sirf PICK)' : 'purane data mein ye cheez nahi hai (OI / order book / value area / gamma)' };
     const s = statOf(c, H.filter((t) => t.g === g), g);
@@ -172,6 +172,34 @@ export function heldOutLook(passed, paper, FEAT, locks = {}, now = new Date().to
   }
   return { locks: L, opened };
 }
+
+// ───────────── Kadi 2: pakki haalat -> PICK ka filter wala variant -> Stocks > Active mein paper trial ─────────────
+// Variant = PICK paper record ke wahi trades jinme filter laagu (avoid: haalat NAHI thi; prefer: haalat thi). Koi naya order/engine nahi.
+// Pass ke do raste, dono mein paper (untouched) din par validation NAHI hota:
+//  history: 60% par mili, 40% par pakki, uske baad untouched paper ek baar dekha (lock) aur wahan bhi saath diya.
+//  lesson : paper ka lesson (paper din se aaya) purane data par confirmed; isliye paper din par dobara nahi jaancha.
+// Dono ke liye variant ka apna average purane data par > 0 aur din-wise t >= 2 (kam se kam 100 trades). Paper trial freeze din ke BAAD ke trades se.
+export const PROMO = { minN: 100, minT: 2 };
+export const keepOf = (c, kind) => (t) => { const r = c.f(t); return r == null ? null : kind === 'prefer' ? r === true : r === false; };
+export function meanT(a) { const n = a.length; if (n < 2) return { n, mean: n ? a[0].out : 0, t: 0 }; const m = mean(a.map((t) => t.out)), D = new Map();
+  for (const t of a) D.set(t.d, (D.get(t.d) || 0) + t.out - m); let v = 0; for (const x of D.values()) v += x * x; return { n, mean: r2(m), t: r2(v > 0 ? (m * n) / Math.sqrt(v) : 0), days: D.size }; }
+export function promoteCheck({ check, search }, hist, FEAT, U) {
+  const conds = condsFor(FEAT), H = hist.filter((t) => t.d < U && fin(t.out) && t.g), out = [], cut = search?.cut;
+  const one = (src, g, id, kind, from, extra) => {
+    const c = conds.find((y) => y.id === id); if (!c || !g) return;
+    const k = keepOf(c, kind), a = H.filter((t) => t.g === g && (!from || t.d >= from) && k(t) === true), st = meanT(a), ok = st.n >= PROMO.minN && st.mean > 0 && st.t >= PROMO.minT;
+    out.push({ key: `${g}|${id}|${kind}`, g, id, d: c.d, kind, src, hist: st, ok, ...extra });
+  };
+  for (const x of search?.passed || []) { const L = x.lock, pv = L ? (x.kind === 'avoid' ? { n: L.paper.nOut, mean: L.paper.avgOut } : { n: L.paper.nIn, mean: L.paper.avgIn }) : null;
+    one('history', x.g, x.id, x.kind, cut, { paperLook: L ? { at: L.at, holds: L.holds, ...pv } : null });
+    const o = out[out.length - 1]; if (o && o.key === `${x.g}|${x.id}|${x.kind}`) o.ok = o.ok && !!L?.holds && pv.n >= MEM.minN && pv.mean > 0; }
+  for (const x of check?.items || []) if (x.status === 'confirmed') one('lesson', groupOf(x.from), x.id, 'avoid', null, { lesson: x.lesson, from: x.from });
+  const seen = new Set(); return out.filter((x) => { if (seen.has(x.key)) return false; seen.add(x.key); return true; });
+}
+export const sidOf = (key) => 'int_' + key.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
+// forward paper: freeze din ke baad ke PICK paper trades (memory ke normTrade record), variant filter ke saath
+export function forwardOf(v, trades, FEAT, frozen) { const c = condsFor(FEAT).find((y) => y.id === v.id), k = keepOf(c, v.kind);
+  return trades.filter((t) => groupOf(t.g) === v.g && t.d > frozen && fin(t.out) && k(t) === true).sort((a, b) => (a.d < b.d ? -1 : 1)); }
 
 // ───────────── cache / network (GitHub Actions) ─────────────
 const rdz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f))), wrz = (f, o) => { fs.writeFileSync(f + '.tmp', zlib.gzipSync(JSON.stringify(o))); fs.renameSync(f + '.tmp', f); };
@@ -280,12 +308,41 @@ async function lessons() {
   const G = {}; for (const t of hist) { const g = (G[t.g] ??= { g: t.g, n: 0, sum: 0, win: 0 }); g.n++; g.sum += t.out; g.win += t.out > 0 ? 1 : 0; }
   const days = [...new Set(hist.map((t) => t.d))].sort();
   await kvSet(sb, 'intra_state', { locks: C.locks, at: new Date().toISOString() });
+  const promo = await promote(sb, promoteCheck({ check: A, search: { ...B, passed: B.passed } }, hist, F, U), memT.filter((t) => t.src === 'flow').map((t) => ({ ...t, c: { ...t.c, pcr: pcrBefore(P, pd, t.d) } })), F);
   await kvSet(sb, 'intra_lessons', { at: new Date().toISOString(), ver: INTRA.ver, U, from: days[0], to: days[days.length - 1], days: days.length, trades: hist.length,
     groups: Object.values(G).map((g) => ({ g: g.g, n: g.n, avg: r2(g.sum / g.n), win: Math.round((g.win / g.n) * 100) })), daily: !!D, pcrDays: pd.length, pcrFrom: pd[0] || null,
     note: 'Live PICK formula ka replay, 1-min data, OI hissa 0 (purana stock OI nahi). Entry agle minute ke open par, 15:15 band, futures 1 lot kharcha.',
-    check: A, search: { ...B, passed: B.passed.slice(0, 20) }, opened: C.opened });
+    check: A, search: { ...B, passed: B.passed.slice(0, 20) }, opened: C.opened, promo });
   console.log('intra lessons:', hist.length, 'trades,', days.length, 'din; live lessons', A.items.map((x) => `${x.from}/${x.lesson}: ${x.status}${x.hist ? ' t ' + x.hist.t : ''}`).join(' · '));
   console.log('history search:', B.screened, 'jaanch,', B.tested, 'screen se aage,', B.passed.length, 'pakki (bar', B.bar + ');', C.opened.length, 'ne untouched paper dekha');
+}
+// pass hue variant -> lab_strategies (stage paper, Stocks > Active), forward paper har run par; liveCheck fail = paused (wapas nahi aata)
+async function promote(sb, cands, flowT, FEAT) {
+  const { liveCheck } = await import('./live.js'), now = new Date().toISOString(), today = now.slice(0, 10), res = [];
+  const old = Object.fromEntries((await sb.select('lab_strategies', 'id=like.int_*&select=id,stage,frozen_at,wf')).map((r) => [r.id, r]));
+  for (const v of cands) {
+    const sid = sidOf(v.key), o = old[sid];
+    if (!v.ok && !o) { res.push({ sid, key: v.key, ok: false, src: v.src, hist: v.hist, paperLook: v.paperLook || null }); continue; }
+    const frozen = o?.frozen_at || today, F = forwardOf(v, flowT, FEAT, frozen), m = meanT(F), wins = F.filter((t) => t.out > 0).length;
+    const lc = liveCheck(F.map((t) => t.out), { mean: v.hist.mean, dd: 0 }, 0), stage = o?.stage === 'paused' || lc.pause ? 'paused' : 'paper';
+    const ck = (id, label, ok, value) => ({ id, label, ok, value });
+    const row = { id: sid, name: `Intraday: ${v.g} + ${v.kind === 'avoid' ? 'chhodo jab' : 'sirf jab'} "${v.d}"`, stage, frozen_at: frozen, params: { kind: 'intra_pick_variant', g: v.g, cond: v.id, mode: v.kind },
+      hypothesis: `Market Flow ka ${v.g} paper record, sirf wo trades jinme ${v.kind === 'avoid' ? 'ye haalat NAHI thi' : 'ye haalat thi'}: "${v.d}". Naya order/engine nahi; paper trial ${frozen} ke baad ke trades se. Units: R (risk ke hisse).`,
+      verdict: stage === 'paused' ? 'Paper fail: ' + lc.why : v.src === 'lesson' ? 'Paper ka lesson purane 1-min data par confirmed; ab aage ke paper trades par trial.' : 'Purane data par 60/40 pass + untouched paper par ek baar saath diya; ab aage ke paper trades par trial.',
+      checks: [ck('hist', `Purana data (${v.src === 'history' ? 'baad wala 40%' : 'poora, untouched se pehle'}): avg R > 0, din-wise t ≥ ${PROMO.minT}, ${PROMO.minN}+ trades`, v.ok || !!o, `${v.hist.n} trades · avg ${v.hist.mean}R · t ${v.hist.t}`),
+        ...(v.paperLook ? [ck('lock', 'Untouched paper (ek hi baar): variant avg > 0 aur haalat ka asar wahi', !!v.paperLook.holds && v.paperLook.mean > 0, `${v.paperLook.n} trades · avg ${v.paperLook.mean}R`)] : [])],
+      wf: { n: v.hist.n, t: v.hist.t, avgR: v.hist.mean, curve: [] },
+      paper: { n: m.n, avgR: m.mean, t: m.t, win: m.n ? Math.round((wins / m.n) * 100) : null, live: lc, unit: 'R' }, updated_at: now };
+    await sb.upsert('lab_strategies', [row], 'id');
+    // trades detail page ke liye (source 'intra': roz ke paper P&L / memory mein dobara nahi gine jaate)
+    const ids = F.map((t) => String(t.id).replace(/^flow:/, '')).filter(Boolean);
+    for (let i = 0; i < ids.length; i += 100) {
+      const rows = await sb.select('flow_trades', `id=in.(${ids.slice(i, i + 100).map((x) => '"' + x + '"').join(',')})&select=id,d,sym,side,entry,exit,qty,net,reason,exit_at`);
+      if (rows.length) await sb.upsert('lab_trades', rows.map((x) => ({ key: `${sid}|${x.id}`, strategy_id: sid, symbol: x.sym, entry_at: x.d, exit_at: String(x.exit_at || x.d).slice(0, 10), entry: x.entry, exit: x.exit, qty: x.qty, gross: null, cost: null, net: x.net, reason: `${x.side} · ${x.reason}`, source: 'intra' })), 'key');
+    }
+    res.push({ sid, key: v.key, ok: true, stage, src: v.src, frozen, hist: v.hist, paper: { n: m.n, avgR: m.mean } });
+  }
+  return res;
 }
 if (process.argv[1]?.split('/').pop() === 'intra.js') {
   const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { fetch: fetchAll, replay: replayAll, lessons }[cmd];
