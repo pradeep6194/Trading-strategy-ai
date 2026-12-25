@@ -1,0 +1,325 @@
+// jarvis.js — /jarvis page: ek command ("BANKNIFTY 15m", "RELIANCE 5m", "movers", "research") -> ek report.
+// Coordinator ki tarah: site ke apne hisse (specialist) se data leta hai, naya signal nahi banata:
+//   MARKET   = /api/orderflow (us timeframe ki candles, VWAP, key levels, footprint delta, conviction line)
+//   STRATEGY = /api/setups (breakout / reversal ka status) + /api/summary (paper strategies) + /api/open (khule paper trade)
+//   RESEARCH = /api/movers (aaj ki range ka andaza) + /api/research (research agent, discovery cycle)
+//   RISK     = upar ke levels se stop / target / R:R, aur data kitna taaza hai
+// ACTION hamesha NO_ORDER: koi order nahi, koi broker nahi. Bias / confidence sirf hisson ka milaan hai, backtest se pakki jeet nahi.
+// Groq (optional, GROQ_API_KEY Render env mein): (1) tay command na samjhe to sawaal ko command mein badalna, (2) report ke numbers se
+// chhota Hinglish saar. Saare number sirf rule-based hisaab se. Key na ho / limit khatam / galti = tay commands, bina AI.
+import fs from 'node:fs';
+import { ist } from './ob_lib.js';
+
+const PAGE = fs.readFileSync(new URL('./jarvis.html', import.meta.url));
+const fin = (x) => typeof x === 'number' && Number.isFinite(x);
+const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null);
+const clamp = (x, a = -1, b = 1) => Math.max(a, Math.min(b, x));
+export const TFS = [1, 3, 5, 15, 30, 60];
+export const INDEX = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
+
+// ───────────────────────── command samajhna (bina AI) ─────────────────────────
+const FILL = new Set(['DEKHO', 'DEKH', 'DIKHAO', 'ANALYSE', 'ANALYZE', 'ANALYSIS', 'CHECK', 'BATAO', 'BTAO', 'KA', 'KI', 'KE', 'KO', 'PE', 'PAR', 'PR', 'ON', 'IN', 'OF', 'CHART',
+  'REPORT', 'JARVIS', 'PLEASE', 'PLZ', 'ZARA', 'KARO', 'KRO', 'KR', 'DO', 'TIMEFRAME', 'TF', 'THE', 'FOR', 'ME', 'MEIN', 'MAI', 'ABHI', 'AAJ', 'SHOW', 'GIVE', 'RUN', 'FUT', 'FUTURE', 'FUTURES']);
+const UNIT = { M: 1, MIN: 1, MINS: 1, MINUTE: 1, MINUTES: 1, MINT: 1, MINIT: 1, H: 60, HR: 60, HRS: 60, HOUR: 60, HOURS: 60, GHANTA: 60, GHANTE: 60 };
+const ALIAS = [[/\bBANK\s*NIFTY\b/g, 'BANKNIFTY'], [/\bNIFTY\s*BANK\b/g, 'BANKNIFTY'], [/\bNIFTY\s*50\b/g, 'NIFTY'], [/\bNIFTY50\b/g, 'NIFTY'], [/\bBSE\s*SENSEX\b/g, 'SENSEX']];
+export const HELP = ['BANKNIFTY 15m', 'NIFTY 5m', 'SENSEX 15m', 'RELIANCE 15m', 'HDFCBANK 1h', 'movers', 'research'];
+
+// lauta: { ok, kind: 'sym' | 'movers' | 'research' | 'help', sym, tf, why }
+export function parseCmd(text) {
+  let s = String(text || '').toUpperCase().replace(/[?,.!:;/\\|"'()]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s || /^(HELP|MADAD|COMMANDS?|\?)$/.test(s)) return { ok: true, kind: 'help' };
+  for (const [re, v] of ALIAS) s = s.replace(re, v);
+  const w = s.split(' ').filter(Boolean);
+  if (w.some((x) => /^(MOVERS?|CHALENGE|CHALNE|MOVING)$/.test(x)) && w.length <= 5) return { ok: true, kind: 'movers' };
+  if (w.some((x) => /^(RESEARCH|AGENT|DISCOVERY)$/.test(x)) && w.length <= 4) return { ok: true, kind: 'research' };
+  let tf = null; const rest = [];
+  for (let i = 0; i < w.length; i++) {
+    const x = w[i], m = x.match(/^(\d{1,3})(M|MIN|MINS|MINUTE|MINUTES|MINT|MINIT|H|HR|HRS|HOUR|HOURS)?$/);
+    if (m) {
+      let n = +m[1], u = m[2] ? UNIT[m[2]] : null;
+      if (!u && UNIT[w[i + 1]]) { u = UNIT[w[i + 1]]; i++; }
+      if (u) { tf = n * u; continue; }
+      if (rest.length && !tf && [1, 3, 5, 15, 30, 60].includes(n)) { tf = n; continue; } // "BANKNIFTY 15"
+      rest.push(x); continue;
+    }
+    if (FILL.has(x)) continue;
+    rest.push(x);
+  }
+  if (tf != null && !TFS.includes(tf)) return { ok: false, why: `${tf} min timeframe nahi chalta. Ye chalte hain: ${TFS.map(tfName).join(', ')}` };
+  const syms = rest.filter((x) => /^[A-Z0-9][A-Z0-9&-]{1,19}$/.test(x) && /[A-Z]/.test(x));
+  if (syms.length !== 1 || rest.length !== 1) return { ok: false, why: rest.length ? 'Command samajh nahi aaya' : 'Symbol nahi mila' };
+  return { ok: true, kind: 'sym', sym: syms[0], tf: tf || 15 };
+}
+export const tfName = (tf) => (tf >= 60 ? tf / 60 + 'h' : tf + 'm');
+
+// ───────────────────────── pure: hisaab ─────────────────────────
+// view bars [t,o,h,l,c,v,b,s,part,...] -> { t,o,h,l,c,v,b,s,part }
+export const toBars = (B) => (Array.isArray(B) ? B : []).map((a) => ({ t: a[0], o: a[1], h: a[2], l: a[3], c: a[4], v: a[5] || 0, b: a[6] || 0, s: a[7] || 0, part: !!a[8] }));
+// 15m bars ko 30m / 60m mein (09:15 se ginti)
+export function aggregate(bars, tf, base = 15) {
+  if (tf <= base) return bars; const out = [];
+  for (const x of bars) { const k = Math.floor((ist(x.t).min - 555) / tf), z = out[out.length - 1];
+    if (z && z.k === k) { z.h = Math.max(z.h, x.h); z.l = Math.min(z.l, x.l); z.c = x.c; z.v += x.v; z.b += x.b; z.s += x.s; z.part = x.part; }
+    else out.push({ ...x, k }); }
+  return out.map(({ k, ...x }) => x);
+}
+const emaArr = (a, n) => { const k = 2 / (n + 1), o = []; let e; a.forEach((x, i) => { e = i ? x * k + e * (1 - k) : x; o.push(e); }); return o; };
+export function atrOf(B, n = 14) { if (!B.length) return null; const tr = B.map((x, i) => (i ? Math.max(x.h - x.l, Math.abs(x.h - B[i - 1].c), Math.abs(x.l - B[i - 1].c)) : x.h - x.l)).slice(-n); return tr.reduce((s, x) => s + x, 0) / tr.length; }
+export function vwapOf(B) { let pv = 0, v = 0; for (const x of B) { pv += ((x.h + x.l + x.c) / 3) * x.v; v += x.v; } return v > 0 ? pv / v : B.length ? B[B.length - 1].c : null; }
+// swing (dono taraf k candle): order ke saath, taaki HH/HL dikhe. Aakhri k candle par swing pakka nahi hota.
+export function swingPts(B, k = 2) {
+  const H = [], L = [];
+  for (let i = k; i < B.length - k; i++) { let h = true, l = true;
+    for (let j = 1; j <= k; j++) { if (!(B[i].h > B[i - j].h && B[i].h >= B[i + j].h)) h = false; if (!(B[i].l < B[i - j].l && B[i].l <= B[i + j].l)) l = false; }
+    if (h) H.push(B[i].h); if (l) L.push(B[i].l); }
+  return { H, L };
+}
+export function structure(B) {
+  const { H, L } = swingPts(B); if (H.length < 2 || L.length < 2) return { s: 0, txt: 'swing kam hain (structure saaf nahi)' };
+  const hh = H[H.length - 1] > H[H.length - 2], hl = L[L.length - 1] > L[L.length - 2];
+  if (hh && hl) return { s: 1, txt: 'higher high + higher low (upar ka structure)' };
+  if (!hh && !hl) return { s: -1, txt: 'lower high + lower low (neeche ka structure)' };
+  return { s: 0, txt: hh ? 'higher high par lower low (mila-jula)' : 'lower high par higher low (sikud raha, range)' };
+}
+const lvP = (lv, k) => (Array.isArray(lv) ? lv.find((x) => x.k === k)?.p : null);
+const fmt = (x) => (fin(x) ? x.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '–');
+const sgn = (x) => (x > 0.15 ? 'upar' : x < -0.15 ? 'neeche' : 'beech');
+
+// MARKET (trend + VWAP + structure + kal ka range + value area) aur FLOW (footprint delta + conviction line)
+export function marketPart(V, tf) {
+  let B = toBars(V?.bars); if (tf > 15) B = aggregate(B, tf);
+  if (B.length < 3) return { ok: false, err: 'is timeframe par candles bahut kam hain', n: B.length };
+  const closes = B.map((x) => x.c), L = fin(V.px) ? V.px : closes[closes.length - 1], A = atrOf(B) || L * 0.002;
+  const e9 = emaArr(closes, 9), e21 = emaArr(closes, 21), n = B.length, ed = e9[n - 1] - e21[n - 1];
+  const slope = n > 3 ? (e21[n - 1] - e21[n - 4]) / A : 0;
+  const trend = clamp(0.6 * Math.tanh(ed / A) + 0.4 * Math.tanh(slope));
+  const vw = vwapOf(B), vws = clamp(Math.tanh((L - vw) / A));
+  const st = structure(B), pv = V.prev || null;
+  const pds = !pv ? 0 : L > pv.h ? 1 : L < pv.l ? -1 : pv.h > pv.l ? clamp((2 * (L - pv.l)) / (pv.h - pv.l) - 1) * 0.5 : 0;
+  const S = clamp(0.35 * trend + 0.25 * vws + 0.25 * st.s + 0.15 * pds);
+  const poc = lvP(V.lv, 'POC'), vah = lvP(V.lv, 'VAH'), val = lvP(V.lv, 'VAL'), cp = fin(V.cp) ? V.cp : pv?.c;
+  const va = fin(vah) && fin(val) ? (L > vah ? 'value area ke upar' : L < val ? 'value area ke neeche' : 'value area ke andar') : null;
+  const pts = [
+    `Trend (EMA 9/21, ${tfName(tf)}): ${trend > 0.25 ? 'upar' : trend < -0.25 ? 'neeche' : 'saaf nahi'}`,
+    `Bhav ${fmt(L)} VWAP ${fmt(r2(vw))} se ${L >= vw ? 'upar' : 'neeche'} (${r2(((L - vw) / A))} ATR)`,
+    `Structure: ${st.txt}`,
+    pv ? `Kal: high ${fmt(pv.h)} · low ${fmt(pv.l)} · close ${fmt(pv.c)} → bhav ${L > pv.h ? 'kal ke high ke upar' : L < pv.l ? 'kal ke low ke neeche' : 'kal ki range ke andar'}` : 'Kal ka high/low nahi mila',
+    va ? `Volume profile: POC ${fmt(poc)}, VAH ${fmt(vah)}, VAL ${fmt(val)} → ${va}` : null,
+  ].filter(Boolean);
+  // FLOW: sirf jahan footprint hai (runner wale symbol). REST stock par kharid/bikri ka bantwara nahi.
+  const fpB = B.filter((x) => x.b + x.s > 0), last = B.slice(-4), dv = last.reduce((s, x) => s + x.b - x.s, 0), vv = last.reduce((s, x) => s + x.b + x.s, 0);
+  const cvl = Array.isArray(V.cv) ? [...V.cv].reverse().find((x) => Array.isArray(x)) : null;
+  let flow = null;
+  if (fpB.length >= Math.min(3, B.length) && vv > 0) {
+    const dr = dv / vv, cs = fin(cvl?.[0]) ? clamp(cvl[0] / 0.7) : 0, F = clamp(0.6 * Math.tanh(dr / 0.15) + 0.4 * cs);
+    const ab = (V.abs || []).slice(-2).map((a) => `${a.side === 'buy' ? 'kharid' : 'bikri'} absorption ${fmt(a.p)}${a.lvl ? ' (' + a.lvl + ')' : ''}`);
+    flow = { S: r2(F), pts: [`Aakhri ${last.length} candle ka delta ${dv >= 0 ? '+' : ''}${Math.round(dv).toLocaleString('en-IN')} (${Math.round(dr * 100)}% volume ka)`,
+      cvl ? `Conviction line ${r2(cvl[0])} (${cvl[1]} group ek taraf)` : null, ab.length ? 'Haal ki ' + ab.join(', ') : null].filter(Boolean) };
+  }
+  return { ok: true, S: r2(S), L, A: r2(A), vw: r2(vw), n, tf, cp, pct: fin(cp) && cp > 0 ? r2((L / cp - 1) * 100) : null, pts, flow,
+    levels: { poc, vah, val, pdh: pv?.h, pdl: pv?.l, pdc: pv?.c, ibh: lvP(V.lv, 'IBH'), ibl: lvP(V.lv, 'IBL'), sw: swingPts(B) },
+    parts: { trend: r2(trend), vwap: r2(vws), structure: st.s, prevDay: r2(pds) } };
+}
+
+// STRATEGY: setups.js ka row (is symbol ka) + paper strategies + khule paper trade
+export function strategyPart(sym, setups, summary, open) {
+  const pts = []; let S = 0, ok = false;
+  const row = (setups?.rows || []).find((r) => r.s === sym || r.s === sym + ' FUT');
+  if (setups && !setups.error) { ok = true;
+    if (row) { const k = row.kind === 'REV' ? 'Reversal' : 'Breakout', d = row.dir > 0 ? 'upar' : 'neeche', stt = { T: 'TRIGGERED', P: 'PENDING', F: 'FAIL' }[row.st] || row.st;
+      pts.push(`${k} ${d}: ${stt}${row.at ? ' (' + row.at + ')' : ''} · trigger ${fmt(row.trig)} · cancel ${fmt(row.cancel)}`); if (row.why) pts.push(row.why);
+      S = row.st === 'T' ? 0.7 * row.dir : row.st === 'P' ? 0.25 * row.dir : row.st === 'F' ? -0.3 * row.dir : 0; }
+    else pts.push(`Breakout / reversal page par ${sym} ka koi setup nahi (${setups.date || 'aaj'})`);
+    if (setups.live === false) pts.push('Setups live nahi (bazaar band ya data purana)'); }
+  else pts.push('Breakout / reversal data nahi mila' + (setups?.error ? ': ' + setups.error : ''));
+  const st = Array.isArray(summary?.s) ? summary.s : null;
+  if (st) { const pp = st.filter((x) => x.stage === 'paper'); pts.push(`Paper par ${pp.length} strategies chal rahi hain; inme koi ${sym} ke liye khaas tay nahi`); ok = true; }
+  const ot = (open?.lv || []).filter((t) => t.s === sym);
+  if (open && !open.error) pts.push(ot.length ? `${sym} mein ${ot.length} paper trade khule: ` + ot.slice(0, 3).map((t) => `${t.sname} ${t.side === 'long' ? 'long' : 'short'} @ ${fmt(t.entry)}`).join(', ') : `${sym} mein koi paper trade khula nahi`);
+  return { ok, S: r2(S), setup: row ? { kind: row.kind, dir: row.dir, st: row.st, trig: row.trig, cancel: row.cancel, at: row.at } : null, pts };
+}
+
+// RESEARCH: movers (aaj ki range ka andaza) + research agent / discovery
+export function researchPart(sym, movers, research) {
+  const pts = [];
+  const mv = (movers?.rows || []).find((r) => r.s === sym);
+  if (INDEX.includes(sym)) pts.push('Movers list sirf F&O stocks ki hai, index ki nahi');
+  else if (movers && !movers.error) pts.push(mv ? `Aaj chalne wali list mein #${mv.rk} / ${movers.n}: range ka andaza ${mv.rng}%, 2%+ chance ${mv.p}% · ${mv.why}` : `Aaj ki movers list mein ${sym} nahi`);
+  else pts.push('Movers data nahi mila');
+  if (research && !research.error) {
+    const d = research.disc, st = research.state, ag = (research.strategies || []);
+    if (d) pts.push(`Discovery ${d.ver}: ${d.phase}${fin(+d.cursor) && d.space ? ', ' + Math.round((+d.cursor / d.space) * 100) + '% hua' : ''}`);
+    pts.push(`Research agent ${research.cfg?.on ? 'chalu' : 'band'}; ${ag.filter((x) => x.stage === 'paper').length} idea paper par, ${(research.log || []).filter((e) => e.status === 'cand').length} candidate`);
+    pts.push('Ye daily stock strategies dhoondhta hai; is symbol + timeframe ka koi tested edge abhi nahi');
+  } else pts.push('Research agent ka data nahi mila');
+  return { ok: !!(mv || research), mv: mv ? { rk: mv.rk, rng: mv.rng, p: mv.p } : null, pts };
+}
+
+// RISK: bias ki taraf stop (sabse paas ka sahara) aur target (agla level), R:R, data kitna taaza
+export function riskPart(m, bias, meta) {
+  const flags = [], pts = [];
+  if (meta.stale) flags.push(meta.stale);
+  if (meta.rest) flags.push('Footprint nahi (REST data): kharid/bikri ka bantwara nahi');
+  if (m?.ok && m.n < 8) flags.push(`Sirf ${m.n} candle: andaza kamzor`);
+  if (meta.setupFail) flags.push('Setup FAIL ho chuka (cancel level toota)');
+  if (meta.conflict) flags.push('Hisse aapas mein ulti taraf hain');
+  let plan = null;
+  if (m?.ok && bias !== 'NEUTRAL') {
+    const L = m.L, A = m.A, up = bias === 'BULLISH', lv = m.levels, md = 0.3 * A;
+    const cand = [lv.poc, lv.vah, lv.val, lv.pdh, lv.pdl, lv.pdc, lv.ibh, lv.ibl, m.vw, ...lv.sw.H, ...lv.sw.L].filter(fin);
+    const below = cand.filter((x) => x <= L - md && x >= L - 3 * A).sort((a, b) => b - a), above = cand.filter((x) => x >= L + md && x <= L + 4 * A).sort((a, b) => a - b);
+    const stop = up ? (below[0] ?? L - 1.5 * A) : (above[0] ?? L + 1.5 * A);
+    const tg = up ? (above.find((x) => x >= L + 0.5 * A) ?? L + 2 * A) : (below.find((x) => x <= L - 0.5 * A) ?? L - 2 * A);
+    const risk = Math.abs(L - stop), rr = risk > 0 ? Math.abs(tg - L) / risk : null;
+    plan = { side: up ? 'long' : 'short', ref: r2(L), stop: r2(stop), target: r2(tg), riskPct: r2((risk / L) * 100), rr: r2(rr) };
+    pts.push(`Agar ${up ? 'upar' : 'neeche'} ki soch ho: galat sabit hone ka level ${fmt(plan.stop)} (${plan.riskPct}% door), agla level ${fmt(plan.target)}, R:R ${plan.rr ?? '–'}`);
+    if (rr != null && rr < 1.5) flags.push(`R:R ${r2(rr)} (1.5 se kam)`);
+  } else if (m?.ok) pts.push('Bias saaf nahi, isliye stop / target nahi');
+  pts.push(`ATR (${tfName(m?.tf || 15)}): ${fmt(m?.A)}`);
+  const lvl = flags.length >= 3 ? 'HIGH' : flags.length ? 'MEDIUM' : 'LOW';
+  return { ok: !!m?.ok, level: lvl, flags, plan, pts };
+}
+
+// sab hisse milao. ACTION hamesha NO_ORDER.
+export function combine({ sym, tf, m, st, rs, meta, now = Date.now() }) {
+  const W = [[m?.ok ? m.S : null, 0.45], [m?.flow ? m.flow.S : null, 0.25], [st?.ok ? st.S : null, 0.3]].filter(([s]) => fin(s));
+  const wt = W.reduce((s, [, w]) => s + w, 0), S = wt ? W.reduce((s, [x, w]) => s + x * w, 0) / wt : 0;
+  const bias = S > 0.2 ? 'BULLISH' : S < -0.2 ? 'BEARISH' : 'NEUTRAL';
+  const sg = W.map(([x]) => Math.sign(Math.abs(x) < 0.1 ? 0 : x)).filter((x) => x), agree = sg.length ? Math.abs(sg.reduce((a, b) => a + b, 0)) / sg.length : 0;
+  const conflict = sg.includes(1) && sg.includes(-1);
+  const q = (meta.stale ? 0.6 : 1) * (meta.rest ? 0.85 : 1) * (m?.ok && m.n < 8 ? 0.7 : 1);
+  const conf = Math.round(Math.min(75, Math.abs(S) * 100 * (0.5 + 0.5 * agree) * q));
+  const risk = riskPart(m, bias, { ...meta, conflict, setupFail: st?.setup?.st === 'F' });
+  return {
+    sym, tf: tfName(tf), at: new Date(now).toISOString(), bias, score: r2(S), confidence: conf, action: 'NO_ORDER',
+    setup: bias === 'NEUTRAL' ? 'Koi saaf setup nahi: intezaar' : st?.setup && st.setup.st !== 'F' && Math.sign(st.setup.dir) === (bias === 'BULLISH' ? 1 : -1)
+      ? `${st.setup.kind === 'REV' ? 'Reversal' : 'Breakout'} ${st.setup.dir > 0 ? 'upar' : 'neeche'} (${st.setup.st === 'T' ? 'trigger ho chuka' : 'trigger ke paas'})` : `${bias === 'BULLISH' ? 'Upar' : 'Neeche'} ki taraf jhukaav, par koi setup trigger nahi`,
+    data: { date: meta.date, live: !meta.stale, rest: !!meta.rest, px: m?.L ?? null, pct: m?.pct ?? null },
+    parts: {
+      market: { ok: !!m?.ok, score: m?.ok ? m.S : null, pts: m?.ok ? m.pts : [m?.err || 'Market data nahi mila'] },
+      flow: { ok: !!m?.flow, score: m?.flow?.S ?? null, pts: m?.flow ? m.flow.pts : ['Order flow (footprint) is symbol ke liye nahi'] },
+      strategy: { ok: !!st?.ok, score: st?.S ?? null, pts: st?.pts || [] },
+      research: { ok: !!rs?.ok, pts: rs?.pts || [] },
+      risk: { ok: risk.ok, level: risk.level, flags: risk.flags, plan: risk.plan, pts: risk.pts },
+    },
+    note: 'Confidence = hisse kitne ek taraf hain (max 75). Ye backtest se nikli jeet ki sambhavna nahi. Koi order nahi bheja jaata.',
+  };
+}
+
+// data kitna taaza: bazaar ka samay (Mon-Fri 09:15-15:30 IST) + data ki taareekh
+export function freshness(dataDate, now = Date.now()) {
+  const p = ist(now), open = p.dow >= 1 && p.dow <= 5 && p.min >= 555 && p.min <= 930;
+  if (!dataDate) return { stale: 'Data ki taareekh nahi mili', open };
+  if (dataDate !== p.date) return { stale: `Aaj (${p.date}) ka data nahi: aakhri session ${dataDate} ka. ${open ? 'Bazaar ka samay hai par data nahi aaya (chhutti ya feed band)' : 'Bazaar band hai'}`, open };
+  if (!open) return { stale: `Bazaar band: ${dataDate} ke session ka aakhri data`, open };
+  return { stale: null, open };
+}
+
+// ───────────────────────── Groq (optional) ─────────────────────────
+// Free plan ki apni hadd hai (Dec 2026 docs: gpt-oss-120b ~100 sawaal/din, 10/min, 8K tokens/min). Isliye: in-memory din ki ginti,
+// 429 par retry-after tak band, 10 sec timeout. Bhejte sirf: sawaal ka text, aur report ke number (strategy ke naam / P&L nahi).
+const GQ = { day: '', n: 0, offUntil: 0, last: null };
+const GQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+export const groqOn = (env = process.env) => !!env.GROQ_API_KEY;
+export function groqStatus(now = Date.now(), env = process.env) {
+  if (!groqOn(env)) return { on: false, why: 'GROQ_API_KEY set nahi: sirf tay commands' };
+  const max = +env.GROQ_DAILY_MAX || 90; if (GQ.day !== ist(now).date) { GQ.day = ist(now).date; GQ.n = 0; }
+  if (now < GQ.offUntil) return { on: false, why: 'Groq ki limit abhi khatam: tay commands par', until: new Date(GQ.offUntil).toISOString() };
+  if (GQ.n >= max) return { on: false, why: `Aaj ke ${max} Groq sawaal ho gaye: tay commands par` };
+  return { on: true, used: GQ.n, max, model: env.GROQ_MODEL || 'openai/gpt-oss-120b' };
+}
+export async function groqChat(messages, { json = false, max_tokens = 400, now = Date.now(), env = process.env, fetchFn = fetch } = {}) {
+  const st = groqStatus(now, env); if (!st.on) return { ok: false, why: st.why };
+  GQ.n++;
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), +env.GROQ_TIMEOUT_MS || 10000);
+  try {
+    const body = { model: st.model, messages, temperature: 0.2, max_completion_tokens: max_tokens, ...(json ? { response_format: { type: 'json_object' } } : {}),
+      ...(/gpt-oss/.test(st.model) ? { reasoning_effort: 'low', include_reasoning: false } : {}) };
+    const r = await fetchFn(GQ_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.GROQ_API_KEY }, body: JSON.stringify(body), signal: ac.signal });
+    if (r.status === 429) { const ra = +(r.headers?.get?.('retry-after')) || 600; GQ.offUntil = now + Math.min(ra, 6 * 3600) * 1000; return { ok: false, why: 'Groq ki limit khatam: tay commands par' }; }
+    if (r.status === 401 || r.status === 403) { GQ.offUntil = now + 3600e3; return { ok: false, why: 'Groq key galat ya band (Render env check karo)' }; }
+    if (!r.ok) return { ok: false, why: 'Groq galti ' + r.status };
+    const j = await r.json(), txt = j?.choices?.[0]?.message?.content || '';
+    return txt ? { ok: true, txt } : { ok: false, why: 'Groq ne khaali jawab diya' };
+  } catch (e) { return { ok: false, why: e.name === 'AbortError' ? 'Groq ne der lagayi: tay commands par' : 'Groq tak nahi pahuncha' }; }
+  finally { clearTimeout(to); }
+}
+// free text -> tay command. Groq ka jawab bhi parseCmd se dobara jaancha jaata hai (wahi symbol / timeframe chalenge jo bina AI chalte).
+export async function groqParse(text, o = {}) {
+  const sys = 'You convert a trader\'s question (Hindi, Hinglish or English) about Indian markets into one fixed command. Reply only JSON: {"cmd":"..."} . ' +
+    'Allowed cmd forms: "<SYMBOL> <TF>" where SYMBOL is NIFTY, BANKNIFTY, SENSEX or an NSE F&O stock trading symbol in capitals (e.g. RELIANCE, HDFCBANK, SBIN, TATAMOTORS) and TF is one of 1m 3m 5m 15m 30m 1h (default 15m); "movers" (which stocks will move today); "research" (research agent / discovery status); "help". ' +
+    'If the question is not about one of these, reply {"cmd":"help"}. Never invent anything else.';
+  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: String(text).slice(0, 300) }], { ...o, json: true, max_tokens: 200 });
+  if (!r.ok) return { ok: false, why: r.why };
+  let cmd = ''; try { cmd = String(JSON.parse(r.txt).cmd || ''); } catch { return { ok: false, why: 'Groq ka jawab samajh nahi aaya' }; }
+  const p = parseCmd(cmd); return p.ok ? { ...p, cmd } : { ok: false, why: 'Groq ka command bhi nahi chala: ' + cmd };
+}
+// report -> chhota saar. Sirf ye number bhejte hain; strategy ke naam, paper P&L, research ka andar ka hisaab nahi.
+export const groqFacts = (R) => ({ symbol: R.sym, timeframe: R.tf, data: R.data, bias: R.bias, confidence: R.confidence, action: R.action, setup: R.setup,
+  market: R.parts.market.pts, order_flow: R.parts.flow.pts, setup_status: R.parts.strategy.pts.filter((x) => !/Paper par|paper trade/.test(x)),
+  movers: R.parts.research.pts.filter((x) => /movers|chalne wali/i.test(x)), risk: { level: R.parts.risk.level, flags: R.parts.risk.flags, plan: R.parts.risk.plan } });
+export async function groqWrite(R, question, o = {}) {
+  const sys = 'You are JARVIS, a trading assistant inside a paper-trading app. Write 3 to 5 short lines in simple Hinglish (Roman Hindi mixed with English), for a trader in India. ' +
+    'Use ONLY the numbers and facts in the JSON. Do not add any price, level, news or prediction that is not in it. Say clearly if data is old or market is closed. ' +
+    'Never tell the user to buy or sell; action is always NO_ORDER (no order is placed). No markdown headings.';
+  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: `Sawaal: ${String(question).slice(0, 200)}\nReport JSON: ${JSON.stringify(groqFacts(R))}` }], { ...o, max_tokens: 500 });
+  return r.ok ? { ok: true, txt: r.txt.trim().slice(0, 1500) } : { ok: false, why: r.why };
+}
+
+// ───────────────────────── server: specialist endpoints ko loopback se bulao ─────────────────────────
+const CACHE = new Map(); // q -> { at, v } (20 sec)
+async function local(req, path) {
+  const base = process.env.JARVIS_BASE || `http://127.0.0.1:${Number(process.env.PORT) || 3000}`;
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 45000);
+  try { const r = await fetch(base + path, { headers: { ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}), 'x-jarvis': '1' }, signal: ac.signal });
+    const j = await r.json().catch(() => ({ error: 'jawab JSON nahi' })); return r.ok ? j : { error: j?.error || 'HTTP ' + r.status, status: r.status }; }
+  catch (e) { return { error: e.name === 'AbortError' ? 'der lagi' : e.message }; } finally { clearTimeout(to); }
+}
+export async function symReport(req, sym, tf, now = Date.now()) {
+  const vtf = tf > 15 ? 15 : tf;
+  const [V, su, sm, op, mv, rsch] = await Promise.all([
+    local(req, `/api/orderflow?s=${encodeURIComponent(sym)}&tf=${vtf}&n=4`), local(req, '/api/setups'), local(req, '/api/summary'), local(req, '/api/open'),
+    INDEX.includes(sym) ? null : local(req, '/api/movers'), local(req, '/api/research')]);
+  if (V?.status === 404) return { error: `${sym} NSE F&O list mein nahi mila. Index: NIFTY, BANKNIFTY, SENSEX; stock ka NSE symbol likho (jaise HDFCBANK)` };
+  const vOk = V && !V.error && !V.empty, m = vOk ? marketPart(V, tf) : { ok: false, err: V?.error ? 'Market data: ' + V.error : 'Market data khaali' };
+  const fr = freshness(vOk ? V.date : null, now);
+  const meta = { stale: fr.stale, rest: !!V?.rest, date: V?.date || null };
+  const R = combine({ sym, tf, m, st: strategyPart(sym, su, sm, op), rs: researchPart(sym, mv, rsch), meta, now });
+  R.src = { market: vOk ? (V.rest ? 'Upstox REST (near-month future)' : 'order flow runner record') : null };
+  return R;
+}
+export async function moversReport(req, now = Date.now()) {
+  const mv = await local(req, '/api/movers'); if (mv?.error) return { error: 'Movers: ' + mv.error };
+  const fr = freshness(mv?.date, now);
+  return { kind: 'movers', date: mv.date, stale: fr.stale, action: 'NO_ORDER', top: (mv.rows || []).slice(0, 10).map((r) => ({ s: r.s, sec: r.sec, rk: r.rk, rng: r.rng, p: r.p, why: r.why })),
+    chk: mv.chk || null, note: 'Range ka andaza hai, disha nahi. Badi range = munafa nahi.' };
+}
+export async function researchReport(req, now = Date.now()) {
+  const r = await local(req, '/api/research'); if (r?.error) return { error: 'Research: ' + r.error };
+  const log = r.log || [], cnt = {}; for (const e of log) cnt[e.status] = (cnt[e.status] || 0) + 1;
+  return { kind: 'research', at: new Date(now).toISOString(), on: !!r.cfg?.on, disc: r.disc, valLooks: r.valLooks, counts: cnt, paper: (r.strategies || []).filter((x) => x.stage === 'paper').length,
+    recent: log.slice(-5).reverse().map((e) => ({ status: e.status, idea: e.idea || e.note || null, fam: e.seed?.fam || null })), action: 'NO_ORDER' };
+}
+
+const readQ = (req) => new URLSearchParams((req.url || '').split('?')[1] || '');
+function send(res, obj, status = 200) { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); }
+export async function handleJarvis(req, res) {
+  const p = (req.url || '').split('?')[0];
+  if (p === '/jarvis') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
+  if (p !== '/api/jarvis') return false;
+  const Q = readQ(req), q = String(Q.get('q') || '').slice(0, 300), wantAi = Q.get('ai') !== '0', now = Date.now();
+  try {
+    const g0 = groqStatus(now), ai = { on: g0.on, used: false, why: g0.on ? null : g0.why, parsed: null };
+    let cmd = parseCmd(q);
+    if (!cmd.ok && wantAi && g0.on) { const g = await groqParse(q, { now }); if (g.ok) { cmd = g; ai.used = true; ai.parsed = g.cmd; } else ai.why = g.why; }
+    if (!cmd.ok || cmd.kind === 'help') { send(res, { kind: 'help', q, why: cmd.why || null, help: HELP, ai }); return true; }
+    const ck = cmd.kind + '|' + (cmd.sym || '') + '|' + (cmd.tf || ''), c = CACHE.get(ck);
+    let R = c && now - c.at < 20e3 ? c.v : null;
+    if (!R) { R = cmd.kind === 'movers' ? await moversReport(req, now) : cmd.kind === 'research' ? await researchReport(req, now) : { kind: 'sym', ...(await symReport(req, cmd.sym, cmd.tf, now)) };
+      if (!R.error) { CACHE.set(ck, { at: now, v: R }); while (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value); } }
+    let say = null;
+    if (R.kind === 'sym' && !R.error && wantAi && groqStatus(now).on) { const w = await groqWrite(R, q, { now }); if (w.ok) { say = w.txt; ai.used = true; } else ai.why = w.why; }
+    send(res, { ...R, q, cmd: cmd.kind === 'sym' ? `${cmd.sym} ${tfName(cmd.tf)}` : cmd.kind, say, ai }, R.error ? 404 : 200);
+  } catch (e) { send(res, { error: e.message }, 500); }
+  return true;
+}

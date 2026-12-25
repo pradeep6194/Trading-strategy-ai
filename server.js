@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { sb } from './sb.js';
 import { handleOb } from './ob_view.js';
 import { handleFlow } from './flow.js';
+import { handleJarvis } from './jarvis.js';
 
 const page = fs.readFileSync(new URL('./index.html', import.meta.url));
 const AGENT_PAGE = fs.readFileSync(new URL('./agent.html', import.meta.url));
@@ -24,6 +25,7 @@ http.createServer(async (req, res) => {
     return res.end('Login chahiye');
   }
   try {
+    if (await handleJarvis(req, res)) return; // /jarvis + /api/jarvis: ek command -> ek report (site ke apne hisse), koi order nahi (jarvis.js)
     if (await handleOb(req, res)) return; // /ob + /api/ob: option-buying paper engine (optionbuy.js)
     if (await handleFlow(req, res)) return; // /flow + /api/flow: F&O stocks ka live market flow (flow.js)
     if (req.url === '/api/summary') {

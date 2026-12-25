@@ -1,0 +1,75 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JARVIS · Strategy Lab</title>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"><meta name="theme-color" content="#020406"><link rel="icon" href="/icon-192.png">
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--cy:#3ad7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.5 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}.cy{color:var(--cy)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--cy);font-size:14px}.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+main{max-width:980px;margin:0 auto;padding:12px;display:grid;gap:10px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:10px 12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 6px;font-weight:700}
+form{display:flex;gap:8px}input{flex:1;min-width:0;background:#0b141a;border:1px solid var(--ln);border-radius:6px;color:var(--tx);font:inherit;font-size:14px;padding:9px 11px}
+input:focus{outline:none;border-color:var(--cy)}button{background:var(--cy);color:var(--bg);border:0;border-radius:6px;font:inherit;font-weight:800;padding:0 16px;cursor:pointer;letter-spacing:.08em}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chip{cursor:pointer;border:1px solid var(--ln);border-radius:12px;padding:3px 10px;font-size:10.5px;color:var(--mut);background:#0b141a}.chip:hover{color:var(--tx)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+.kp{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:flex-end}.kp div small{display:block;color:var(--mut);font-size:9.5px;letter-spacing:.08em}.kp b{font-size:17px}
+.badge{display:inline-block;border:1px solid var(--or);color:var(--or);border-radius:4px;padding:1px 7px;font-weight:800;letter-spacing:.1em;font-size:11px}
+.bar{height:6px;background:#0b141a;border-radius:3px;overflow:hidden;margin-top:4px;width:140px}.bar i{display:block;height:100%;background:var(--cy)}
+ul{margin:0;padding-left:16px}li{margin:2px 0}
+.warn{border-left:3px solid var(--or)}.say{border-left:3px solid var(--cy);white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;font-size:11px}td,th{padding:4px 6px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:700;font-size:9.5px;letter-spacing:.08em}
+.sc{font-size:10px;color:var(--mut);float:right}
+</style></head><body>
+<header><div class="brand">🤖 JARVIS<small>ek command → market, order flow, strategy, research, risk ki ek report · koi order nahi</small></div>
+<nav><a href="/">STRATEGY LAB</a><a href="/flow">MARKET FLOW</a><a href="/orderflow">ORDER FLOW</a><a href="/setups">BREAKOUT</a><a href="/movers">AAJ CHALENGE</a><a href="/research">RESEARCH</a></nav></header>
+<main>
+<div class="card"><form id="f"><input id="q" placeholder="BANKNIFTY 15m" autocomplete="off" autocapitalize="characters"><button>DEKHO</button></form>
+<div class="chips" id="ex"></div><div class="mut" id="ai" style="margin-top:6px;font-size:10.5px"></div></div>
+<div id="out"></div>
+</main>
+<script>
+const E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),f=x=>x==null?'–':Number(x).toLocaleString('en-IN',{maximumFractionDigits:2});
+const EX=['BANKNIFTY 15m','NIFTY 5m','SENSEX 15m','RELIANCE 15m','HDFCBANK 1h','movers','research'];
+let hist=[];try{hist=JSON.parse(localStorage.jvh||'[]')}catch{}
+function chips(){$('#ex').innerHTML=[...new Set([...hist,...EX])].slice(0,10).map(x=>`<span class="chip" data-q="${E(x)}">${E(x)}</span>`).join('')}
+const $=s=>document.querySelector(s);
+const ul=a=>`<ul>${(a||[]).map(x=>`<li>${E(x)}</li>`).join('')}</ul>`;
+const BC={BULLISH:'g',BEARISH:'rr',NEUTRAL:'or'};
+function aiLine(a){if(!a)return'';$('#ai').innerHTML=a.on?`AI: Groq chalu${a.used?' (is sawaal mein use hua'+(a.parsed?': "'+E(a.parsed)+'"':'')+')':''}${a.why?' · '+E(a.why):''}`:`AI: band · ${E(a.why||'tay commands')}`}
+function sym(R){const p=R.parts,d=R.data||{},pl=p.risk.plan;
+ return`${d.live?'':`<div class="card warn">⚠ ${E(p.risk.flags[0]||'Data purana')}</div>`}
+ <div class="card"><div class="kp"><div><small>SYMBOL</small><b>${E(R.sym)} · ${E(R.tf)}</b></div><div><small>BHAV</small><b>${f(d.px)}</b> <span class="${d.pct>=0?'g':'rr'}">${d.pct==null?'':(d.pct>=0?'+':'')+d.pct+'%'}</span></div>
+ <div><small>BIAS</small><b class="${BC[R.bias]}">${R.bias}</b></div><div><small>CONFIDENCE</small><b>${R.confidence}</b><div class="bar"><i style="width:${R.confidence}%"></i></div></div>
+ <div><small>RISK</small><b class="${p.risk.level==='LOW'?'g':p.risk.level==='HIGH'?'rr':'or'}">${p.risk.level}</b></div><div><small>ACTION</small><span class="badge">${R.action}</span></div></div>
+ <div style="margin-top:8px">Setup: <b>${E(R.setup)}</b>${pl?` · <span class="mut">${pl.side} soch: stop ${f(pl.stop)}, agla level ${f(pl.target)}, R:R ${f(pl.rr)}</span>`:''}</div>
+ <div class="mut" style="font-size:10.5px;margin-top:4px">${E(R.note)} · Data: ${E(d.date||'–')}${R.src?.market?' · '+E(R.src.market):''}</div></div>
+ ${R.say?`<div class="card say"><h2>JARVIS (Groq ki zubaani, numbers upar wale)</h2>${E(R.say)}</div>`:''}
+ <div class="grid">
+ <div class="card"><h2>📈 MARKET ANALYST <span class="sc">${f(p.market.score)}</span></h2>${ul(p.market.pts)}</div>
+ <div class="card"><h2>🌊 ORDER FLOW <span class="sc">${f(p.flow.score)}</span></h2>${ul(p.flow.pts)}</div>
+ <div class="card"><h2>♟ STRATEGY <span class="sc">${f(p.strategy.score)}</span></h2>${ul(p.strategy.pts)}</div>
+ <div class="card"><h2>🧪 RESEARCH</h2>${ul(p.research.pts)}</div>
+ <div class="card"><h2>🛡 RISK</h2>${ul(p.risk.pts)}${p.risk.flags.length?`<div class="or" style="margin-top:4px">${ul(p.risk.flags)}</div>`:''}</div></div>`}
+function movers(R){return`${R.stale?`<div class="card warn">⚠ ${E(R.stale)}</div>`:''}<div class="card"><h2>AAJ KAUNSE STOCK CHALENGE · ${E(R.date)} · <span class="badge">${R.action}</span></h2>
+ <table><tr><th>#</th><th>STOCK</th><th>RANGE ANDAZA</th><th>2%+ CHANCE</th><th>KYUN</th></tr>${R.top.map(r=>`<tr><td>${r.rk}</td><td><a class="cy" href="#" data-q="${E(r.s)} 15m">${E(r.s)}</a> <span class="mut">${E(r.sec||'')}</span></td><td>${f(r.rng)}%</td><td>${f(r.p)}%</td><td class="mut">${E(r.why)}</td></tr>`).join('')}</table>
+ <div class="mut" style="margin-top:6px">${E(R.note)} Stock par tap = uski report.</div></div>`}
+function research(R){const d=R.disc||{},c=R.counts||{};return`<div class="card"><h2>RESEARCH AGENT · <span class="badge">${R.action}</span></h2><ul>
+ <li>Agent: <b class="${R.on?'g':'or'}">${R.on?'chalu':'band'}</b> · paper par ${R.paper} idea</li>
+ <li>Discovery ${E(d.ver||'')}: ${E(d.phase||'–')}${d.space?` · ${Math.round(+d.cursor/d.space*100)}% (${f(+d.cursor)} / ${f(d.space)})`:''} · validation looks ${f(R.valLooks)}</li>
+ <li>Ideas: ${Object.entries(c).map(([k,v])=>E(k)+' '+v).join(' · ')||'abhi koi nahi'}</li></ul>
+ ${R.recent?.length?`<h2 style="margin-top:8px">HAAL KE IDEAS</h2>${ul(R.recent.map(x=>`${x.status}: ${x.idea||''}`))}`:''}<div style="margin-top:6px"><a class="cy" href="/research">Poora research page →</a></div></div>`}
+function help(R){return`<div class="card warn">${R.why?E(R.why)+'. ':''}Ye commands chalte hain: <b>SYMBOL TIMEFRAME</b> (NIFTY, BANKNIFTY, SENSEX ya koi NSE F&amp;O stock; 1m 3m 5m 15m 30m 1h), <b>movers</b>, <b>research</b>.${R.ai?.on?'':' Free text (jaise "bank nifty kaisa lag raha hai") ke liye Groq key chahiye.'}</div>`}
+async function run(q){q=(q||'').trim();if(!q)return;$('#q').value=q;$('#out').innerHTML='<div class="card mut">JARVIS dekh raha hai…</div>';
+ try{const r=await fetch('/api/jarvis?q='+encodeURIComponent(q)),R=await r.json();aiLine(R.ai);
+  if(R.error){$('#out').innerHTML=`<div class="card warn">${E(R.error)}</div>`;return}
+  if(R.kind!=='help'){hist=[R.cmd||q,...hist.filter(x=>x!==(R.cmd||q))].slice(0,5);localStorage.jvh=JSON.stringify(hist);chips()}
+  $('#out').innerHTML=R.kind==='sym'?sym(R):R.kind==='movers'?movers(R):R.kind==='research'?research(R):help(R);
+  history.replaceState(null,'','/jarvis?q='+encodeURIComponent(q));
+ }catch(e){$('#out').innerHTML=`<div class="card warn">Galti: ${E(e.message)}</div>`}}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-q]');if(t){e.preventDefault();run(t.dataset.q)}});
+$('#f').onsubmit=e=>{e.preventDefault();run($('#q').value)};
+chips();const q0=new URLSearchParams(location.search).get('q');if(q0)run(q0);else{$('#q').focus();fetch('/api/jarvis?q=help').then(r=>r.json()).then(R=>aiLine(R.ai)).catch(()=>{})}
+</script></body></html>
