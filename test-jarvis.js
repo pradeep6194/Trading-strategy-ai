@@ -1,6 +1,6 @@
 // test-jarvis.js — JARVIS (jarvis.js): command samajhna, hisaab, NO_ORDER, data taaza hai ya nahi, Groq ka fallback. Network / DB nahi.
 import assert from 'node:assert/strict';
-import { parseCmd, aggregate, toBars, marketPart, strategyPart, researchPart, combine, freshness, groqChat, groqParse, groqWrite, groqFacts, groqStatus } from './jarvis.js';
+import { parseCmd, pageDefault, brief, aggregate, toBars, marketPart, strategyPart, researchPart, combine, freshness, groqChat, groqParse, groqWrite, groqFacts, groqStatus } from './jarvis.js';
 
 let n = 0; const t = (name, f) => { f(); n++; };
 const at = async (name, f) => { await f(); n++; };
@@ -18,11 +18,28 @@ t('nifty 50', () => assert.equal(P('nifty 50 5m').sym, 'NIFTY'));
 t('M&M', () => assert.equal(P('M&M 15m').sym, 'M&M'));
 t('360ONE', () => assert.equal(P('360ONE 15m').sym, '360ONE'));
 t('bad tf', () => { const r = P('NIFTY 7m'); assert.equal(r.ok, false); assert.match(r.why, /7 min/); });
-t('free text not guessed', () => assert.equal(P('kya lagta hai market aaj').ok, false));
+t('free text not guessed', () => assert.equal(P('kal ka plan batao bhai jaldi').ok, false));
 t('two symbols', () => assert.equal(P('NIFTY BANKNIFTY 5m').ok, false));
 t('movers', () => assert.equal(P('aaj kaunse movers').kind, 'movers'));
 t('research', () => assert.equal(P('research status').kind, 'research'));
 t('help', () => assert.equal(P('').kind, 'help'));
+// page ka context (floating JARVIS)
+const OF = { p: '/orderflow', s: 'HDFCBANK', tf: 5 };
+t('ctx yeh', () => assert.deepEqual(parseCmd('yeh 1h', OF), { ok: true, kind: 'sym', sym: 'HDFCBANK', tf: 60 }));
+t('ctx empty', () => assert.deepEqual(parseCmd('', OF), { ok: true, kind: 'sym', sym: 'HDFCBANK', tf: 5 }));
+t('ctx haal', () => assert.equal(parseCmd('iska kya haal hai', OF).sym, 'HDFCBANK'));
+t('ctx other sym wins', () => assert.equal(parseCmd('SBIN 5m', OF).sym, 'SBIN'));
+t('page movers', () => assert.equal(pageDefault({ p: '/movers' }).kind, 'movers'));
+t('page home', () => assert.equal(pageDefault({ p: '/' }).kind, 'lab'));
+t('page setups', () => assert.equal(pageDefault({ p: '/sideways' }).kind, 'setups'));
+t('nav', () => assert.deepEqual(P('orderflow kholo'), { ok: true, kind: 'nav', url: '/orderflow', page: 'orderflow' }));
+t('nav sym', () => assert.equal(P('bank nifty order flow kholo').url, '/orderflow?s=BANKNIFTY'));
+t('nav open', () => assert.equal(P('open research').url, '/research'));
+t('movers not nav', () => assert.equal(P('movers').kind, 'movers'));
+t('setups', () => assert.equal(P('breakout').kind, 'setups'));
+t('lab', () => assert.equal(P('paper strategies').kind, 'lab'));
+t('word numbers', () => assert.equal(P('bank nifty fifteen minute').tf, 15));
+t('market = nifty', () => assert.equal(P('market kaisa hai').sym, 'NIFTY'));
 
 // ── synthetic bars (IST 09:15 se 5-min) ──
 const T0 = Date.parse('2026-12-24T09:15:00+05:30');
@@ -47,6 +64,8 @@ for (const [nm, st] of [['up', 0.8], ['down', -0.8], ['flat', 0]]) t('no order '
 t('bias direction', () => { const R = combine({ sym: 'X', tf: 5, m: marketPart(view(day(-0.8)), 5), st: null, rs: null, meta, now }); assert.equal(R.bias, 'BEARISH'); assert.equal(R.parts.risk.plan.side, 'short'); assert.ok(R.parts.risk.plan.stop > R.data.px && R.parts.risk.plan.target < R.data.px); });
 t('stale lowers confidence', () => { const m = marketPart(view(day(0.8)), 5), a = combine({ sym: 'X', tf: 5, m, meta, now }), b = combine({ sym: 'X', tf: 5, m, meta: { ...meta, stale: 'purana' }, now });
   assert.ok(b.confidence < a.confidence); assert.ok(b.parts.risk.flags.includes('purana')); assert.equal(b.data.live, false); });
+t('brief sym', () => { const R = combine({ sym: 'NIFTY', tf: 5, m: marketPart(view(day(0.8)), 5), meta: { ...meta, stale: 'x' }, now }); const b = brief({ kind: 'sym', ...R });
+  assert.match(b, /no order/); assert.match(b, /aakhri session/); });
 t('market missing', () => { const R = combine({ sym: 'X', tf: 5, m: { ok: false, err: 'nahi' }, st: null, rs: null, meta: { stale: 'x' }, now }); assert.equal(R.bias, 'NEUTRAL'); assert.equal(R.action, 'NO_ORDER'); });
 t('setup fail flag', () => { const st = strategyPart('SBIN', { rows: [{ s: 'SBIN', kind: 'BO', dir: 1, st: 'F', trig: 1, cancel: 1 }], live: true }, null, null);
   const R = combine({ sym: 'SBIN', tf: 5, m: marketPart(view(day(0.8)), 5), st, meta, now }); assert.ok(R.parts.risk.flags.some((f) => /FAIL/.test(f))); });

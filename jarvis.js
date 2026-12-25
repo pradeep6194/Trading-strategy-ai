@@ -19,20 +19,49 @@ export const INDEX = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
 
 // ───────────────────────── command samajhna (bina AI) ─────────────────────────
 const FILL = new Set(['DEKHO', 'DEKH', 'DIKHAO', 'ANALYSE', 'ANALYZE', 'ANALYSIS', 'CHECK', 'BATAO', 'BTAO', 'KA', 'KI', 'KE', 'KO', 'PE', 'PAR', 'PR', 'ON', 'IN', 'OF', 'CHART',
-  'REPORT', 'JARVIS', 'PLEASE', 'PLZ', 'ZARA', 'KARO', 'KRO', 'KR', 'DO', 'TIMEFRAME', 'TF', 'THE', 'FOR', 'ME', 'MEIN', 'MAI', 'ABHI', 'AAJ', 'SHOW', 'GIVE', 'RUN', 'FUT', 'FUTURE', 'FUTURES']);
+  'REPORT', 'JARVIS', 'PLEASE', 'PLZ', 'ZARA', 'KARO', 'KRO', 'KR', 'DO', 'TIMEFRAME', 'TF', 'THE', 'FOR', 'ME', 'MEIN', 'MAI', 'ABHI', 'AAJ', 'SHOW', 'GIVE', 'RUN', 'FUT', 'FUTURE', 'FUTURES',
+  'HEY', 'HI', 'HELLO', 'OK', 'OKAY', 'SIR', 'BHAI', 'KAISA', 'KAISE', 'KYA', 'HAI', 'HAIN', 'HE', 'LAG', 'LAGTA', 'RAHA', 'RAHI', 'WHAT', 'HOW', 'IS', 'ABOUT', 'NOW', 'STATUS', 'HAAL', 'HAL']);
+const THIS = new Set(['YEH', 'YE', 'YAH', 'ISKA', 'ISKI', 'ISKE', 'ISKO', 'ISE', 'THIS', 'IT', 'ISS', 'WALA', 'WALE', 'WALI', 'CURRENT', 'PAGE']);
 const UNIT = { M: 1, MIN: 1, MINS: 1, MINUTE: 1, MINUTES: 1, MINT: 1, MINIT: 1, H: 60, HR: 60, HRS: 60, HOUR: 60, HOURS: 60, GHANTA: 60, GHANTE: 60 };
-const ALIAS = [[/\bBANK\s*NIFTY\b/g, 'BANKNIFTY'], [/\bNIFTY\s*BANK\b/g, 'BANKNIFTY'], [/\bNIFTY\s*50\b/g, 'NIFTY'], [/\bNIFTY50\b/g, 'NIFTY'], [/\bBSE\s*SENSEX\b/g, 'SENSEX']];
-export const HELP = ['BANKNIFTY 15m', 'NIFTY 5m', 'SENSEX 15m', 'RELIANCE 15m', 'HDFCBANK 1h', 'movers', 'research'];
+const WORDN = { ONE: '1', EK: '1', THREE: '3', TEEN: '3', FIVE: '5', PAANCH: '5', PANCH: '5', FIFTEEN: '15', PANDRAH: '15', THIRTY: '30', TEES: '30', SIXTY: '60' };
+const ALIAS = [[/\bBANK\s*NIFTY\b/g, 'BANKNIFTY'], [/\bNIFTY\s*BANK\b/g, 'BANKNIFTY'], [/\bNIFTY\s*50\b/g, 'NIFTY'], [/\bNIFTY50\b/g, 'NIFTY'], [/\bBSE\s*SENSEX\b/g, 'SENSEX'],
+  [/\bORDER\s*FLOW\b/g, 'ORDERFLOW'], [/\bMARKET\s*FLOW\b/g, 'FLOW'], [/\bLIVE\s*BUYING\b/g, 'OB'], [/\bSTRATEGY\s*LAB\b/g, 'LAB'], [/\bAFTER\s*10\s*30\b/g, 'AFTER1030'], [/\bMARKET\b/g, 'NIFTY']];
+// page ke naam -> site ka path (sirf ye tay path; bahar ka koi link nahi)
+export const PAGES = { HOME: '/', LAB: '/', DASHBOARD: '/', FLOW: '/flow', ORDERFLOW: '/orderflow', MOVERS: '/movers', SETUPS: '/setups', SETUP: '/setups', BREAKOUT: '/setups', REVERSAL: '/setups',
+  SIDEWAYS: '/sideways', STREAK: '/streak', LAGAATAR: '/streak', RESEARCH: '/research', GAME: '/game', JARVIS: '/jarvis', RANKS: '/ranks', RANK: '/ranks', PREDICT: '/predict', ABSORB: '/absorb',
+  ABSORPTION: '/absorb', OB: '/ob', AFTER1030: '/after1030', CHURN: '/churn' };
+const NAV = new Set(['OPEN', 'KHOLO', 'KHOL', 'JAO', 'CHALO', 'GO', 'TO', 'PAR', 'LE', 'LO', 'CHALIYE', 'DIKHAO']);
+export const HELP = ['BANKNIFTY 15m', 'NIFTY 5m', 'SENSEX 15m', 'RELIANCE 15m', 'HDFCBANK 1h', 'movers', 'setups', 'research', 'lab', 'orderflow kholo'];
 
-// lauta: { ok, kind: 'sym' | 'movers' | 'research' | 'help', sym, tf, why }
-export function parseCmd(text) {
+// page ka apna default (khaali sawaal ya "yeh" par): ctx = { p: path, s: symbol, tf }
+export function pageDefault(ctx = {}) {
+  const p = ctx.p || '', s = ctx.s && /^[A-Z0-9&-]{2,20}$/.test(ctx.s) ? ctx.s : null, tf = TFS.includes(+ctx.tf) ? +ctx.tf : 15;
+  if (s) return { ok: true, kind: 'sym', sym: s, tf };
+  if (/^\/(movers|after1030|game)/.test(p)) return { ok: true, kind: 'movers' };
+  if (/^\/research/.test(p)) return { ok: true, kind: 'research' };
+  if (/^\/(setups|sideways|streak)/.test(p)) return { ok: true, kind: 'setups' };
+  if (p === '/' || p === '') return { ok: true, kind: 'lab' };
+  return { ok: true, kind: 'sym', sym: 'NIFTY', tf };
+}
+
+// lauta: { ok, kind: 'sym' | 'movers' | 'research' | 'setups' | 'lab' | 'nav' | 'help', sym, tf, url, why }
+export function parseCmd(text, ctx = null) {
   let s = String(text || '').toUpperCase().replace(/[?,.!:;/\\|"'()]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!s || /^(HELP|MADAD|COMMANDS?|\?)$/.test(s)) return { ok: true, kind: 'help' };
+  if (/^(HELP|MADAD|COMMANDS?)$/.test(s)) return { ok: true, kind: 'help' };
+  if (!s) return ctx ? pageDefault(ctx) : { ok: true, kind: 'help' };
   for (const [re, v] of ALIAS) s = s.replace(re, v);
-  const w = s.split(' ').filter(Boolean);
-  if (w.some((x) => /^(MOVERS?|CHALENGE|CHALNE|MOVING)$/.test(x)) && w.length <= 5) return { ok: true, kind: 'movers' };
-  if (w.some((x) => /^(RESEARCH|AGENT|DISCOVERY)$/.test(x)) && w.length <= 4) return { ok: true, kind: 'research' };
-  let tf = null; const rest = [];
+  let w = s.split(' ').filter(Boolean).map((x) => WORDN[x] || x);
+  // navigation: "orderflow kholo", "open movers", "BANKNIFTY orderflow kholo"
+  if (w.some((x) => NAV.has(x) && x !== 'PAR' && x !== 'TO' && x !== 'DIKHAO')) {
+    const pg = w.find((x) => PAGES[x]);
+    if (pg) { const sy = w.find((x) => !PAGES[x] && !NAV.has(x) && !FILL.has(x) && /^[A-Z][A-Z0-9&-]{1,19}$/.test(x));
+      return { ok: true, kind: 'nav', url: PAGES[pg] + (sy && PAGES[pg] === '/orderflow' ? '?s=' + encodeURIComponent(sy) : ''), page: pg.toLowerCase() }; }
+  }
+  if (w.some((x) => /^(MOVERS?|CHALENGE|CHALNE|MOVING)$/.test(x)) && w.length <= 6) return { ok: true, kind: 'movers' };
+  if (w.some((x) => /^(RESEARCH|AGENT|DISCOVERY)$/.test(x)) && w.length <= 5) return { ok: true, kind: 'research' };
+  if (w.some((x) => /^(SETUPS?|BREAKOUTS?|REVERSALS?)$/.test(x)) && w.length <= 5) return { ok: true, kind: 'setups' };
+  if (w.some((x) => /^(LAB|STRATEGIES|STRATEGY|PAPER|PNL|P&L)$/.test(x)) && w.length <= 5) return { ok: true, kind: 'lab' };
+  let tf = null, self = false; const rest = [];
   for (let i = 0; i < w.length; i++) {
     const x = w[i], m = x.match(/^(\d{1,3})(M|MIN|MINS|MINUTE|MINUTES|MINT|MINIT|H|HR|HRS|HOUR|HOURS)?$/);
     if (m) {
@@ -42,11 +71,14 @@ export function parseCmd(text) {
       if (rest.length && !tf && [1, 3, 5, 15, 30, 60].includes(n)) { tf = n; continue; } // "BANKNIFTY 15"
       rest.push(x); continue;
     }
+    if (THIS.has(x)) { self = true; continue; }
     if (FILL.has(x)) continue;
     rest.push(x);
   }
   if (tf != null && !TFS.includes(tf)) return { ok: false, why: `${tf} min timeframe nahi chalta. Ye chalte hain: ${TFS.map(tfName).join(', ')}` };
   const syms = rest.filter((x) => /^[A-Z0-9][A-Z0-9&-]{1,19}$/.test(x) && /[A-Z]/.test(x));
+  // page ka symbol: "yeh 5m", "5m", "iska haal", ya sirf bhare hue shabd
+  if (!rest.length && ctx && (self || tf || w.length)) { const d = pageDefault(ctx); return d.kind === 'sym' ? { ...d, tf: tf || d.tf } : d; }
   if (syms.length !== 1 || rest.length !== 1) return { ok: false, why: rest.length ? 'Command samajh nahi aaya' : 'Symbol nahi mila' };
   return { ok: true, kind: 'sym', sym: syms[0], tf: tf || 15 };
 }
@@ -247,12 +279,13 @@ export async function groqChat(messages, { json = false, max_tokens = 400, now =
 // free text -> tay command. Groq ka jawab bhi parseCmd se dobara jaancha jaata hai (wahi symbol / timeframe chalenge jo bina AI chalte).
 export async function groqParse(text, o = {}) {
   const sys = 'You convert a trader\'s question (Hindi, Hinglish or English) about Indian markets into one fixed command. Reply only JSON: {"cmd":"..."} . ' +
-    'Allowed cmd forms: "<SYMBOL> <TF>" where SYMBOL is NIFTY, BANKNIFTY, SENSEX or an NSE F&O stock trading symbol in capitals (e.g. RELIANCE, HDFCBANK, SBIN, TATAMOTORS) and TF is one of 1m 3m 5m 15m 30m 1h (default 15m); "movers" (which stocks will move today); "research" (research agent / discovery status); "help". ' +
-    'If the question is not about one of these, reply {"cmd":"help"}. Never invent anything else.';
-  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: String(text).slice(0, 300) }], { ...o, json: true, max_tokens: 200 });
+    'Allowed cmd forms: "<SYMBOL> <TF>" where SYMBOL is NIFTY, BANKNIFTY, SENSEX or an NSE F&O stock trading symbol in capitals (e.g. RELIANCE, HDFCBANK, SBIN, TATAMOTORS) and TF is one of 1m 3m 5m 15m 30m 1h (default 15m); "movers" (which stocks will move today); "setups" (breakout / reversal setups now); "lab" (paper strategies and today P&L); "research" (research agent / discovery status); "open <page>" where page is one of ' + Object.keys(PAGES).join(', ').toLowerCase() + '; "help". ' +
+    'If the user says "this"/"yeh"/"iska", use the symbol of the page they are on (given below). If the question is not about one of these, reply {"cmd":"help"}. Never invent anything else.';
+  const c = o.ctx || {}, where = `Page: ${c.p || '/'}${c.s ? ', symbol on page: ' + c.s : ''}${c.tf ? ', timeframe on page: ' + c.tf + 'm' : ''}`;
+  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: where + '\nQuestion: ' + String(text).slice(0, 300) }], { ...o, json: true, max_tokens: 200 });
   if (!r.ok) return { ok: false, why: r.why };
   let cmd = ''; try { cmd = String(JSON.parse(r.txt).cmd || ''); } catch { return { ok: false, why: 'Groq ka jawab samajh nahi aaya' }; }
-  const p = parseCmd(cmd); return p.ok ? { ...p, cmd } : { ok: false, why: 'Groq ka command bhi nahi chala: ' + cmd };
+  const p = parseCmd(cmd, o.ctx || null); return p.ok && p.kind !== 'help' ? { ...p, cmd } : { ok: false, why: p.ok ? 'Ye sawaal JARVIS ke commands se bahar hai' : 'Groq ka command bhi nahi chala: ' + cmd };
 }
 // report -> chhota saar. Sirf ye number bhejte hain; strategy ke naam, paper P&L, research ka andar ka hisaab nahi.
 export const groqFacts = (R) => ({ symbol: R.sym, timeframe: R.tf, data: R.data, bias: R.bias, confidence: R.confidence, action: R.action, setup: R.setup,
@@ -301,25 +334,63 @@ export async function researchReport(req, now = Date.now()) {
     recent: log.slice(-5).reverse().map((e) => ({ status: e.status, idea: e.idea || e.note || null, fam: e.seed?.fam || null })), action: 'NO_ORDER' };
 }
 
+export async function setupsReport(req, now = Date.now()) {
+  const su = await local(req, '/api/setups'); if (su?.error) return { error: 'Setups: ' + su.error };
+  const fr = freshness(su?.date, now), rows = su.rows || [], T = rows.filter((r) => r.st === 'T'), P = rows.filter((r) => r.st === 'P');
+  const cnt = (a, k, d) => a.filter((r) => r.kind === k && Math.sign(r.dir) === d).length;
+  return { kind: 'setups', date: su.date, stale: fr.stale, action: 'NO_ORDER',
+    counts: { boUp: cnt(T, 'BO', 1), boDn: cnt(T, 'BO', -1), revUp: cnt(T, 'REV', 1), revDn: cnt(T, 'REV', -1), pending: P.length, fail: rows.filter((r) => r.st === 'F').length },
+    idx: rows.filter((r) => r.idx).map((r) => ({ s: r.s, kind: r.kind, dir: r.dir, st: r.st, at: r.at, trig: r.trig, cancel: r.cancel })),
+    top: T.filter((r) => !r.idx).sort((a, b) => (b.tm || 0) - (a.tm || 0)).slice(0, 8).map((r) => ({ s: r.s, kind: r.kind, dir: r.dir, at: r.at, pct: r.pct, why: r.why })),
+    note: 'Setup = niyam poora hua, munafe ki guarantee nahi. Paper par jaanch alag hai.' };
+}
+export async function labReport(req, now = Date.now()) {
+  const sm = await local(req, '/api/summary'); if (sm?.error) return { error: 'Lab: ' + sm.error };
+  const st = sm.s || [], by = {}; for (const x of st) by[x.stage] = (by[x.stage] || 0) + 1;
+  const hl = Object.entries(sm.health || {}).filter(([, v]) => v && v.ok === false).map(([k]) => k);
+  return { kind: 'lab', at: new Date(now).toISOString(), action: 'NO_ORDER', stages: by, today: r2(sm.today), lastBar: sm.hb?.lastBar || null, bad: hl,
+    paper: st.filter((x) => x.stage === 'paper').slice(0, 8).map((x) => ({ id: x.id, name: x.name, open: x.paper?.open ?? null })) };
+}
+// bolne / chhote jawab ke liye ek line (bina AI). Groq ho to uska saar isse aage.
+export function brief(R) {
+  if (!R || R.error) return R?.error || '';
+  const old = R.stale || (R.data && !R.data.live) ? ' Dhyan dein, ye aakhri session ka data hai.' : '';
+  if (R.kind === 'sym') { const pl = R.parts?.risk?.plan;
+    return `${R.sym} ${R.tf}: bias ${R.bias.toLowerCase()}, confidence ${R.confidence}. ${R.setup}.${pl ? ` Galat hone ka level ${fmtS(pl.stop)}, agla level ${fmtS(pl.target)}.` : ''} Action: no order.${old}`; }
+  if (R.kind === 'movers') return `Aaj sabse zyada chalne ka andaza: ${R.top.slice(0, 3).map((r) => `${r.s} ${r.rng}%`).join(', ')}. Ye range hai, disha nahi.${R.stale ? ' Data aakhri session ka hai.' : ''}`;
+  if (R.kind === 'setups') { const c = R.counts; return `Breakout upar ${c.boUp}, neeche ${c.boDn}; reversal upar ${c.revUp}, neeche ${c.revDn}; ${c.pending} pending.${R.stale ? ' Data aakhri session ka hai.' : ''}`; }
+  if (R.kind === 'research') { const d = R.disc || {}; return `Discovery ${d.ver || ''} ${d.phase || ''}${d.space ? ', ' + Math.round((+d.cursor / d.space) * 100) + ' percent' : ''}. Research agent ${R.on ? 'chalu' : 'band'}, ${R.counts?.cand || 0} candidate, ${R.paper} paper par.`; }
+  if (R.kind === 'lab') return `Paper par ${R.stages.paper || 0} strategies. Aakhri din ka paper P&L ${fmtS(R.today)} rupaye.${R.bad.length ? ' Dhyan dein: ' + R.bad.join(', ') + ' ka health theek nahi.' : ''}`;
+  return '';
+}
+const fmtS = (x) => (fin(x) ? (Math.abs(x) >= 100 ? Math.round(x) : r2(x)).toLocaleString('en-IN') : '–');
+
+const WIDGET = fs.readFileSync(new URL('./jarvis-widget.js', import.meta.url));
 const readQ = (req) => new URLSearchParams((req.url || '').split('?')[1] || '');
 function send(res, obj, status = 200) { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); }
 export async function handleJarvis(req, res) {
   const p = (req.url || '').split('?')[0];
   if (p === '/jarvis') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
+  if (p === '/jv.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(WIDGET); return true; }
   if (p !== '/api/jarvis') return false;
   const Q = readQ(req), q = String(Q.get('q') || '').slice(0, 300), wantAi = Q.get('ai') !== '0', now = Date.now();
+  // page ka context (floating JARVIS bhejta hai): path, symbol, timeframe. Sirf jaanche hue roop mein.
+  const cp = String(Q.get('p') || ''), cs = String(Q.get('s') || '').toUpperCase();
+  const ctx = Q.has('p') ? { p: /^\/[a-z0-9-]{0,20}$/.test(cp) ? cp : '/', s: /^[A-Z0-9&-]{2,20}$/.test(cs) ? cs : null, tf: TFS.includes(+Q.get('tf')) ? +Q.get('tf') : null } : null;
   try {
     const g0 = groqStatus(now), ai = { on: g0.on, used: false, why: g0.on ? null : g0.why, parsed: null };
-    let cmd = parseCmd(q);
-    if (!cmd.ok && wantAi && g0.on) { const g = await groqParse(q, { now }); if (g.ok) { cmd = g; ai.used = true; ai.parsed = g.cmd; } else ai.why = g.why; }
-    if (!cmd.ok || cmd.kind === 'help') { send(res, { kind: 'help', q, why: cmd.why || null, help: HELP, ai }); return true; }
+    let cmd = parseCmd(q, ctx);
+    if (!cmd.ok && wantAi && g0.on) { const g = await groqParse(q, { now, ctx }); if (g.ok) { cmd = g; ai.used = true; ai.parsed = g.cmd; } else ai.why = g.why; }
+    if (!cmd.ok || cmd.kind === 'help') { send(res, { kind: 'help', q, why: cmd.why || null, help: HELP, ai, brief: (cmd.why ? cmd.why + '. ' : '') + 'Jaise boliye: bank nifty 15 minute, movers, ya orderflow kholo.' }); return true; }
+    if (cmd.kind === 'nav') { send(res, { kind: 'nav', q, url: cmd.url, page: cmd.page, ai, brief: `${cmd.page} khol raha hoon.`, action: 'NO_ORDER' }); return true; }
     const ck = cmd.kind + '|' + (cmd.sym || '') + '|' + (cmd.tf || ''), c = CACHE.get(ck);
     let R = c && now - c.at < 20e3 ? c.v : null;
-    if (!R) { R = cmd.kind === 'movers' ? await moversReport(req, now) : cmd.kind === 'research' ? await researchReport(req, now) : { kind: 'sym', ...(await symReport(req, cmd.sym, cmd.tf, now)) };
+    if (!R) { R = cmd.kind === 'movers' ? await moversReport(req, now) : cmd.kind === 'research' ? await researchReport(req, now) : cmd.kind === 'setups' ? await setupsReport(req, now)
+        : cmd.kind === 'lab' ? await labReport(req, now) : { kind: 'sym', ...(await symReport(req, cmd.sym, cmd.tf, now)) };
       if (!R.error) { CACHE.set(ck, { at: now, v: R }); while (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value); } }
     let say = null;
     if (R.kind === 'sym' && !R.error && wantAi && groqStatus(now).on) { const w = await groqWrite(R, q, { now }); if (w.ok) { say = w.txt; ai.used = true; } else ai.why = w.why; }
-    send(res, { ...R, q, cmd: cmd.kind === 'sym' ? `${cmd.sym} ${tfName(cmd.tf)}` : cmd.kind, say, ai }, R.error ? 404 : 200);
+    send(res, { ...R, q, cmd: cmd.kind === 'sym' ? `${cmd.sym} ${tfName(cmd.tf)}` : cmd.kind, say, brief: brief(R), ai }, R.error ? 404 : 200);
   } catch (e) { send(res, { error: e.message }, 500); }
   return true;
 }
