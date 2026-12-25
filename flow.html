@@ -250,10 +250,21 @@ function popH(j){const b=j.sd==='b',l=j.lv||{},z=f2(l.zone&&l.zone[0])+'–'+f2(
  +(b?'<span>Z/S1</span><b>'+z+' · <span class="o">'+f2(l.stop)+'</span></b><span>R1/R2</span><b>'+f2(l.t1)+' · '+f2(l.t2)+'</b>'
     :'<span>Z/R1</span><b>'+z+' · <span class="o">'+f2(l.stop)+'</span></b><span>S1/S2</span><b>'+f2(l.t1)+' · '+f2(l.t2)+'</b>')
  +'<span>R:R</span><b>1:'+(fin(l.rr)?l.rr.toFixed(1):'-')+' · risk '+(fin(l.risk)?l.risk.toFixed(2)+'%':'-')+'</b><span>RULE</span><b class="'+(j.rule&&j.rule.startsWith('PICK')?(b?'g':'rr'):'mut')+'">'+E(j.rule)+'</b></div>'
- +'<canvas class="cd"></canvas><div class="foot">Score = din ka move '+Math.round((D.w?.mom||.3)*100)+'% · VWAP se doori '+Math.round((D.w?.vwap||.2)*100)+'% · futures OI build-up '+Math.round((D.w?.oi||.25)*100)+'% · pichhle 30 min '+Math.round((D.w?.trend||.15)*100)+'% · din ki range mein jagah '+Math.round((D.w?.range||.1)*100)+'%. '
- +'Levels: order block / swing high-low / VWAP; na mile to ATR se andaaza. OB ke saath ✓ samay = jis candle ke band hone par OB pakka hua (us se pehle pata nahi tha); ? = abhi ban rahi candle se, badal sakta hai. Sirf analysis — koi order nahi, koi pakka signal nahi.</div>'}
-function drawCandles(cv,j){const [c,W,H]=fit(cv),C=j.c||[],l=j.lv||{},b=j.sd==='b';if(C.length<2)return;const pad={l:4,r:64,t:6,b:16},vh=34;
- const lev=[l.stop,l.t1,l.t2].filter(fin);let mn=Math.min(...C.map(k=>k[3]),...lev),mx=Math.max(...C.map(k=>k[2]),...lev);const r=(mx-mn)||1;mn-=r*.04;mx+=r*.04;
+ +lv7Row(j)+'<canvas class="cd"></canvas><div class="foot">Score = din ka move '+Math.round((D.w?.mom||.3)*100)+'% · VWAP se doori '+Math.round((D.w?.vwap||.2)*100)+'% · futures OI build-up '+Math.round((D.w?.oi||.25)*100)+'% · pichhle 30 min '+Math.round((D.w?.trend||.15)*100)+'% · din ki range mein jagah '+Math.round((D.w?.range||.1)*100)+'%. '
+ +'Levels: order block / swing high-low / VWAP; na mile to ATR se andaaza. OB ke saath ✓ samay = jis candle ke band hone par OB pakka hua (us se pehle pata nahi tha); ? = abhi ban rahi candle se, badal sakta hai. 7 DIN = pichhle 7 trading din se (7D POC/VAH/VAL, 7D H/L, kal ka PDH/PDL/PDC, nPOC = jis din ka POC baad mein chhua nahi, R/S ×n = 7 din mein itni baar palta), chart par patli lines; S1/R1/R2 aaj ke hi (PICK paper inhi se). Sirf analysis — koi order nahi, koi pakka signal nahi.</div>'}
+// 7 din ke important levels (server lv7.js): sirf chart par patli lines + paas wale upar/neeche. PICK ke S1/R1/R2 (paper trade inhi se) wahi, aaj wale.
+let LV7ON=localStorage.getItem('fl_lv7')!=='0';
+function lv7Tog(){LV7ON=!LV7ON;localStorage.setItem('fl_lv7',LV7ON?'1':'0');const p=document.querySelector('.pop .cd');const j=window.__PJ;if(p&&j){const r=document.querySelector('.pop .l7r');if(r)r.outerHTML=lv7Row(j);drawCandles(p,j)}}
+const G7={POC7:'#ffb020',VA7:'#c9a24a',HVN7:'#3ad7ff',LVN7:'#b48cff',WH:'#ff8a8a',WL:'#8affb5',PDH:'#ff8a8a',PDL:'#8affb5',PDC:'#e6fff1',NPOC:'#ff3df0',R7:'#ff6b8a',S7:'#5dffa8'};
+function lv7Row(j){const w=j.lv7,b='<span class="x" style="position:static;font-size:9px;padding:0 5px;border:1px solid rgba(255,255,255,.25);border-radius:8px;cursor:pointer" onclick="lv7Tog()">'+(LV7ON?'ON':'OFF')+'</span>';
+ if(!w)return '';let t;if(w.loading)t='<span class="mut">aa rahe hain…</span>';else if(w.err)t='<span class="o">nahi mile</span>';
+ else{const L=w.list||[],up=L.filter(x=>x.p>j.ltp).slice(-2).reverse(),dn=L.filter(x=>x.p<=j.ltp).slice(0,2),f=x=>'<span style="color:'+(G7[x.g]||'#ddd')+'">'+E(x.k)+' '+f2(x.p)+'</span>';
+  t='↑ '+(up.map(f).join(' · ')||'—')+'<br>↓ '+(dn.map(f).join(' · ')||'—')}
+ return '<div class="kv l7r" style="margin-top:2px"><span>7 DIN '+b+'</span><b style="font-weight:600;font-size:10px;line-height:1.35">'+t+'</b></div>'}
+function drawCandles(cv,j){window.__PJ=j;const [c,W,H]=fit(cv),C=j.c||[],l=j.lv||{},b=j.sd==='b';if(C.length<2)return;const pad={l:4,r:64,t:6,b:16},vh=34;
+ const lev=[l.stop,l.t1,l.t2].filter(fin);let mn=Math.min(...C.map(k=>k[3]),...lev),mx=Math.max(...C.map(k=>k[2]),...lev);
+ const L7=LV7ON&&j.lv7&&j.lv7.list?j.lv7.list:[],r0=(mx-mn)||1,mn0=mn,mx0=mx;for(const x of L7){if(x.p>mx&&x.p<=mx0+r0*.25)mx=x.p;if(x.p<mn&&x.p>=mn0-r0*.25)mn=x.p}
+ const r=(mx-mn)||1;mn-=r*.04;mx+=r*.04;
  const n=C.length,cw=(W-pad.l-pad.r)/n,X=i=>pad.l+(i+.5)*cw,Y=v=>pad.t+(mx-v)/(mx-mn)*(H-pad.t-pad.b),vm=Math.max(...C.map(k=>k[5]))||1;
  c.strokeStyle='rgba(255,255,255,.05)';for(let g=0;g<5;g++){const y=pad.t+g*(H-pad.t-pad.b)/4;c.beginPath();c.moveTo(pad.l,y);c.lineTo(W-pad.r,y);c.stroke()}
  c.font='9px ui-monospace,Menlo,monospace';c.fillStyle='rgba(255,255,255,.4)';
@@ -263,6 +274,8 @@ function drawCandles(cv,j){const [c,W,H]=fit(cv),C=j.c||[],l=j.lv||{},b=j.sd==='
   const ic=o.ct?C.findIndex(k=>k[0]>=o.ct):-1;if(ic>=0)MK.push(()=>{const xe=X(ic)+cw/2,yc=Y(C[ic][4]),tmp=o.cl&&j.live,m=Math.round(o.ct/60000+330+5)%1440,lab=(tmp?'? ':'✓ ')+p2(Math.floor(m/60))+':'+p2(m%60);
    c.save();c.strokeStyle=rgba(col,tmp?.5:.95);c.setLineDash(tmp?[2,3]:[]);c.lineWidth=1.2;c.beginPath();c.moveTo(xe,o.d>0?y0:y1);c.lineTo(xe,yc);c.stroke();c.setLineDash([]);
    c.fillStyle=rgba(col,tmp?.6:1);c.beginPath();c.arc(xe,yc,2.6,0,7);c.fill();c.font='700 9px ui-monospace,Menlo,monospace';const tw=c.measureText(lab).width,ly=o.d>0?yc-5:yc+12,lx=xe+6+tw>W-pad.r?xe-6-tw:xe+4;c.fillStyle='rgba(2,6,8,.85)';c.fillRect(lx-2,ly-9,tw+4,12);c.fillStyle=rgba(col,tmp?.7:1);c.fillText(lab,lx,ly);c.restore()})}
+ {let ly=-99;c.font='8px ui-monospace,Menlo,monospace';for(const x of L7.filter(x=>x.p>=mn&&x.p<=mx).sort((a,b)=>b.p-a.p)){const y=Y(x.p),col=G7[x.g]||'#aaa';c.strokeStyle=col;c.globalAlpha=.55;c.setLineDash(x.g==='POC7'||x.g==='WH'||x.g==='WL'?[]:[2,3]);c.beginPath();c.moveTo(pad.l,y);c.lineTo(W-pad.r,y);c.stroke();c.setLineDash([]);c.globalAlpha=1;
+  const yy=Math.max(y-2,ly+9);ly=yy;const t=x.k+' '+f2(x.p),tw=c.measureText(t).width;c.fillStyle='rgba(2,6,8,.8)';c.fillRect(pad.l+1,yy-7,tw+3,9);c.fillStyle=col;c.fillText(t,pad.l+2,yy)}c.font='9px ui-monospace,Menlo,monospace'}
  if(l.zone){const y0=Y(Math.max(...l.zone)),y1=Y(Math.min(...l.zone));c.fillStyle='rgba(255,176,32,.14)';c.fillRect(pad.l,y0,W-pad.r-pad.l,Math.max(1.5,y1-y0))}
  C.forEach((k,i)=>{const up=k[4]>=k[1],col=up?GC:RC;c.fillStyle=rgba(col,.22);const vh2=k[5]/vm*vh;c.fillRect(X(i)-cw*.35,H-pad.b-vh2,cw*.7,vh2);
   c.strokeStyle=rgba(col,1);c.beginPath();c.moveTo(X(i),Y(k[2]));c.lineTo(X(i),Y(k[3]));c.stroke();c.fillStyle=rgba(col,up?.85:.95);const y0=Y(Math.max(k[1],k[4])),y1=Y(Math.min(k[1],k[4]));c.fillRect(X(i)-cw*.35,y0,Math.max(1,cw*.7),Math.max(1,y1-y0))});

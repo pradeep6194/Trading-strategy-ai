@@ -36,6 +36,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
 #sqi{width:100%;background:#0b141a;border:1px solid #2a4556;color:var(--tx);font:inherit;font-size:16px;padding:8px 10px;border-radius:6px;outline:none;text-transform:uppercase}#sqi:focus{border-color:#9fd3ff}
 #sql{overflow:auto;-webkit-overflow-scrolling:touch;min-height:60px}#sql button{display:flex;width:100%;justify-content:space-between;gap:10px;background:none;border:0;border-bottom:1px solid #0b141a;color:var(--tx);font:inherit;font-size:13px;padding:10px 6px;text-align:left;cursor:pointer}#sql button:hover,#sql button.hi{background:#0b1a22}#sql button span{color:var(--mut);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:900px){main{grid-template-columns:1fr;padding:8px}nav{margin-left:0}header{gap:6px 10px}}
+.lvm{float:right;background:none;border:1px solid #2a3a46;color:#ffd27a;font:700 10px ui-monospace,Menlo,monospace;padding:2px 7px;border-radius:9px;cursor:pointer;margin-left:6px}
 </style><script src="/jv.js" defer></script></head><body>
 <header>
  <div class="brand">ORDER FLOW<small>footprint · key levels · absorption · depth — sirf dekhne ke liye</small></div>
@@ -52,7 +53,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
  <div class="card full" id="gxw"><h2>GAMMA · MARKET CHOPPY YA TRENDING <i id="gxi" class="mut"></i></h2><div id="gx" class="mut">load ho raha hai…</div><canvas id="gxc" height="70"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>zero gamma ke upar = positive gamma: dealers girne par kharidte, badhne par bechte, bhav range mein (CHOPPY)</span><span><b style="background:#ff2e63"></b>neeche = negative gamma: dealers move ke saath chalte, move badhta hai (TRENDING)</span><span>graph: har bhav par net GEX · safed = abhi ka bhav · peeli = zero gamma</span></div>
   <div id="gxn" class="mut" style="font-size:10px;margin-top:4px"></div></div>
- <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i></h2><canvas id="ch" height="570"></canvas>
+ <div class="card"><h2>CHART · KEY LEVELS · ABSORPTION <i id="chi" class="mut"></i><button class="lvm" onclick="lvmTog()" title="Levels kahan se: pichhle 7 din ya sirf aaj">LEVELS: 7 DIN</button></h2><canvas id="ch" height="570"></canvas>
   <div class="lg"><span><b style="background:#3dff8f"></b>kharid (aggressive)</span><span><b style="background:#ff2e63"></b>bikri (aggressive)</span><span><b style="background:#3a4652"></b>bina bantwara (REST)</span><span>◯ hara = BUY absorption (neeche kharidar baithe) · ◯ laal = SELL absorption (upar bechne wale)</span><span>candles ke neeche: CONVICTION line (hara = kharid ki taraf, laal = bikri ki taraf, ±0.35 dotted = engine ki seema, ● = 0.35 paar + teeno group ek taraf)</span><span>sabse neeche: delta (kharid − bikri) aur CVD (peeli line)</span></div><div class="mut" style="font-size:10px;margin-top:4px">Conviction = option-buying engine ka hi hisaab (trend, levels, flow group ka vote), par sirf is chart ke data se: options chain, macro/news, FII aur daily trend yahan nahi. Har candle par sirf us candle ke band hone tak ka data. Sirf dekhne ke liye, trade signal nahi.</div></div>
  <div class="card"><h2>FOOTPRINT <i class="mut">har row: bikri × kharid (lots) · ek taraf 3 guna = rang · peela dabba = candle ka POC</i></h2><div class="ctl" style="margin:-2px 0 6px;flex-wrap:wrap"><span class="tabs" id="fpnav"><button data-j="prev">⇤ PICHLA DIN</button><button data-j="start">⇤ AAJ SHURU</button><button data-j="back">◀ 30 MIN</button><button data-j="fwd">30 MIN ▶</button><button data-j="now">ABHI ⇥</button></span><span id="fpi"></span></div><div id="fpw"><div id="fps"><canvas id="fp"></canvas></div></div><div class="lg"><span>daayein-baayein khiskao: pichle din tak (baayein halka peela = pichla din) · upar-neeche: saare bhav</span><span><b style="background:none;border:2px solid #fff"></b>bada sauda (ek bhav par aam se 15× ya zyada)</span></div></div>
  <div class="card full" id="mpw"><h2>PROFILE · VOLUME · DELTA · TPO <i id="mpi" class="mut"></i></h2><div id="mpb"><div id="mpcw"><canvas id="mpc" height="480"></canvas></div><div id="mpt" class="mut">load ho raha hai…</div></div>
@@ -68,7 +69,7 @@ ul.notes{margin:0;padding-left:16px;color:var(--mut);font-size:11px}ul.notes li{
   <div id="nmsg" class="mut" style="margin-top:6px;font-size:11px"></div><div id="ndg" class="mut" style="margin-top:4px;font-size:9.5px;opacity:.75"></div>
   <h2 style="margin-top:12px">AAJ KE BADE SAUDE <i id="bpi" class="mut"></i></h2><div class="scroll" style="max-height:220px"><table id="bpt"></table></div></div>
  <div class="card full"><h2>ABSORPTION · AAJ <i id="abi" class="mut"></i></h2><div class="scroll"><table id="abs"></table></div></div>
- <div class="card full"><h2>KEY LEVELS</h2><div id="lvs" class="mut"></div><h2 style="margin-top:12px">SEEMAYEIN</h2><ul class="notes" id="notes"></ul></div>
+ <div class="card full"><h2>KEY LEVELS <button class="lvm" onclick="lvmTog()">LEVELS: 7 DIN</button></h2><div id="lvs" class="mut"></div><h2 style="margin-top:12px">SEEMAYEIN</h2><ul class="notes" id="notes"></ul></div>
 </main>
 <div id="tip"></div>
 <div id="sq"><div id="sqb"><div style="display:flex;gap:8px;align-items:center"><input id="sqi" placeholder="stock ka naam likho (SBIN, TCS…)" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="sqx" class="mut" style="background:none;border:0;color:var(--mut);font-size:20px;cursor:pointer">✕</button></div><div id="sqn" class="mut" style="font-size:10.5px">NSE F&amp;O ke saare stock. SHARE (NSE cash) ka footprint har stock ka record hota hai; FUTURE ka footprint sirf upar ke fixed stocks ka (baaki future: chart, levels, depth REST se).</div><div id="sql"></div></div></div>
@@ -165,7 +166,7 @@ function chart(){
  const [x,W,H]=cv('#ch'),bars=D.bars,PW=W>700?86:58,AX=W>700?62:50,CW=W-PW-AX,TOP=8,CVH=78,MH=Math.round(H*.63),DH=H-MH-22-CVH-8;
  const nb=Math.max(10,Math.min(bars.length,Math.floor(CW/(W>700?8:6)))),vb=bars.slice(-nb),bw=CW/nb;
  let lo=Math.min(...vb.map(b=>b[3])),hi=Math.max(...vb.map(b=>b[2]));const rg0=Math.max(hi-lo,D.step*4);
- const inR=p=>p>=lo-rg0*.25&&p<=hi+rg0*.25;for(const l of D.lv)if(inR(l.p)){lo=Math.min(lo,l.p);hi=Math.max(hi,l.p)}
+ const LV=LVS(),lo0=lo,hi0=hi,inR=p=>p>=lo0-rg0*.25&&p<=hi0+rg0*.25;for(const l of LV)if(inR(l.p)){lo=Math.min(lo,l.p);hi=Math.max(hi,l.p)}
  const pad=(hi-lo)*.04||D.step;lo-=pad;hi+=pad;const Y=p=>TOP+(hi-p)/(hi-lo)*(MH-TOP),X=i=>i*bw+bw/2;
  x.fillStyle='#020406';x.fillRect(0,0,W,H);
  // grid + axis
@@ -174,15 +175,15 @@ function chart(){
  const prof=D.prof.filter(r=>r[0]>=lo&&r[0]<=hi),pm=Math.max(1,...prof.map(r=>r[1]+r[2]+r[3])),rh=Math.max(1,(MH-TOP)/((hi-lo)/D.step)-.5);
  for(const r of prof){const y=Y(r[0])-rh/2,s=(PW-6)/pm;let x0=CW+2;for(const [v,c] of [[r[1],'rgba(61,255,143,.55)'],[r[2],'rgba(255,46,99,.55)'],[r[3],'rgba(90,105,120,.5)']]){if(!v)continue;x.fillStyle=c;x.fillRect(x0,y,v*s,rh);x0+=v*s}}
  // levels
- const LC={POC:'#ffb020',VAH:'#c9a24a',VAL:'#c9a24a',HVN:'#3d7bff',PDH:'#ff8a8a',PDL:'#8affb5',PDC:'#a0aab4',IBH:'#b48aff',IBL:'#b48aff'};
  x.textAlign='left';
- const lab=l=>`${l.k} ${P(l.p)}${l.pct&&l.k!=='POC'?' · '+l.pct+'%':''}`,inL=D.lv.filter(l=>l.p>=lo&&l.p<=hi).sort((a,b)=>b.p-a.p),upL=D.lv.filter(l=>l.p>hi),dnL=D.lv.filter(l=>l.p<lo);
- for(const l of inL){const c=LC[l.k]||'#888',y=Y(l.p);x.strokeStyle=c;x.globalAlpha=l.k==='HVN'||l.k==='POC'?.9:.6;x.setLineDash(l.k[0]==='P'&&l.k!=='POC'||l.k[0]==='I'?[5,4]:[]);x.beginPath();x.moveTo(0,y);x.lineTo(CW,y);x.stroke();x.setLineDash([]);
-  if(l.k==='HVN'||l.k==='POC'){x.fillStyle=c;x.globalAlpha=.10;x.fillRect(0,y-rh/2,CW,Math.max(rh,3))}x.globalAlpha=1}
- let ly=-99;for(const l of inL){const c=LC[l.k]||'#888',y=Y(l.p),t=lab(l),yy=Math.max(y-3,ly+12);ly=yy;const tw=x.measureText(t).width+6;
+ const lab=l=>`${l.k} ${P(l.p)}${l.pct&&l.k!=='POC'?' · '+l.pct+'%':''}`,inL=LV.filter(l=>l.p>=lo&&l.p<=hi).sort((a,b)=>b.p-a.p),upL=LV.filter(l=>l.p>hi),dnL=LV.filter(l=>l.p<lo);
+ for(const l of inL){const c=l.c,y=Y(l.p);x.strokeStyle=c;x.globalAlpha=l.band||l.k==='HVN'?.9:.6;x.setLineDash(l.dash||[]);x.beginPath();x.moveTo(0,y);x.lineTo(CW,y);x.stroke();x.setLineDash([]);
+  if(l.band){x.fillStyle=c;x.globalAlpha=.10;x.fillRect(0,y-rh/2,CW,Math.max(rh,3))}x.globalAlpha=1}
+ let ly=-99;for(const l of inL){const c=l.c,y=Y(l.p),t=lab(l),yy=Math.max(y-3,ly+12);ly=yy;const tw=x.measureText(t).width+6;
   if(yy-y>4){x.strokeStyle=c;x.globalAlpha=.5;x.beginPath();x.moveTo(2,y);x.lineTo(2,yy-4);x.stroke();x.globalAlpha=1}
   x.fillStyle='rgba(2,6,8,.85)';x.fillRect(4,yy-9,tw,11);x.fillStyle=c;x.fillText(t,7,yy)}
- if(upL.length){x.fillStyle='rgba(2,6,8,.85)';const t='▲ '+upL.sort((a,b)=>a.p-b.p).map(lab).join(' · ');x.fillRect(2,TOP,x.measureText(t).width+6,12);x.fillStyle='#a0aab4';x.fillText(t,5,TOP+9)}
+ if(dnL.length){x.fillStyle='rgba(2,6,8,.85)';const t='▼ '+dnL.sort((a,b)=>b.p-a.p).slice(0,4).map(lab).join(' · ');x.fillRect(2,MH-12,Math.min(CW,x.measureText(t).width+6),12);x.fillStyle='#a0aab4';x.fillText(t,5,MH-3)}
+ if(upL.length){x.fillStyle='rgba(2,6,8,.85)';const t='▲ '+upL.sort((a,b)=>a.p-b.p).slice(0,4).map(lab).join(' · ');x.fillRect(2,TOP,x.measureText(t).width+6,12);x.fillStyle='#a0aab4';x.fillText(t,5,TOP+9)}
  if(dnL.length){x.fillStyle='rgba(2,6,8,.85)';const t='▼ '+dnL.sort((a,b)=>b.p-a.p).map(lab).join(' · ');x.fillRect(2,MH-13,x.measureText(t).width+6,12);x.fillStyle='#a0aab4';x.fillText(t,5,MH-4)}
  // candles
  for(let i=0;i<vb.length;i++){const b=vb[i],up=b[4]>=b[1],c=b[8]?'#5a6978':up?'#3dff8f':'#ff2e63';x.strokeStyle=c;x.fillStyle=c;
@@ -398,9 +399,30 @@ function absTable(){
  $('#abs').innerHTML=h;const done=A.filter(a=>a.fwd!=null),ok=done.filter(a=>a.fwd>0),atl=A.filter(a=>a.lvl).length;
  $('#abi').textContent=`${A.length} event · ${atl} key level par · 15 min baad disha sahi ${ok.length}/${done.length}`+(done.length?` · avg ${P(done.reduce((s,a)=>s+a.fwd,0)/done.length)} point`:'')+' (sirf aaj ka, niyam parkha nahi gaya)';
 }
+// LEVELS mode: '7d' = pichhle 7 trading din se (server lv7.js, naya default) + aaj ka POC/VAH/VAL; 'aaj' = sirf aaj ki candles se (pehle wala).
+// Absorption ke "level" column aur conviction line ab bhi aaj wale levels se hi (unka hisaab nahi badla).
+let LVM=localStorage.getItem('of_lvm')==='aaj'?'aaj':'7d';
+function lvmTog(){LVM=LVM==='7d'?'aaj':'7d';localStorage.setItem('of_lvm',LVM);lvmBtn();if(D){chart();levelsBox()}}
+function lvmBtn(){document.querySelectorAll('.lvm').forEach(b=>b.textContent='LEVELS: '+(LVM==='7d'?'7 DIN':'AAJ'))}
+lvmBtn();
+const LC0={POC:'#ffb020',VAH:'#c9a24a',VAL:'#c9a24a',HVN:'#3d7bff',PDH:'#ff8a8a',PDL:'#8affb5',PDC:'#a0aab4',IBH:'#b48aff',IBL:'#b48aff'};
+const G7={POC7:['#ffb020',[]],VA7:['#c9a24a',[5,3]],HVN7:['#3d7bff',[5,3]],LVN7:['#b48cff',[2,3]],WH:['#ff8a8a',[]],WL:['#8affb5',[]],PDH:['#ff8a8a',[6,3]],PDL:['#8affb5',[6,3]],PDC:['#a0aab4',[6,3]],NPOC:['#ff3df0',[2,2]],R7:['#ff6b8a',[4,4]],S7:['#5dffa8',[4,4]],AAJ:['#ffd27a',[1,3]]};
+// chart / box ke liye levels: { k: naam, p, c: rang, dash, band (POC jaisa halka patta), pct?, v? }
+function LVS(){const W7=D&&D.lv7;
+ if(LVM==='7d'&&W7&&W7.list){const o=W7.list.map(x=>({k:x.k,p:x.p,c:(G7[x.g]||['#888'])[0],dash:(G7[x.g]||[0,[]])[1],band:x.g==='POC7',d:x.d,g:x.g}));
+  for(const l of D.lv)if(['POC','VAH','VAL'].includes(l.k))o.push({k:'aaj '+l.k,p:l.p,c:G7.AAJ[0],dash:G7.AAJ[1],band:false,g:'AAJ'});return o}
+ return D.lv.map(l=>({...l,c:LC0[l.k]||'#888',dash:l.k[0]==='P'&&l.k!=='POC'||l.k[0]==='I'?[5,4]:[],band:l.k==='HVN'||l.k==='POC'}))}
 function levelsBox(){
  const N={POC:'POC (sabse zyada volume)',VAH:'VAH (value area upar)',VAL:'VAL (value area neeche)',HVN:'HVN (bada volume)',PDH:'kal ka high',PDL:'kal ka low',PDC:'kal ka close',IBH:'pehle ghante ka high',IBL:'pehle ghante ka low'};
- $('#lvs').innerHTML=D.lv.length?D.lv.slice().sort((a,b)=>b.p-a.p).map(l=>`<div><b style="color:var(--tx)">${P(l.p)}</b> · ${E(N[l.k]||l.k)}${l.v?` · ${K(l.v)} lots`:''}${l.pct&&l.k!=='POC'?` · POC ka ${l.pct}%`:''}${D.px?` <span class="${l.p>=D.px?'rr':'g'}">(${l.p>=D.px?'upar':'neeche'} ${P(Math.abs(l.p-D.px))})</span>`:''}</div>`).join(''):'—';
+ const W7=D.lv7,far=l=>D.px?` <span class="${l.p>=D.px?'rr':'g'}">(${l.p>=D.px?'upar':'neeche'} ${P(Math.abs(l.p-D.px))})</span>`:'';
+ const aajH=D.lv.length?D.lv.slice().sort((a,b)=>b.p-a.p).map(l=>`<div><b style="color:var(--tx)">${P(l.p)}</b> · ${E(N[l.k]||l.k)}${l.v?` · ${K(l.v)} lots`:''}${l.pct&&l.k!=='POC'?` · POC ka ${l.pct}%`:''}${far(l)}</div>`).join(''):'—';
+ const N7={'7D POC':'7 din ka POC (sabse zyada volume)','7D VAH':'7 din ka value area upar','7D VAL':'7 din ka value area neeche','7D HVN':'7 din ka bada volume','7D LVN':'7 din ka patla volume (bhav tezi se nikalta hai)','7D H':'7 din ka high','7D L':'7 din ka low',PDH:'kal ka high',PDL:'kal ka low',PDC:'kal ka close'};
+ const nm7=k=>k.split(' · ').map(z=>/^nPOC/.test(z)?z.slice(5)+' ka POC (baad mein chhua nahi)':/^R/.test(z)?'rukawat, 7 din mein '+(z.slice(2)||'1')+' baar palta':/^S/.test(z)?'sahara, 7 din mein '+(z.slice(2)||'1')+' baar palta':N7[z]||z).join(' + ');
+ const dm=d=>d?d.slice(8,10)+'/'+d.slice(5,7):'';
+ const w7H=!W7?'<div class="mut">7 din ke levels is symbol ke liye nahi.</div>':W7.loading?'<div class="mut">7 din ke levels aa rahe hain…</div>':W7.err?`<div class="or">7 din ke levels nahi mile: ${E(W7.err)}</div>`
+  :`<div class="mut" style="font-size:10px">${dm(W7.from)} se ${dm(W7.to)} tak ke ${W7.n} din (aaj shamil nahi, isliye din bhar nahi hilte)</div>`+W7.list.map(l=>`<div><b style="color:${(G7[l.g]||['#ddd'])[0]}">${P(l.p)}</b> · ${E(l.k)} <span class="mut">${E(nm7(l.k))}${l.d&&/^7D [HL]/.test(l.k)?' · '+dm(l.d)+' ko bana':''}</span>${far(l)}</div>`).join('')
+  +`<details style="margin-top:4px"><summary class="mut" style="font-size:10.5px;cursor:pointer">har din ka high / low / close / POC</summary><table style="font-size:10.5px">${W7.days.slice().reverse().map(x=>`<tr><td>${dm(x.d)}</td><td class="n">H ${P(x.h)}</td><td class="n">L ${P(x.l)}</td><td class="n">C ${P(x.c)}</td><td class="n">POC ${P(x.poc)}</td></tr>`).join('')}</table></details>`;
+ $('#lvs').innerHTML=LVM==='7d'?`<div style="margin-bottom:4px"><b style="color:#ffd27a">PICHHLE 7 DIN</b></div>${w7H}<div style="margin:8px 0 4px"><b style="color:#ffd27a">AAJ</b> <span class="mut" style="font-size:10px">(absorption ka level aur conviction line inhi se)</span></div>${aajH}`:aajH;
  $('#notes').innerHTML=(D.notes||[]).map(n=>`<li>${E(n)}</li>`).join('')+`<li>Data: ${D.stat.fpBars}/${D.stat.bars} minute mein footprint hai · aaj ${nf(D.stat.trades)} volume-badlav gine.</li>`;
 }
 // ───────── notification: phone par naya gola (Web Push, page band ho tab bhi) ─────────

@@ -354,6 +354,26 @@ async function ofRest(OFM, x, now, key = x.fut, needQ = true) { // key = future 
   await c.p;
   return OFM.restBook({ s: x.s, key, lot: x.lot, c1m: c.c || [], daily: c.daily || [], q: needQ ? c.q : null, now });
 }
+// ── 7 din ke important levels (lv7.js, Pradeep 25 Dec): Order Flow / Aaj chalenge / Market Flow chart. Pichhle 7 trading din ki 5-min
+// candles, har instrument + din ke liye ek Upstox call (purane din badalte nahi, isliye yaad). Page ka jawab rukta nahi: pehli baar
+// thoda (wait ms) intezaar, na aaye to { loading } aur agli baar mil jaata hai. Sirf dikhane ke liye: paper / strategy ke levels alag hain.
+const P7 = new Map(); // 'key|din' -> { c, p, err, errAt }
+function prior7(key, d, base) {
+  const k = key + '|' + d; let e = P7.get(k);
+  if (e && (e.c || e.p || (e.err && Date.now() - e.errAt < 60e3))) return e;
+  e = { c: null, p: null, err: null, errAt: 0 }; P7.delete(k); P7.set(k, e); while (P7.size > 400) P7.delete(P7.keys().next().value);
+  const z = e; z.p = (MOCK ? import('./lv7.js').then((L) => L.mockPrior(key, d, base || 1000)) : hist5(key, addD(d, -16), addD(d, -1)))
+    .then((c) => { z.c = c; }).catch((x) => { z.err = x.message; z.errAt = Date.now(); }).finally(() => { z.p = null; });
+  return e;
+}
+async function lv7For(key, d, today, o = {}) {
+  if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(d || '')) return null;
+  if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) return { err: 'UPSTOX_ANALYTICS_TOKEN set nahi hai' };
+  const e = prior7(key, d, o.base); if (!e.c && e.p && o.wait) await Promise.race([e.p.catch(() => {}), sleep(o.wait)]);
+  if (!e.c) return e.err ? { err: e.err } : { loading: true };
+  try { const w = (await import('./lv7.js')).weekLevels(e.c, today || [], { d, px: o.px, mcx: o.mcx }); return w.n ? w : { err: 'pichhle dino ki candles nahi mili' }; } catch (x) { return { err: x.message }; }
+}
+const ofLv7 = async (V, wait = 2500) => (V && !V.empty ? lv7For(V.key, V.date, V.bars, { px: V.px, mcx: V.mcx, base: V.bars?.[0]?.[1], wait }) : null);
 // SHARE (NSE cash) ka footprint: runner (flow_paper.js eqRunner) ka likha of_eqday_/of_eqlive_ + REST (share ki 1-min candles, pichla din, quote).
 // Runner jin minute ko nahi gina (shuru se pehle / restart ka gap) wahan sirf REST candle (footprint khaali). Page khula ho to lab_kv of_want mein
 // share ka naam (60 sec mein ek baar), runner usi ko likhne lagta hai (OF_EQ_FIX hamesha likhte hain).
@@ -588,7 +608,10 @@ async function mvApi(MVM, want) {
   Object.assign(MVC, { at: now, v }); return v;
 }
 // ek stock ki ek din ki 5-min candles (/movers par naam dabane se chart): aaj = flow state, purana din = Upstox (1 call, yaad)
-async function mvChart(s, d) { const r = await mvChart0(s, d); try { r.lv = (await import('./chartlv.js')).chartLevels(r.c5, mvPrev(s, r.d)); } catch {} return r; }
+async function mvChart(s, d) { const r = await mvChart0(s, d); try { r.lv = (await import('./chartlv.js')).chartLevels(r.c5, mvPrev(s, r.d)); } catch {}
+  try { const key = MOCK ? 'NSE_EQ|' + s : S.st.get(s)?.eq || (await loadUniverse(Date.now())).list.find((u) => u.s === s)?.eq; // 7 din ke levels (lv7.js)
+    r.lv7 = await lv7For(key, r.d, r.c5, { base: r.c5?.[0]?.[1], wait: 6000 }); } catch (e) { r.lv7 = { err: e.message }; }
+  return r; }
 // pichhle din ka high / low / close (chart ke PDC / PDH / PDL): roz ki candles (sw_daily) se; mock mein flow state ka prev
 function mvPrev(s, d) {
   if (MOCK) { const x = S.st.get(s); const pc = x?.prev || x?.c?.[0]?.[1]; return pc ? { h: pc * 1.01, l: pc * 0.99, c: pc } : null; }
@@ -759,26 +782,28 @@ export async function handleFlow(req, res) {
         const x = await ofFind(q.get('s'));
         if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
         const R = await ofEq(OFM, x, now), V = OFM.view(R.day, R.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') });
-        send(req, res, { ...V, s: x.s, nm: x.nm, syms: OFM.OF_SYMS, src: 'eq', cash: true, rec: R.rec, rest: !R.rec, lotQ: x.lot,
+        send(req, res, { ...V, lv7: await ofLv7(V), s: x.s, nm: x.nm, syms: OFM.OF_SYMS, src: 'eq', cash: true, rec: R.rec, rest: !R.rec, lotQ: x.lot,
           notes: [OFM.eqNote(x, R.rec), ...(V.notes || []).slice(1)], ...(R.past ? { past: true, date: R.day.date } : {}) }); return true; }
       if (ofSym(q.get('s')) && !OFM.OF_SYMS.includes(q.get('s'))) { // search kiya stock: REST (footprint nahi)
         const x = await ofFind(q.get('s'));
         if (!MOCK && !process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
         const R = await ofRest(OFM, x, now), V = OFM.view(R.day, R.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') });
-        send(req, res, { ...V, s: x.s, nm: x.nm, syms: OFM.OF_SYMS, rest: true, notes: [OFM.OF_REST_NOTE, ...(V.notes || []).slice(1)], ...(R.past ? { past: true, date: R.day.date } : {}) }); return true; }
+        send(req, res, { ...V, lv7: await ofLv7(V), s: x.s, nm: x.nm, syms: OFM.OF_SYMS, rest: true, notes: [OFM.OF_REST_NOTE, ...(V.notes || []).slice(1)], ...(R.past ? { past: true, date: R.day.date } : {}) }); return true; }
       const s = OFM.OF_SYMS.includes(q.get('s')) ? q.get('s') : OFM.OF_SYMS[0];
       if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d < istDay(now)) {
         const day = MOCK ? OFM.mockBooks(Date.parse(d + 'T23:55:00+05:30'), [s])[0].dayJSON(Date.parse(d + 'T23:56:00+05:30'))
           : !SB() ? null : await ofhGet(s + '|' + d, 6 * 3600e3, async () => (await sb.select('of_days', 'select=v&s=eq.' + s + '&d=eq.' + d))?.[0]?.v || null);
         if (!day) OFH.delete(s + '|' + d); // nahi mila to yaad nahi (baad mein save ho sakta hai)
-        send(req, res, { ...OFM.view(day, null, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') }), s, syms: OFM.OF_SYMS, past: true, date: d }); return true; }
+        const V = OFM.view(day, null, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') });
+        send(req, res, { ...V, lv7: await ofLv7(V), s, syms: OFM.OF_SYMS, past: true, date: d }); return true; }
       let c = OFC.get(s) || { dAt: 0, lAt: 0, day: null, live: null };
       if (MOCK) { if (now - c.lAt > 4000) { const B = OFM.mockBooks(now, [s])[0]; Object.assign(c, { day: B.dayJSON(now), live: B.liveJSON(now), dAt: now, lAt: now }); } }
       else if (SB()) { // din ka data (bada, har minute badalta) 30 sec cache; live (chhota) 4 sec
         if (now - c.dAt > 30e3) { c.day = (await sb.select('lab_kv', 'select=v&k=eq.of_day_' + s))?.[0]?.v || null; c.dAt = now; }
         if (now - c.lAt > 4000) { c.live = (await sb.select('lab_kv', 'select=v&k=eq.of_live_' + s))?.[0]?.v || null; c.lAt = now; } }
       OFC.set(s, c);
-      send(req, res, { ...OFM.view(c.day, c.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') }), s, syms: OFM.OF_SYMS });
+      const V = OFM.view(c.day, c.live, { tf: q.get('tf'), rm: q.get('rm'), n: q.get('n') });
+      send(req, res, { ...V, lv7: await ofLv7(V), s, syms: OFM.OF_SYMS });
     } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
   if (p === '/absorb') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(ABSORB_PAGE); return true; }
@@ -852,6 +877,8 @@ export async function handleFlow(req, res) {
   if (p === '/api/flow/paper') { let v = null; try { v = MOCK ? (await import('./flow_paper.js')).reportOf((await import('./flow_paper.js')).mockTrades()) : SB() ? (await sb.select('lab_kv', 'select=v&k=eq.flow_paper'))?.[0]?.v : null; } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); return true; }
     send(req, res, v || { empty: true }); return true; }
   const m = p.match(/^\/api\/flow\/s\/([^/]+)$/);
-  if (m) { const d = detail(decodeURIComponent(m[1])); send(req, res, d || { error: 'stock nahi mila / data abhi load ho raha hai' }, d ? 200 : 404); return true; }
+  if (m) { const d = detail(decodeURIComponent(m[1]));
+    if (d) { const x = S.st.get(d.s); d.lv7 = await lv7For(x?.eq, S.date, x?.c, { px: d.ltp, base: x?.c?.[0]?.[1], wait: 6000 }).catch((e) => ({ err: e.message })); } // 7 din ke levels: sirf chart par, PICK ke stop/target (lv) wahi
+    send(req, res, d || { error: 'stock nahi mila / data abhi load ho raha hai' }, d ? 200 : 404); return true; }
   return false;
 }
