@@ -39,12 +39,14 @@
   input{flex:1;min-width:0;background:#0b141a;border:1px solid #13212b;border-radius:6px;color:#e6fff1;font-size:13px;padding:7px 9px}input:focus{outline:none;border-color:#3ad7ff}
   .sb{background:#3ad7ff;color:#020406;border:0;border-radius:6px;font-weight:800;padding:0 10px;cursor:pointer}
   #mic{font-size:15px}#mic.ls{color:#ff2e63;border-color:#ff2e63}
+  #ai{padding:0 10px 6px;font-size:10px;color:#7d8a96}
+  @media (max-width:520px){#p{left:8px;right:8px;width:auto;bottom:60px;max-height:58vh}#b{width:42px;height:42px;right:10px;bottom:10px;font-size:19px;opacity:.92}}
   .ch{display:flex;flex-wrap:wrap;gap:5px;padding:0 10px 8px}.ch span{cursor:pointer;border:1px solid #13212b;border-radius:10px;padding:1px 8px;font-size:10.5px;color:#7d8a96}
   </style>
   <button id="b" title="JARVIS (J dabao)">🤖</button>
   <div id="p"><div class="hd"><b>JARVIS</b><span id="cx"></span><button class="ib" id="spk" title="Jawab bol kar sunao">🔊</button><a class="ib" href="/jarvis" title="Poora JARVIS page">⤢</a><button class="ib" id="x">✕</button></div>
   <div id="m"></div><div class="ch" id="ch"></div>
-  <form id="f"><button type="button" class="ib" id="mic" title="Bol kar poochho">🎙</button><input id="q" placeholder="Poochho… (jaise: yeh 5m, movers, orderflow kholo)" autocomplete="off"><button class="sb">➤</button></form></div>`;
+  <div id="ai"></div><form id="f"><button type="button" class="ib" id="mic" title="Bol kar poochho">🎙</button><input id="q" placeholder="Poochho… (jaise: yeh 5m, movers, orderflow kholo)" autocomplete="off"><button class="sb">➤</button></form></div>`;
   const $ = (s) => R.querySelector(s), P = $('#p'), M = $('#m');
   let hist = []; try { hist = JSON.parse(SS.jvc || '[]'); } catch {}
   const save = () => { SS.jvc = JSON.stringify(hist.slice(-12)); };
@@ -65,12 +67,15 @@
     if (D.kind === 'setups') return `<div class="j${w}">${E(D.brief)}<ul>${D.top.slice(0, 6).map((r) => `<li><a href="#" data-q="${E(r.s)} 5m">${E(r.s)}</a> <span class="${r.dir > 0 ? 'g' : 'r'}">${r.kind === 'REV' ? 'reversal' : 'breakout'} ${r.dir > 0 ? '↑' : '↓'}</span> <span class="mu">${E(r.at || '')}</span></li>`).join('')}</ul><div style="margin-top:4px"><a href="/setups">Breakout page →</a></div></div>`;
     if (D.kind === 'research') return `<div class="j">${E(D.brief)}<div style="margin-top:4px"><a href="/research">Research page →</a></div></div>`;
     if (D.kind === 'lab') return `<div class="j${D.bad?.length ? ' w' : ''}">${E(D.brief)}<ul>${(D.paper || []).slice(0, 6).map((x) => `<li>${E(x.name)}${x.open ? ` <span class="mu">${x.open} khule</span>` : ''}</li>`).join('')}</ul><div style="margin-top:4px"><a href="/">Strategy Lab →</a></div></div>`;
+    if (D.kind === 'answer') return `<div class="j"><div style="white-space:pre-wrap">${E(D.say)}</div><div class="mu" style="margin-top:4px;font-size:10px">Groq ne is page ke data se likha · action NO_ORDER</div>${D.cmd ? `<div style="margin-top:4px"><a href="#" data-q="${E(D.cmd)}">Page ki poori report →</a></div>` : ''}</div>`;
     if (D.kind === 'nav') return `<div class="j">${E(D.brief)}</div>`;
     return `<div class="j w">${E(D.brief || 'Samajh nahi aaya.')}<div class="mu" style="margin-top:3px">Commands: ${(D.help || []).map(E).join(' · ')}</div></div>`;
   }
   function draw() { M.innerHTML = hist.length ? hist.map((h) => `<div class="u">${E(h.q || '(is page ka haal)')}</div>${h.html}`).join('') : `<div class="j">JARVIS online. ${E(NAMES[location.pathname] || '')} page par hoon. Poochho, ya 🎙 dabao.<div class="mu" style="margin-top:3px">Sirf jaankari: koi order nahi bhejta.</div></div>`; M.scrollTop = M.scrollHeight; }
   function say(t) { if (!speak || !t || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(String(t).slice(0, 400)); u.lang = 'en-IN';
     const v = speechSynthesis.getVoices().find((x) => /en-IN|hi-IN/.test(x.lang)); if (v) u.voice = v; u.rate = 1.02; speechSynthesis.speak(u); } catch {} }
+  function aiLine(a) { if (!a) return; SS.jvai = JSON.stringify(a); $('#ai').textContent = a.on ? `AI: Groq chalu${a.why ? ' · ' + a.why : ''}` : `AI: band · ${a.why || 'tay commands'}`; }
+  try { aiLine(JSON.parse(SS.jvai || 'null')); } catch {}
   let busy = false;
   async function run(q, voice) {
     if (busy) return; busy = true; q = String(q || '').trim(); const c = ctx();
@@ -78,13 +83,13 @@
     try {
       const u = `/api/jarvis?q=${encodeURIComponent(q)}&p=${encodeURIComponent(c.p)}${c.s ? '&s=' + encodeURIComponent(c.s) : ''}${c.tf ? '&tf=' + c.tf : ''}`;
       const D = await (await fetch(u, { credentials: 'same-origin' })).json();
-      hist[hist.length - 1].html = card(D); save(); draw();
+      hist[hist.length - 1].html = card(D); save(); draw(); aiLine(D.ai);
       if (voice || speak) { const was = speak; speak = true; say(D.say || D.brief || D.error); speak = was; }
       if (D.kind === 'nav' && D.url && /^\/[a-z0-9-]*(\?s=[A-Z0-9%&-]+)?$/.test(D.url)) { SS.jvopen = '1'; setTimeout(() => { location.href = D.url; }, voice ? 900 : 300); }
     } catch (e) { hist[hist.length - 1].html = `<div class="j w">Galti: ${E(e.message)}</div>`; draw(); }
     busy = false;
   }
-  function open(v) { P.classList.toggle('open', v); $('#b').classList.toggle('on', v); SS.jvopen = v ? '1' : '0'; if (v) { head(); draw(); setTimeout(() => $('#q').focus(), 50); } }
+  function open(v) { P.classList.toggle('open', v); $('#b').classList.toggle('on', v); SS.jvopen = v ? '1' : '0'; if (v) { head(); draw(); setTimeout(() => $('#q').focus(), 50); if (!SS.jvai) fetch('/api/jarvis/status', { credentials: 'same-origin' }).then((r) => r.json()).then(aiLine).catch(() => {}); } }
   $('#b').onclick = () => open(!P.classList.contains('open'));
   $('#x').onclick = () => open(false);
   $('#spk').onclick = () => { speak = !speak; LS.jvspk = speak ? '1' : '0'; setSpk(); if (!speak && window.speechSynthesis) speechSynthesis.cancel(); };

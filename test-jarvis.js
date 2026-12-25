@@ -1,6 +1,6 @@
 // test-jarvis.js — JARVIS (jarvis.js): command samajhna, hisaab, NO_ORDER, data taaza hai ya nahi, Groq ka fallback. Network / DB nahi.
 import assert from 'node:assert/strict';
-import { parseCmd, pageDefault, brief, aggregate, toBars, marketPart, strategyPart, researchPart, combine, freshness, groqChat, groqParse, groqWrite, groqFacts, groqStatus } from './jarvis.js';
+import { parseCmd, pageDefault, brief, aggregate, toBars, marketPart, strategyPart, researchPart, combine, freshness, groqChat, groqParse, groqWrite, groqFacts, groqStatus, groqAsk, pageFacts, jparse } from './jarvis.js';
 
 let n = 0; const t = (name, f) => { f(); n++; };
 const at = async (name, f) => { await f(); n++; };
@@ -93,6 +93,19 @@ await at('429 -> off', async () => { const f = async () => ({ ok: false, status:
   const r = await groqChat([{ role: 'user', content: 'x' }], { env, now: now + 1, fetchFn: f }); assert.equal(r.ok, false); assert.equal(groqStatus(now + 2, env).on, false); assert.equal(groqStatus(now + 61e3, env).on, true); });
 await at('timeout -> fallback', async () => { const f = (u, o) => new Promise((_, no) => o.signal.addEventListener('abort', () => no(Object.assign(new Error('a'), { name: 'AbortError' }))));
   const r = await groqChat([{ role: 'user', content: 'x' }], { env: { ...env, GROQ_TIMEOUT_MS: '50' }, now: now + 120e3, fetchFn: f }); assert.equal(r.ok, false); assert.match(r.why, /der/); });
+// khula sawaal (groqAsk): page ke data se jawab, ya command, ya bekaar jawab = fallback
+const RES = { kind: 'research', on: true, disc: { ver: 's9', phase: 'screen' }, valLooks: 18374, rounds: 3, agentLooks: 15, total: 40, counts: { val_fail: 12, review_fail: 20 }, paper: 0,
+  recent: [{ round: 3, status: 'review_fail', fam: 'dn+ll+mktdn', weak: 'VIX <= 15', idea: 'VIX filter', val: null, failed: ['padosi threshold'] }] };
+await at('ask answer', async () => { let sent = null; const f = async (u, o) => { sent = JSON.parse(o.body); return ok('{"answer":"Haan, 3 round ho chuke."}')(); };
+  const r = await groqAsk('kya tum yaha kuch seekh rahe ho', { p: '/research' }, pageFacts(RES), { env, now: now + 200e3, fetchFn: f });
+  assert.equal(r.ok, true); assert.match(r.answer, /3 round/); assert.ok(sent.messages[1].content.includes('"agent_rounds":3')); assert.ok(sent.messages[1].content.includes('Page: /research')); });
+await at('ask cmd', async () => { const r = await groqAsk('bank nifty ka haal', { p: '/' }, {}, { env, now: now + 200e3, fetchFn: ok('{"cmd":"BANKNIFTY 5m"}') }); assert.equal(r.cmd.sym, 'BANKNIFTY'); assert.equal(r.cmd.tf, 5); });
+await at('ask bad cmd + no answer', async () => { const r = await groqAsk('x', { p: '/' }, {}, { env, now: now + 200e3, fetchFn: ok('{"cmd":"SELL ALL NOW"}') }); assert.equal(r.ok, false); });
+await at('ask text around json', async () => { const r = await groqAsk('x', { p: '/research' }, {}, { env, now: now + 200e3, fetchFn: ok('Sure: {"answer":"theek"} done') }); assert.equal(r.answer, 'theek'); });
+await at('400 json -> plain retry', async () => { let k = 0, plain = null; const f = async (u, o) => { k++; const b = JSON.parse(o.body); if (b.response_format) return { ok: false, status: 400, headers: new Map() }; plain = b; return ok('{"answer":"ok"}')(); };
+  const r = await groqAsk('x', { p: '/' }, {}, { env, now: now + 200e3, fetchFn: f }); assert.equal(k, 2); assert.equal(r.answer, 'ok'); assert.ok(!plain.response_format); });
+t('jparse', () => assert.deepEqual(jparse('abc {"a":1} xyz'), { a: 1 }));
+t('facts research', () => { const F = pageFacts(RES); assert.equal(F.agent_rounds, 3); assert.ok(F.about.some((x) => /Seekhna/.test(x))); });
 t('daily cap', () => assert.equal(groqStatus(now + 130e3, { ...env, GROQ_DAILY_MAX: '1' }).on, false));
 
 console.log(`test-jarvis: ${n} checks ok`);

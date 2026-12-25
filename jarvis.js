@@ -260,18 +260,23 @@ export function groqStatus(now = Date.now(), env = process.env) {
   if (GQ.n >= max) return { on: false, why: `Aaj ke ${max} Groq sawaal ho gaye: tay commands par` };
   return { on: true, used: GQ.n, max, model: env.GROQ_MODEL || 'openai/gpt-oss-120b' };
 }
-export async function groqChat(messages, { json = false, max_tokens = 400, now = Date.now(), env = process.env, fetchFn = fetch } = {}) {
+// JSON jawab: pehla { se aakhri } tak (model kabhi aage-peeche text likh deta hai)
+export const jparse = (t) => { const a = t.indexOf('{'), b = t.lastIndexOf('}'); return JSON.parse(a >= 0 && b > a ? t.slice(a, b + 1) : t); };
+export async function groqChat(messages, o2 = {}) {
+  const { json = false, max_tokens = 400, now = Date.now(), env = process.env, fetchFn = fetch } = o2;
   const st = groqStatus(now, env); if (!st.on) return { ok: false, why: st.why };
   GQ.n++;
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), +env.GROQ_TIMEOUT_MS || 10000);
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), +env.GROQ_TIMEOUT_MS || 20000);
   try {
-    const body = { model: st.model, messages, temperature: 0.2, max_completion_tokens: max_tokens, ...(json ? { response_format: { type: 'json_object' } } : {}),
+    const body = { model: st.model, messages, temperature: 0.2, max_completion_tokens: max_tokens, ...(json && !o2.plain ? { response_format: { type: 'json_object' } } : {}),
       ...(/gpt-oss/.test(st.model) ? { reasoning_effort: 'low', include_reasoning: false } : {}) };
-    const r = await fetchFn(GQ_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.GROQ_API_KEY }, body: JSON.stringify(body), signal: ac.signal });
-    if (r.status === 429) { const ra = +(r.headers?.get?.('retry-after')) || 600; GQ.offUntil = now + Math.min(ra, 6 * 3600) * 1000; return { ok: false, why: 'Groq ki limit khatam: tay commands par' }; }
-    if (r.status === 401 || r.status === 403) { GQ.offUntil = now + 3600e3; return { ok: false, why: 'Groq key galat ya band (Render env check karo)' }; }
-    if (!r.ok) return { ok: false, why: 'Groq galti ' + r.status };
+    const r = await fetchFn(env.GROQ_URL || GQ_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.GROQ_API_KEY }, body: JSON.stringify(body), signal: ac.signal });
+    if (r.status === 429) { console.log('[jarvis] groq 429'); const ra = +(r.headers?.get?.('retry-after')) || 600; GQ.offUntil = now + Math.min(ra, 6 * 3600) * 1000; return { ok: false, why: 'Groq ki limit khatam: tay commands par' }; }
+    if (r.status === 401 || r.status === 403) { console.log('[jarvis] groq key refused', r.status); GQ.offUntil = now + 3600e3; return { ok: false, why: 'Groq key galat ya band (Render env check karo)' }; }
+    if (r.status === 400 && json && !o2.plain) { clearTimeout(to); GQ.n--; return groqChat(messages, { json, max_tokens, now, env, fetchFn, plain: true }); } // JSON mode fail: ek baar bina JSON mode
+    if (!r.ok) { console.log('[jarvis] groq http', r.status); return { ok: false, why: 'Groq galti ' + r.status }; }
     const j = await r.json(), txt = j?.choices?.[0]?.message?.content || '';
+    if (!txt) console.log('[jarvis] groq khaali jawab, finish', j?.choices?.[0]?.finish_reason);
     return txt ? { ok: true, txt } : { ok: false, why: 'Groq ne khaali jawab diya' };
   } catch (e) { return { ok: false, why: e.name === 'AbortError' ? 'Groq ne der lagayi: tay commands par' : 'Groq tak nahi pahuncha' }; }
   finally { clearTimeout(to); }
@@ -282,10 +287,47 @@ export async function groqParse(text, o = {}) {
     'Allowed cmd forms: "<SYMBOL> <TF>" where SYMBOL is NIFTY, BANKNIFTY, SENSEX or an NSE F&O stock trading symbol in capitals (e.g. RELIANCE, HDFCBANK, SBIN, TATAMOTORS) and TF is one of 1m 3m 5m 15m 30m 1h (default 15m); "movers" (which stocks will move today); "setups" (breakout / reversal setups now); "lab" (paper strategies and today P&L); "research" (research agent / discovery status); "open <page>" where page is one of ' + Object.keys(PAGES).join(', ').toLowerCase() + '; "help". ' +
     'If the user says "this"/"yeh"/"iska", use the symbol of the page they are on (given below). If the question is not about one of these, reply {"cmd":"help"}. Never invent anything else.';
   const c = o.ctx || {}, where = `Page: ${c.p || '/'}${c.s ? ', symbol on page: ' + c.s : ''}${c.tf ? ', timeframe on page: ' + c.tf + 'm' : ''}`;
-  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: where + '\nQuestion: ' + String(text).slice(0, 300) }], { ...o, json: true, max_tokens: 200 });
+  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: where + '\nQuestion: ' + String(text).slice(0, 300) }], { ...o, json: true, max_tokens: 800 });
   if (!r.ok) return { ok: false, why: r.why };
-  let cmd = ''; try { cmd = String(JSON.parse(r.txt).cmd || ''); } catch { return { ok: false, why: 'Groq ka jawab samajh nahi aaya' }; }
+  let cmd = ''; try { cmd = String(jparse(r.txt).cmd || ''); } catch { return { ok: false, why: 'Groq ka jawab samajh nahi aaya' }; }
   const p = parseCmd(cmd, o.ctx || null); return p.ok && p.kind !== 'help' ? { ...p, cmd } : { ok: false, why: p.ok ? 'Ye sawaal JARVIS ke commands se bahar hai' : 'Groq ka command bhi nahi chala: ' + cmd };
+}
+// Har page kya karta hai (Groq ko sandarbh; apne shabdon mein, code se)
+export const ABOUT = {
+  research: ['Research agent paper-only hai, paid AI nahi: har round discovery cycle ki families (sirf screen period ka data) leta hai.',
+    'Har family ke ghaate wale trades ko 16 tay features (VIX, Nifty 200-SMA, RSI, ATR, volume, gap waghera) se baant kar kamzori dhoondhta hai, phir us haalat ko hatane wala filter block idea banata hai.',
+    'Review: look-ahead, cost (gross >= 2x cost), kaafi trades bache (35%+), padosi threshold bhi chalein, duplicate nahi. Pass hone par validation (Bonferroni t bar, random entries, portfolio, regime, stability).',
+    'Har test ek look hai, isliye bar sirf sakht hota hai. Pass = untouched din par ek baar, phir paper.',
+    'Seekhna: jo idea test ho chuka (tested list) dobara nahi chalata, jo line mein reh gaya agle round chalta hai. Pichhli fail ki wajah se apne niyam ya features nahi badalta; features aur thresholds tay hain.'],
+  movers: ['Movers page F&O stocks ko aaj ki range (high-low) ke andaze se chhanta hai, disha nahi batata. ATR sabse bada ishara; kal ki range, gap, pehle 15 min ki range thoda jodte hain.'],
+  setups: ['Breakout / reversal page: 5-min band candle par niyam; TRIGGERED, PENDING, FAIL status. Niyam poora hona munafe ki guarantee nahi.'],
+  lab: ['Strategy Lab: discovery engine se nikli strategies paper par chalti hain (koi asli order nahi). Stage: testing, paper, paused.'],
+  sym: ['Symbol report: EMA 9/21 trend, VWAP, swing structure, kal ka range, volume profile; order flow footprint delta (jahan ho); breakout/reversal status; risk ke liye stop/agla level. Action hamesha NO_ORDER.'],
+};
+export function pageFacts(R) {
+  if (!R || R.error) return { error: R?.error || 'page data nahi mila' };
+  if (R.kind === 'sym') return { about: ABOUT.sym, ...groqFacts(R) };
+  if (R.kind === 'research') return { about: ABOUT.research, agent_on: R.on, discovery: R.disc, validation_looks: R.valLooks, agent_rounds: R.rounds, agent_looks: R.agentLooks, last_run: R.lastRun,
+    ideas_total: R.total, by_status: R.counts, on_paper: R.paper, recent: R.recent };
+  if (R.kind === 'movers') return { about: ABOUT.movers, date: R.date, stale: R.stale, top: R.top, check: R.chk };
+  if (R.kind === 'setups') return { about: ABOUT.setups, date: R.date, stale: R.stale, counts: R.counts, index: R.idx, recent: R.top };
+  if (R.kind === 'lab') return { about: ABOUT.lab, stages: R.stages, last_day_paper_pnl: R.today, unhealthy: R.bad, paper_count: R.paper?.length };
+  return {};
+}
+// khula sawaal: ek hi Groq call. Ya to tay command ({"cmd"}), ya page ke data se jawab ({"answer"}).
+export async function groqAsk(text, ctx, facts, o = {}) {
+  const sys = 'You are JARVIS inside a paper-trading app for Indian markets (no real orders ever). The user asks in Hindi, Hinglish or English. Reply only JSON. ' +
+    'If the question asks for a market report or page that fits a fixed command, reply {"cmd":"..."} with one of: "<SYMBOL> <TF>" (SYMBOL = NIFTY, BANKNIFTY, SENSEX or an NSE F&O stock symbol; TF = 1m 3m 5m 15m 30m 1h), "movers", "setups", "lab", "research", "open <page>" (page: ' + Object.keys(PAGES).join(', ').toLowerCase() + '). ' +
+    'Otherwise reply {"answer":"..."}: 2 to 6 short lines in simple Hinglish (Roman Hindi with English words), answering from the PAGE FACTS only. Quote numbers exactly as given. If the facts do not contain the answer, say so plainly and say what the page does show. ' +
+    'Never invent numbers, never predict prices, never tell the user to buy or sell. No markdown headings.';
+  const where = `Page: ${ctx?.p || '/'}${ctx?.s ? ', symbol: ' + ctx.s : ''}${ctx?.tf ? ', timeframe: ' + ctx.tf + 'm' : ''}`;
+  let fj = JSON.stringify(facts || {}); if (fj.length > 6000) fj = fj.slice(0, 6000) + '…';
+  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: `${where}\nPAGE FACTS: ${fj}\nQuestion: ${String(text).slice(0, 300)}` }], { ...o, json: true, max_tokens: 1500 });
+  if (!r.ok) return { ok: false, why: r.why };
+  let j = null; try { j = jparse(r.txt); } catch { return { ok: false, why: 'Groq ka jawab samajh nahi aaya' }; }
+  if (j?.cmd) { const p = parseCmd(String(j.cmd), ctx); if (p.ok && p.kind !== 'help') return { ok: true, cmd: p, raw: String(j.cmd) }; }
+  if (j?.answer && typeof j.answer === 'string') return { ok: true, answer: j.answer.trim().slice(0, 1500) };
+  return { ok: false, why: 'Groq se jawab nahi bana' };
 }
 // report -> chhota saar. Sirf ye number bhejte hain; strategy ke naam, paper P&L, research ka andar ka hisaab nahi.
 export const groqFacts = (R) => ({ symbol: R.sym, timeframe: R.tf, data: R.data, bias: R.bias, confidence: R.confidence, action: R.action, setup: R.setup,
@@ -295,7 +337,7 @@ export async function groqWrite(R, question, o = {}) {
   const sys = 'You are JARVIS, a trading assistant inside a paper-trading app. Write 3 to 5 short lines in simple Hinglish (Roman Hindi mixed with English), for a trader in India. ' +
     'Use ONLY the numbers and facts in the JSON. Do not add any price, level, news or prediction that is not in it. Say clearly if data is old or market is closed. ' +
     'Never tell the user to buy or sell; action is always NO_ORDER (no order is placed). No markdown headings.';
-  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: `Sawaal: ${String(question).slice(0, 200)}\nReport JSON: ${JSON.stringify(groqFacts(R))}` }], { ...o, max_tokens: 500 });
+  const r = await groqChat([{ role: 'system', content: sys }, { role: 'user', content: `Sawaal: ${String(question).slice(0, 200)}\nReport JSON: ${JSON.stringify(groqFacts(R))}` }], { ...o, max_tokens: 1200 });
   return r.ok ? { ok: true, txt: r.txt.trim().slice(0, 1500) } : { ok: false, why: r.why };
 }
 
@@ -330,8 +372,11 @@ export async function moversReport(req, now = Date.now()) {
 export async function researchReport(req, now = Date.now()) {
   const r = await local(req, '/api/research'); if (r?.error) return { error: 'Research: ' + r.error };
   const log = r.log || [], cnt = {}; for (const e of log) cnt[e.status] = (cnt[e.status] || 0) + 1;
+  const cut = (x, n = 160) => (x == null ? null : String(x).slice(0, n));
   return { kind: 'research', at: new Date(now).toISOString(), on: !!r.cfg?.on, disc: r.disc, valLooks: r.valLooks, counts: cnt, paper: (r.strategies || []).filter((x) => x.stage === 'paper').length,
-    recent: log.slice(-5).reverse().map((e) => ({ status: e.status, idea: e.idea || e.note || null, fam: e.seed?.fam || null })), action: 'NO_ORDER' };
+    rounds: r.state?.rounds ?? null, agentLooks: r.state?.looks ?? null, lastRun: r.state?.at || null, total: log.length,
+    recent: log.slice(-10).reverse().map((e) => ({ round: e.round ?? null, status: e.status, fam: e.seed?.fam || null, weak: cut(e.weak), idea: cut(e.idea || e.note),
+      val: e.val ? { t: e.val.t, bar: e.val.z, stage: e.val.stage } : null, screen: e.screen ? { t: e.screen.t, n: e.screen.n } : null, failed: (e.review || []).filter((c) => !c.ok).map((c) => cut(c.label + (c.value ? ' (' + c.value + ')' : ''), 110)) })), action: 'NO_ORDER' };
 }
 
 export async function setupsReport(req, now = Date.now()) {
@@ -368,29 +413,54 @@ const fmtS = (x) => (fin(x) ? (Math.abs(x) >= 100 ? Math.round(x) : r2(x)).toLoc
 const WIDGET = fs.readFileSync(new URL('./jarvis-widget.js', import.meta.url));
 const readQ = (req) => new URLSearchParams((req.url || '').split('?')[1] || '');
 function send(res, obj, status = 200) { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); }
+const cmdName = (c) => (c.kind === 'sym' ? `${c.sym} ${tfName(c.tf)}` : c.kind);
+async function getReport(req, cmd, now) {
+  const ck = cmd.kind + '|' + (cmd.sym || '') + '|' + (cmd.tf || ''), c = CACHE.get(ck);
+  if (c && now - c.at < 20e3) return c.v;
+  const R = cmd.kind === 'movers' ? await moversReport(req, now) : cmd.kind === 'research' ? await researchReport(req, now) : cmd.kind === 'setups' ? await setupsReport(req, now)
+    : cmd.kind === 'lab' ? await labReport(req, now) : { kind: 'sym', ...(await symReport(req, cmd.sym, cmd.tf, now)) };
+  if (!R.error) { CACHE.set(ck, { at: now, v: R }); while (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value); }
+  return R;
+}
 export async function handleJarvis(req, res) {
   const p = (req.url || '').split('?')[0];
   if (p === '/jarvis') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(PAGE); return true; }
   if (p === '/jv.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(WIDGET); return true; }
+  const Q = readQ(req), now = Date.now();
+  // AI ki haalat: ?test=1 par Groq ko ek chhota sawaal (key kabhi nahi dikhate)
+  if (p === '/api/jarvis/status') {
+    const st = groqStatus(now); let test = null;
+    if (Q.get('test') === '1' && st.on) { const r = await groqChat([{ role: 'user', content: 'Reply with the JSON {"ok":true}' }], { json: true, max_tokens: 50, now }); test = r.ok ? 'ok' : r.why; console.log('[jarvis] groq test:', test); }
+    send(res, { on: st.on, why: st.why || null, used: st.used ?? null, max: st.max ?? null, model: st.model || null, test }); return true; }
   if (p !== '/api/jarvis') return false;
-  const Q = readQ(req), q = String(Q.get('q') || '').slice(0, 300), wantAi = Q.get('ai') !== '0', now = Date.now();
+  const q = String(Q.get('q') || '').slice(0, 300), wantAi = Q.get('ai') !== '0';
   // page ka context (floating JARVIS bhejta hai): path, symbol, timeframe. Sirf jaanche hue roop mein.
   const cp = String(Q.get('p') || ''), cs = String(Q.get('s') || '').toUpperCase();
   const ctx = Q.has('p') ? { p: /^\/[a-z0-9-]{0,20}$/.test(cp) ? cp : '/', s: /^[A-Z0-9&-]{2,20}$/.test(cs) ? cs : null, tf: TFS.includes(+Q.get('tf')) ? +Q.get('tf') : null } : null;
   try {
     const g0 = groqStatus(now), ai = { on: g0.on, used: false, why: g0.on ? null : g0.why, parsed: null };
     let cmd = parseCmd(q, ctx);
-    if (!cmd.ok && wantAi && g0.on) { const g = await groqParse(q, { now, ctx }); if (g.ok) { cmd = g; ai.used = true; ai.parsed = g.cmd; } else ai.why = g.why; }
-    if (!cmd.ok || cmd.kind === 'help') { send(res, { kind: 'help', q, why: cmd.why || null, help: HELP, ai, brief: (cmd.why ? cmd.why + '. ' : '') + 'Jaise boliye: bank nifty 15 minute, movers, ya orderflow kholo.' }); return true; }
+    const base = ctx ? pageDefault(ctx) : null;
+    if (!cmd.ok) {
+      // khula sawaal: Groq ko page ka data do; wo command chune ya usi data se jawab de
+      if (wantAi && g0.on) {
+        const R0 = base ? await getReport(req, base, now) : null;
+        const g = await groqAsk(q, ctx, R0 ? pageFacts(R0) : { about: 'JARVIS commands: ' + HELP.join(', ') }, { now });
+        console.log('[jarvis] ask', ctx?.p || '-', g.ok ? (g.cmd ? 'cmd ' + g.raw : 'answer') : 'fail: ' + g.why);
+        if (g.ok && g.cmd) { cmd = g.cmd; ai.used = true; ai.parsed = g.raw; }
+        else if (g.ok) { ai.used = true; send(res, { kind: 'answer', q, say: g.answer, brief: g.answer, cmd: base ? cmdName(base) : null, page: ctx?.p || null, ai, action: 'NO_ORDER' }); return true; }
+        else ai.why = g.why;
+      }
+      if (!cmd.ok && base) { // Groq nahi: is page ka haal hi dikha do
+        const R = await getReport(req, base, now), why = ai.why || 'Groq band';
+        send(res, { ...R, q, cmd: cmdName(base), fallback: true, say: null, brief: `Khula sawaal samajhne ke liye Groq chahiye (${why}). Tab tak is page ka haal: ` + brief(R), ai }, R.error ? 404 : 200); return true; }
+    }
+    if (!cmd.ok || cmd.kind === 'help') { send(res, { kind: 'help', q, why: cmd.why || null, help: HELP, ai, brief: (cmd.why ? cmd.why + '. ' : '') + (ai.on ? '' : `Khule sawaal ke liye Groq chahiye (${ai.why}). `) + 'Jaise boliye: bank nifty 15 minute, movers, ya orderflow kholo.' }); return true; }
     if (cmd.kind === 'nav') { send(res, { kind: 'nav', q, url: cmd.url, page: cmd.page, ai, brief: `${cmd.page} khol raha hoon.`, action: 'NO_ORDER' }); return true; }
-    const ck = cmd.kind + '|' + (cmd.sym || '') + '|' + (cmd.tf || ''), c = CACHE.get(ck);
-    let R = c && now - c.at < 20e3 ? c.v : null;
-    if (!R) { R = cmd.kind === 'movers' ? await moversReport(req, now) : cmd.kind === 'research' ? await researchReport(req, now) : cmd.kind === 'setups' ? await setupsReport(req, now)
-        : cmd.kind === 'lab' ? await labReport(req, now) : { kind: 'sym', ...(await symReport(req, cmd.sym, cmd.tf, now)) };
-      if (!R.error) { CACHE.set(ck, { at: now, v: R }); while (CACHE.size > 30) CACHE.delete(CACHE.keys().next().value); } }
+    const R = await getReport(req, cmd, now);
     let say = null;
     if (R.kind === 'sym' && !R.error && wantAi && groqStatus(now).on) { const w = await groqWrite(R, q, { now }); if (w.ok) { say = w.txt; ai.used = true; } else ai.why = w.why; }
-    send(res, { ...R, q, cmd: cmd.kind === 'sym' ? `${cmd.sym} ${tfName(cmd.tf)}` : cmd.kind, say, brief: brief(R), ai }, R.error ? 404 : 200);
+    send(res, { ...R, q, cmd: cmdName(cmd), say, brief: brief(R), ai }, R.error ? 404 : 200);
   } catch (e) { send(res, { error: e.message }, 500); }
   return true;
 }

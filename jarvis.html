@@ -38,7 +38,7 @@ function chips(){$('#ex').innerHTML=[...new Set([...hist,...EX])].slice(0,10).ma
 const $=s=>document.querySelector(s);
 const ul=a=>`<ul>${(a||[]).map(x=>`<li>${E(x)}</li>`).join('')}</ul>`;
 const BC={BULLISH:'g',BEARISH:'rr',NEUTRAL:'or'};
-function aiLine(a){if(!a)return'';$('#ai').innerHTML=a.on?`AI: Groq chalu${a.used?' (is sawaal mein use hua'+(a.parsed?': "'+E(a.parsed)+'"':'')+')':''}${a.why?' · '+E(a.why):''}`:`AI: band · ${E(a.why||'tay commands')}`}
+function aiLine(a){if(!a)return'';$('#ai').innerHTML=(a.on?'<a class="cy" href="#" id="gt" style="float:right">Groq jaancho</a>':'')+(a.on?`AI: Groq chalu${a.used?' (is sawaal mein use hua'+(a.parsed?': "'+E(a.parsed)+'"':'')+')':''}${a.why?' · '+E(a.why):''}`:`AI: band · ${E(a.why||'tay commands')}`)}
 function sym(R){const p=R.parts,d=R.data||{},pl=p.risk.plan;
  return`${d.live?'':`<div class="card warn">⚠ ${E(p.risk.flags[0]||'Data purana')}</div>`}
  <div class="card"><div class="kp"><div><small>SYMBOL</small><b>${E(R.sym)} · ${E(R.tf)}</b></div><div><small>BHAV</small><b>${f(d.px)}</b> <span class="${d.pct>=0?'g':'rr'}">${d.pct==null?'':(d.pct>=0?'+':'')+d.pct+'%'}</span></div>
@@ -68,16 +68,17 @@ function setups(R){const c=R.counts;return`${R.stale?`<div class="card warn">⚠
  <div class="mut" style="margin-top:6px">${E(R.note)}</div></div>`}
 function lab(R){return`<div class="card${R.bad.length?' warn':''}"><h2>STRATEGY LAB · <span class="badge">${R.action}</span></h2><div>${E(R.brief)}</div>
  <div class="mut" style="margin-top:4px">${Object.entries(R.stages).map(([k,v])=>E(k)+' '+v).join(' · ')}</div>${ul(R.paper.map(x=>x.name+(x.open?` (${x.open} khule)`:'')))}<div style="margin-top:6px"><a class="cy" href="/">Strategy Lab →</a></div></div>`}
+function answer(R){return`<div class="card say"><h2>JARVIS (Groq, page ke data se)</h2>${E(R.say)}<div class="mut" style="margin-top:6px;font-size:10.5px">Action NO_ORDER</div></div>`}
 function help(R){return`<div class="card warn">${R.why?E(R.why)+'. ':''}Ye commands chalte hain: <b>SYMBOL TIMEFRAME</b> (NIFTY, BANKNIFTY, SENSEX ya koi NSE F&amp;O stock; 1m 3m 5m 15m 30m 1h), <b>movers</b>, <b>setups</b>, <b>lab</b>, <b>research</b>, ya <b>orderflow kholo</b>. Har page par neeche 🤖 button se bhi poochh sakte ho (🎙 se bol kar bhi).${R.ai?.on?'':' Free text (jaise "bank nifty kaisa lag raha hai") ke liye Groq key chahiye.'}</div>`}
 async function run(q){q=(q||'').trim();if(!q)return;$('#q').value=q;$('#out').innerHTML='<div class="card mut">JARVIS dekh raha hai…</div>';
  try{const r=await fetch('/api/jarvis?q='+encodeURIComponent(q)),R=await r.json();aiLine(R.ai);
   if(R.error){$('#out').innerHTML=`<div class="card warn">${E(R.error)}</div>`;return}
   if(R.kind!=='help'){hist=[R.cmd||q,...hist.filter(x=>x!==(R.cmd||q))].slice(0,5);localStorage.jvh=JSON.stringify(hist);chips()}
   if(R.kind==='nav'){location.href=R.url;return}
-  $('#out').innerHTML=R.kind==='sym'?sym(R):R.kind==='movers'?movers(R):R.kind==='research'?research(R):R.kind==='setups'?setups(R):R.kind==='lab'?lab(R):help(R);
+  $('#out').innerHTML=R.kind==='sym'?sym(R):R.kind==='movers'?movers(R):R.kind==='research'?research(R):R.kind==='setups'?setups(R):R.kind==='lab'?lab(R):R.kind==='answer'?answer(R):help(R);
   history.replaceState(null,'','/jarvis?q='+encodeURIComponent(q));
  }catch(e){$('#out').innerHTML=`<div class="card warn">Galti: ${E(e.message)}</div>`}}
-document.addEventListener('click',e=>{const t=e.target.closest('[data-q]');if(t){e.preventDefault();run(t.dataset.q)}});
+document.addEventListener('click',e=>{if(e.target.id==='gt'){e.preventDefault();e.target.textContent='jaanch raha…';fetch('/api/jarvis/status?test=1').then(r=>r.json()).then(s=>{e.target.textContent=s.test==='ok'?'Groq theek ✓':'Groq: '+(s.test||s.why)}).catch(()=>{e.target.textContent='jaanch nahi hui'});return}const t=e.target.closest('[data-q]');if(t){e.preventDefault();run(t.dataset.q)}});
 $('#f').onsubmit=e=>{e.preventDefault();run($('#q').value)};
 chips();const q0=new URLSearchParams(location.search).get('q');if(q0)run(q0);else{$('#q').focus();fetch('/api/jarvis?q=help').then(r=>r.json()).then(R=>aiLine(R.ai)).catch(()=>{})}
 </script></body></html>
