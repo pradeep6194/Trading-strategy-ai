@@ -151,15 +151,16 @@ const dDays = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
 // ---------- Ek din, ek stock ke features ----------
 // Sab us din ke close (15:30) ke data se: agle din trade ke liye koi look-ahead nahi.
 // atmiv %, skew = (IV 5% OTM call - IV 5% OTM put)/ATM IV, pcr = put OI / call OI (2 expiry), oichg = futures OI badlav %,
-// basis = (near fut / spot - 1) saalana %, deliv = delivery %, optoi = options OI badlav %.
+// basis = (7+ din wala fut / spot - 1) saalana %, deliv = delivery %, optoi = options OI badlav %.
 export function dayFeat(u, eqRow, d) {
   const o = { atmiv: NaN, skew: NaN, pcr: NaN, oichg: NaN, basis: NaN, deliv: NaN, optoi: NaN, futoi: NaN };
   const f = u.f || [];
   if (f.length) {
     let oi = 0, doi = 0; for (const r of f) { oi += r[3]; doi += r[4]; }
     o.futoi = oi; if (oi - doi > 0) o.oichg = (doi / (oi - doi)) * 100;
-    const spot = eqRow?.[0], F0 = f[0][1] || f[0][2], dte = dDays(d, f[0][0]);
-    if (spot > 0 && F0 > 0 && dte >= 3) o.basis = ((F0 / spot - 1) * 365 / dte) * 100;
+    // basis: pehla future jiski expiry 7+ din door (expiry ke paas premium ~0 aur saalana karne se shor bahut)
+    const spot = eqRow?.[0], fb = f.find(r => dDays(d, r[0]) >= 7), F0 = fb ? fb[1] || fb[2] : 0, dte = fb ? dDays(d, fb[0]) : 0;
+    if (spot > 0 && F0 > 0) o.basis = ((F0 / spot - 1) * 365 / dte) * 100;
   }
   if (eqRow && eqRow[1] > 0) o.deliv = (eqRow[2] / eqRow[1]) * 100;
   const exps = Object.keys(u.o || {}).sort();
