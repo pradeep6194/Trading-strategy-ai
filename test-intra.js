@@ -1,7 +1,7 @@
 // Intraday research agent (intra.js) ki jaanch: PICK replay mein look-ahead nahi, 5-min candles sahi, live formula hi chalta hai,
 // untouched window ke din kabhi ginti mein nahi, lessons ka clustered t, history search ka screen/validate, paper ka lock ek hi baar.
 import assert from 'node:assert/strict';
-import { promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
+import { lessonsCore, promote, promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
 import { analyze, rankAll } from './flow.js';
 import { CONDS } from './memory.js';
 import { rng } from './stats.js';
@@ -130,6 +130,20 @@ t('kadi 2: forward paper sirf freeze ke baad, filter ke saath; untouched/paper d
   const late = CONDS.find((c) => c.id === 'late'); assert.equal(keepOf(late, 'avoid')({ c: { min: 800 } }), false); assert.equal(keepOf(late, 'prefer')({ c: { min: 800 } }), true); assert.equal(keepOf(late, 'avoid')({ c: {} }), null);
   const m = meanT([{ d: 'a', out: 1 }, { d: 'a', out: 1 }, { d: 'b', out: -1 }]); assert.equal(m.n, 3); assert.equal(m.days, 2);
 });
+{ const U = '2026-06-25', H = hist({ eff: -0.6, days: 220 }).map((x) => ({ ...x, out: x.out + 0.15 }));
+  const memT = hist({ eff: -0.5, days: 12, per: 40, from: '2026-12-09', seed: 41 }).map((x) => ({ ...x, src: 'flow', g: 'Order flow · PICK-BEARISH', out: x.out + 0.3, id: 'flow:' + x.d + '-' + x.sym }));
+  const R = lessonsCore({ hist: H, live: LES, memT, locks: {}, P: {}, F: null, U, now: 'T1' });
+  assert.ok(R.B.passed.some((x) => x.id === 'late' && x.lock?.holds), 'late pakka + paper saath'); assert.equal(R.C.opened.length, R.B.passed.filter((x) => x.lock).length);
+  const R2 = lessonsCore({ hist: H, live: LES, memT, locks: R.C.locks, P: {}, F: null, U, now: 'T2' }); assert.equal(R2.C.opened.length, 0);
+  const up = [], sb = { select: async (tb) => (tb === 'flow_trades' ? [{ id: 'x1', d: '2026-12-20', sym: 'S1', side: 'short', entry: 100, exit: 99, qty: 10, net: 8, reason: 'target', exit_at: '2026-12-20T09:00:00Z' }] : []), upsert: async (tb, rows) => { up.push([tb, rows]); } };
+  const cands = promoteCheck({ check: R.A, search: R.B }, H, null, U), res = await promote(sb, cands, R.flowT, null);
+  const ok = res.filter((x) => x.ok); assert.ok(ok.length >= 1, JSON.stringify(res.map((x) => [x.key, x.ok])));
+  const row = up.find(([tb]) => tb === 'lab_strategies')[1][0]; assert.match(row.id, /^int_/); assert.ok(['paper', 'paused'].includes(row.stage)); assert.equal(row.frozen_at, new Date().toISOString().slice(0, 10));
+  assert.ok(!up.some(([tb]) => tb === 'lab_trades'), 'freeze aaj: purane paper trades trial mein nahi');
+  const up2 = [], sb2 = { select: async (tb) => (tb === 'flow_trades' ? [{ id: 'x1', d: '2026-12-20', sym: 'S1', side: 'short', entry: 100, exit: 99, qty: 10, net: 8, reason: 'target', exit_at: '2026-12-20T09:00:00Z' }] : tb === 'lab_strategies' ? [{ id: row.id, stage: 'paper', frozen_at: '2026-12-15' }] : []), upsert: async (tb, rows) => { up2.push([tb, rows]); } };
+  await promote(sb2, cands, R.flowT, null); const r2 = up2.find(([tb]) => tb === 'lab_strategies')[1][0];
+  assert.equal(r2.frozen_at, '2026-12-15'); assert.ok(r2.paper.n > 0); assert.ok(up2.some(([tb, rows]) => tb === 'lab_trades' && rows[0].source === 'intra'));
+  n++; }
 const { intraSteer } = await import('./agent.js');
 t('kadi 1: sirf saabit (confirmed / 60-40 + paper saath) daily haalatein agent ke idea-type ko aage karti hain', () => {
   const F = { vix: { d: 'India VIX', u: '', g: [12, 15, 20] } };
