@@ -17,6 +17,7 @@ import { normInv, rng, mean } from './stats.js';
 import { liveCheck } from './live.js';
 import { A, PV, EX, span, signals, validate, famOf, atomsOf, exOf, hash, diagnose, advise, DISC_YEARS, specAt, VER } from './discover.js';
 import { SECTOR } from './flow.js';
+import { bh } from './bhavfeat.js';
 import { fitRidge, predictWith } from './intra.js';
 import { mergeIdeas, ideaLessons, weightOf, normTrade, tradeLessons, tradeSteer, ageOut, MEM } from './memory.js';
 
@@ -43,7 +44,20 @@ export const FEAT = {
   sec20: { d: 'Sector (baaki stocks) minus Nifty, 20 din', u: '%', g: [-3, 0, 3], f: (D, x, i) => secRel(D, x, i, 20) },
   sec5: { d: 'Sector (baaki stocks) minus Nifty, 5 din', u: '%', g: [-1.5, 0, 1.5], f: (D, x, i) => secRel(D, x, i, 5) },
   ressea: { d: 'Results ka mausam (1 haan, 0 nahi)', u: '', g: [0.5], f: (D, x, i) => resSeason(D.cal[i]) },
-  evtd: { d: 'Pichhle bade event din (gap 3%+ aur volume 2.5x) se din', u: ' din', g: [3, 10], f: (D, x, i) => evtDays(x, i) }
+  evtd: { d: 'Pichhle bade event din (gap 3%+ aur volume 2.5x) se din', u: ' din', g: [3, 10], f: (D, x, i) => evtDays(x, i) },
+  // NSE bhavcopy (26 Dec, Pradeep "Bhavcopy data jodo"): din i ke close ka F&O + delivery data (bhavfeat.js). Data na ho to NaN.
+  // Naye features hamesha AAKHIR mein: purane frozen filter models pehle 20 features ke kram par chalte hain.
+  ivatm: { d: 'Stock option ATM IV', u: '%', g: [25, 35, 50], f: (D, x, i) => bh(D, x, i, 'atmiv'), bhav: 1 },
+  ivr: { d: 'ATM IV / pichhle 60 din ka average', u: 'x', g: [0.85, 1, 1.2], f: (D, x, i) => bh(D, x, i, 'ivr'), bhav: 1 },
+  skew: { d: 'Option skew (5% OTM call IV - put IV) / ATM IV', u: '', g: [-0.15, -0.05, 0.05], f: (D, x, i) => bh(D, x, i, 'skew'), bhav: 1 },
+  pcr: { d: 'Put OI / Call OI', u: '', g: [0.4, 0.7, 1], f: (D, x, i) => bh(D, x, i, 'pcr'), bhav: 1 },
+  oichg: { d: 'Futures OI ka aaj ka badlav', u: '%', g: [-5, 0, 5], f: (D, x, i) => bh(D, x, i, 'oichg'), bhav: 1 },
+  optoi: { d: 'Options OI ka aaj ka badlav', u: '%', g: [-5, 0, 5], f: (D, x, i) => bh(D, x, i, 'optoi'), bhav: 1 },
+  basis: { d: 'Near future ka premium (saalana)', u: '%', g: [0, 5, 10], f: (D, x, i) => bh(D, x, i, 'basis'), bhav: 1 },
+  deliv: { d: 'Delivery %', u: '%', g: [30, 45, 60], f: (D, x, i) => bh(D, x, i, 'deliv'), bhav: 1 },
+  delr: { d: 'Delivery % / pichhle 20 din ka average', u: 'x', g: [0.8, 1.25], f: (D, x, i) => bh(D, x, i, 'delr'), bhav: 1 },
+  rsince: { d: 'Pichhle result (board meeting) se din', u: ' din', g: [3, 10, 30], f: (D, x, i) => bh(D, x, i, 'rsince'), bhav: 1 },
+  rto: { d: 'Agle result tak din (sirf elaan ho chuka ho to)', u: ' din', g: [3, 7], f: (D, x, i) => bh(D, x, i, 'rto'), bhav: 1 }
 };
 // Sector: flow.js ka SECTOR (F&O stocks); D.sector se badla ja sakta hai (test). Map mein nahi = NaN (feature laagu nahi).
 // Stock khud ginti mein nahi (warna stock ka apna move "sector" ban jaata); kam se kam 3 aur stocks chahiye.
@@ -131,6 +145,7 @@ export function leakCheck(D, key, v, nSym = 6) {
     const sy2 = D.sector || FEAT_SECTOR_KEYS.has(key) ? Object.keys(D.S) : syms; // sector feature ko poora sector chahiye
     const D2 = prep({ cal: D.cal.slice(0, c + 1), S: Object.fromEntries(sy2.map(s => [s, (B[s] ??= bars(D.S[s])).slice(0, c + 1)])), N: BN.slice(0, c + 1), V: BV.slice(0, c + 1) });
     if (D.sector) D2.sector = D.sector;
+    if (D.B) D2.B = D.B; // bhav features roz ki file se pehle hi din-wise (us din ke close tak), kaatne se nahi badalte
     for (const s of syms) for (let i = c - 30; i <= c; i++) { checked++; if (!!fn(D, D.S[s], v, i) !== !!fn(D2, D2.S[s], v, i)) return { ok: false, at: D.cal[i], s }; }
   }
   return { ok: checked > 0, checked };
@@ -210,6 +225,7 @@ export function exitLeak(D, sp, nSym = 8) {
   const Ds = { ...D, S: Object.fromEntries(syms.map(s => [s, D.S[s]])) }, full = sim(Ds, signals(Ds, sp), sp.exit, 260, N); let checked = 0;
   for (const c of [Math.floor(N * 0.5), Math.floor(N * 0.75)]) {
     const D2 = prep({ cal: D.cal.slice(0, c + 1), S: Object.fromEntries(syms.map(s => [s, bars(D.S[s]).slice(0, c + 1)])), N: bars(D.N).slice(0, c + 1), V: bars(D.V).slice(0, c + 1) });
+    if (D.B) D2.B = D.B;
     for (const s of syms) if (D.S[s].elig) D2.S[s].elig = D.S[s].elig.slice(0, c + 1); // tradeable din poore universe se tay (kal tak ka turnover): wahi rakho, warna 8 stocks mein sab tradeable lagte
     const key = t => `${t.s}|${t.ei}|${t.xi}|${t.ex}|${t.why}`, A = full.filter(t => t.xi < c).map(key).sort();
     const B = sim(D2, signals(D2, sp), sp.exit, 260, c + 1).filter(t => t.xi < c && t.why !== 'window').map(key).sort();
@@ -283,13 +299,19 @@ const SELF_KEYS = Object.keys(PV).filter(k => !k.startsWith('ag_')).sort(), SELF
 for (const a of EX.stopATR) for (const b of EX.targetATR) for (const h of EX.hold) SELF_EXL.push({ stopATR: a, targetATR: b, hold: h });
 // Pidhiyan (cursor ek hi): g1 = 1 discovery block + 1 agent block; g2 = 2 discovery + 1 agent; g3 = 1 discovery + 2 agent (alag features).
 // Discovery ne sirf discovery blocks ke 2/3 ke jode dekhe the, isliye inme se koi family uski nahi.
-const SELF_COMBOS = []; { let off = 0; const FK = Object.keys(FEAT), add = (ks, gen) => { const size = ks.reduce((p, k) => p * PV[k].length, 1) * SELF_EXL.length; SELF_COMBOS.push({ ks, gen, off, size }); off += size; };
+const SELF_COMBOS = []; { let off = 0; const FK = Object.keys(FEAT).filter(f => !FEAT[f].bhav), FB = Object.keys(FEAT).filter(f => FEAT[f].bhav), add = (ks, gen) => { const size = ks.reduce((p, k) => p * PV[k].length, 1) * SELF_EXL.length; SELF_COMBOS.push({ ks, gen, off, size }); off += size; };
   for (const f of FK) register(blockKey(f, 'lt')), register(blockKey(f, 'gt'));
   const AG = FK.flatMap(f => ['lt', 'gt'].map(op => blockKey(f, op)));
   for (const k of SELF_KEYS) for (const g of AG) add([k, g], 1);
   for (let i = 0; i < SELF_KEYS.length; i++) for (let j = i + 1; j < SELF_KEYS.length; j++) for (const g of AG) add([SELF_KEYS[i], SELF_KEYS[j], g], 2);
-  for (const k of SELF_KEYS) for (let i = 0; i < AG.length; i++) for (let j = i + 1; j < AG.length; j++) if (AG[i].split('_')[1] !== AG[j].split('_')[1]) add([k, AG[i], AG[j]], 3); }
-export const SELF_SPACE = SELF_COMBOS.reduce((x, c) => x + c.size, 0), SELF_VER = 'g1';
+  for (const k of SELF_KEYS) for (let i = 0; i < AG.length; i++) for (let j = i + 1; j < AG.length; j++) if (AG[i].split('_')[1] !== AG[j].split('_')[1]) add([k, AG[i], AG[j]], 3);
+  // g4 (26 Dec): 1 discovery block + 1 bhavcopy block (OI, IV, skew, delivery, results). Purani jagah ke baad, taaki purane cursor/seeds ke index na badlein.
+  SELF_BASE = off;
+  for (const f of FB) register(blockKey(f, 'lt')), register(blockKey(f, 'gt'));
+  const AB = FB.flatMap(f => ['lt', 'gt'].map(op => blockKey(f, op)));
+  for (const k of SELF_KEYS) for (const g of AB) add([k, g], 4); }
+var SELF_BASE;
+export const SELF_SPACE = SELF_COMBOS.reduce((x, c) => x + c.size, 0), SELF_VER = 'g1', SELF_BHAV = [SELF_BASE, SELF_SPACE];
 export function selfSpecAt(idx) {
   let lo = 0, hi = SELF_COMBOS.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (SELF_COMBOS[m].off <= idx) lo = m; else hi = m - 1; }
   const C = SELF_COMBOS[lo]; let r = idx - C.off; const exit = SELF_EXL[r % SELF_EXL.length]; r = Math.floor(r / SELF_EXL.length);
@@ -298,13 +320,16 @@ export function selfSpecAt(idx) {
 }
 export const selfGenAt = idx => { let lo = 0, hi = SELF_COMBOS.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (SELF_COMBOS[m].off <= idx) lo = m; else hi = m - 1; } return SELF_COMBOS[lo].gen; };
 export const SELF_FAMS = SELF_COMBOS.length;
+// Bhavcopy wali g4 pehle (apna cursor bcur, SELF_BASE se), phir purana cursor SELF_BASE tak. Bhav data na ho to g4 chhodo.
 export function selfScreen(D, S, until, max = Infinity) {
-  const best = S.best ||= {}; let c = S.cursor || 0, n = 0;
-  while (c < SELF_SPACE && n < max && Date.now() < until) { const sp = selfSpecAt(c), m = screenM(D, sp);
-    if (screenOk(m) && m.k >= CFG.minWeeks) { const f = famOf(sp), b = best[f]; if (!b || m.t > b.t) best[f] = { i: c, t: r1(m.t), n: m.n, k: m.k }; }
-    c++; n++; }
+  const best = S.best ||= {}; let n = 0;
+  const one = c => { const sp = selfSpecAt(c), m = screenM(D, sp);
+    if (screenOk(m) && m.k >= CFG.minWeeks) { const f = famOf(sp), b = best[f]; if (!b || m.t > b.t) best[f] = { i: c, t: r1(m.t), n: m.n, k: m.k }; } n++; };
+  if (D.B && Object.keys(D.B).length) { let b = Math.max(S.bcur || 0, SELF_BASE); while (b < SELF_SPACE && n < max && Date.now() < until) one(b++); S.bcur = b; }
+  let c = S.cursor || 0; while (c < SELF_BASE && n < max && Date.now() < until) one(c++);
   S.cursor = c; return n;
 }
+export const selfLeft = S => (SELF_BASE - (S.cursor || 0)) + (SELF_SPACE - Math.max(S.bcur || 0, SELF_BASE));
 // state chhota rakho: jo seed ho chuke hata do, baaki mein sirf sabse achhe 3000
 export function selfPrune(S, seeded) { const sd = new Set(seeded); const e = Object.entries(S.best || {}).filter(([f]) => !sd.has(f)).sort((a, b) => b[1].t - a[1].t).slice(0, 3000); S.best = Object.fromEntries(e); return S; }
 
@@ -324,7 +349,7 @@ async function run() {
   const D = await load({ years: DISC_YEARS }), { N, lb } = span(D), R = rng(17), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 25) * 6e4;
   if (!seeds.length) { // cycle ki families khatam: apne seeds (screen period par hi chhaante, koi look nahi)
     if (!st.self || st.self.ver !== SELF_VER) st.self = { ver: SELF_VER, cursor: 0, best: {} };
-    const sn = selfScreen(D, st.self, t0 + budget * 0.5), left = SELF_SPACE - st.self.cursor;
+    const sn = selfScreen(D, st.self, t0 + budget * 0.5), left = selfLeft(st.self);
     selfPrune(st.self, st.seeded); seeds = Object.entries(st.self.best).filter(([f, b]) => !st.seeded.includes(f) && b.n >= AGENT.minSeedTrades).sort((a, b) => b[1].t - a[1].t).map(([f, b]) => [f, { ...b, self: true }]);
     console.log('apne seeds:', sn, 'specs screen kiye, cursor', st.self.cursor, '/', SELF_SPACE, '(' + left + ' baaki),', seeds.length, 'families taiyaar');
     if (!seeds.length) { await kvSet('agent_state', { ...st, at: new Date().toISOString(), idle: left ? 'apne seeds screen ho rahe hain' : 'cycle aur apne seeds dono dekh liye' }); return console.log(left ? 'agle round mein aur screen' : 'saare seeds ho gaye'); }
