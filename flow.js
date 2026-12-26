@@ -301,6 +301,8 @@ const PREDICT_PAGE = fs.readFileSync(new URL('./predict.html', import.meta.url))
 const SIDEWAYS_PAGE = fs.readFileSync(new URL('./sideways.html', import.meta.url));
 const SETUPS_PAGE = fs.readFileSync(new URL('./setups.html', import.meta.url));
 const MOVERS_PAGE = fs.readFileSync(new URL('./movers.html', import.meta.url));
+const M40_PAGE = fs.readFileSync(new URL('./m40.html', import.meta.url));
+const M40C = { at: 0, v: null };
 const A1030_PAGE = fs.readFileSync(new URL('./after1030.html', import.meta.url));
 const GAME_PAGE = fs.readFileSync(new URL('./game.html', import.meta.url)), GAME_CORE = fs.readFileSync(new URL('./game_core.js', import.meta.url));
 const SW_JS = fs.readFileSync(new URL('./sw.js', import.meta.url));
@@ -837,6 +839,19 @@ export async function handleFlow(req, res) {
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { const SWM = await import('./sideways.js'); send(req, res, await swApi(SWM, q.get('d') || '', q.get('t'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
+  if (p === '/m40') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(M40_PAGE); return true; }
+  if (p === '/api/m40') { // roz shaam (mvpaper.yml -> m40.js) bani list + pichhli lists ka nateeja, lab_kv 'm40'
+    try { const M4 = await import('./m40.js'); let v = M40C.v;
+      if (!v || Date.now() - M40C.at > 60e3) {
+        if (MOCK) { const rows = ['BOSCHLTD', 'ADANIENSOL', 'YESBANK', 'INOXWIND', 'LODHA', 'MAHABANK', 'VMM', 'MANAPPURAM', 'CUB', 'ADANIGREEN', 'INDHOTEL', 'SWIGGY', 'LICHSGFIN', 'TATAELXSI', 'DATAPATTNS', 'UNITDSPR', 'UJJIVANSFB', 'MPHASIS', 'CROMPTON', 'POLICYBZR']
+            .map((s, i) => { const c = M4.CAL.find((x) => i + 1 <= x.to); return { rk: i + 1, s, rng: +(4.1 - i * 0.05).toFixed(2), atr: 3.5, prng: 1.2, p4: c.p4, up4: c.up4, p3: c.p3 }; });
+          v = { lists: [{ made: '2026-12-23', rows, res: { d: '2026-12-24', ...M4.evalList(rows.slice(0, 3), {}), n: 20, n4: 1, n3: 3, exp: 0.32, res: [{ s: 'ADANIENSOL', rk: 2, up: 4.6, dn: 0.4, h4: true, h3: true }, { s: 'BOSCHLTD', rk: 1, up: 1.1, dn: 3.2, h4: false, h3: true }] } }, { made: '2026-12-24', rows }] }; }
+        else v = SB() ? (await sb.select('lab_kv', 'select=v&k=eq.m40'))?.[0]?.v || { lists: [] } : { lists: [] };
+        M40C.v = v; M40C.at = Date.now(); }
+      const L = v.lists || [], done = L.filter((x) => x.res);
+      const tot = { lists: done.length, n: done.reduce((a, x) => a + x.res.n, 0), n4: done.reduce((a, x) => a + x.res.n4, 0), n3: done.reduce((a, x) => a + x.res.n3, 0), exp: Math.round(done.reduce((a, x) => a + x.res.exp, 0) * 100) / 100, anyDay: done.filter((x) => x.res.n4 > 0).length };
+      send(req, res, { note: M4.M40_NOTE, base: M4.BASE, cal: M4.CAL, latest: L[L.length - 1] || null, next: L.length ? (() => { const td = new Date(Date.now() + 19800e3).toISOString().slice(0, 10); let n = M4.nextWd(L[L.length - 1].made); while (n < td) n = M4.nextWd(n); return n; })() : null, hist: done.slice().reverse(), tot, at: v.at || null });
+    } catch (e) { send(req, res, { error: e.message }, 502); } return true; }
   if (p === '/movers') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(MOVERS_PAGE); return true; }
   if (p === '/api/movers') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { send(req, res, await mvApi(await import('./movers.js'), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
