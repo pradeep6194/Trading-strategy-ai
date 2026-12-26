@@ -6,7 +6,7 @@ name: research-agent
 # Memory (25 Dec): har round se pehle paper trades + pichhle ideas ka hisaab (lab_kv agent_mem_i / agent_mem_t / agent_lessons).
 on:
   schedule:
-    - cron: '35 */2 * * *'
+    - cron: '*/15 * * * *' # Pradeep 26 Dec: "24 hrs chalao". Har 15 min; concurrency se ek waqt ek hi round (baaki line mein, overlap nahi). Har test ek look: bar khud sakht hota hai.
   push:
     branches: [main]
     paths: ['agent.js', 'memory.js', '.github/workflows/agent.yml']
