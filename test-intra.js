@@ -1,7 +1,7 @@
 // Intraday research agent (intra.js) ki jaanch: PICK replay mein look-ahead nahi, 5-min candles sahi, live formula hi chalta hai,
 // untouched window ke din kabhi ginti mein nahi, lessons ka clustered t, history search ka screen/validate, paper ka lock ek hi baar.
 import assert from 'node:assert/strict';
-import { lessonsCore, promote, promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
+import { selectGroup, selectCore, fitRidge, featVec, lessonsCore, promote, promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
 import { analyze, rankAll } from './flow.js';
 import { CONDS } from './memory.js';
 import { rng } from './stats.js';
@@ -144,6 +144,26 @@ t('kadi 2: forward paper sirf freeze ke baad, filter ke saath; untouched/paper d
   await promote(sb2, cands, R.flowT, null); const r2 = up2.find(([tb]) => tb === 'lab_strategies')[1][0];
   assert.equal(r2.frozen_at, '2026-12-15'); assert.ok(r2.paper.n > 0); assert.ok(up2.some(([tb, rows]) => tb === 'lab_trades' && rows[0].source === 'intra'));
   n++; }
+// Selective: nakli trades jahan VWAP doori se R tay hota hai
+function selHist({ eff = 0.5, days = 300, per = 25, seed = 51, from = '2024-01-01' }) { const R = rng(seed), out = []; let d = Date.parse(from);
+  for (let k = 0; k < days; k++) { d += 864e5 * (k % 5 === 4 ? 3 : 1); const ds = new Date(d).toISOString().slice(0, 10), sh = (R() - 0.5) * 0.4;
+    for (let j = 0; j < per; j++) { const vw = (R() - 0.5) * 3; out.push({ d: ds, sym: 'S' + j, g: 'PICK-BULLISH', out: -0.12 + sh + eff * (vw > 0.8 ? 1 : 0) + (R() - 0.5) * 2, c: { min: 570 + Math.floor(R() * 315), vwap: vw, day: (R() - 0.5) * 3, ipct: R() - 0.5, br: R() * 100, churn: 1 + (j % 4), rk: 1 + (j % 3), stopPct: R() } }); } }
+  return out; }
+t('ridge: asli asar wala feature pakadta', () => { const H = selHist({}), M = fitRidge(H.map(featVec), H.map((t) => t.out)); assert.ok(Math.abs(M.beta[5]) === Math.max(...M.beta.map(Math.abs)), 'vwap sabse bada'); });
+t('selective: asar ho to pass (kharcha ke baad > 0, kaafi trades/mahina); sirf shor ho to fail', () => {
+  const a = selectGroup(selHist({})); assert.equal(a.ok, true, JSON.stringify(a.kept)); assert.ok(a.kept.mean > a.base.mean && a.kept.perMonth >= 10); assert.equal(a.top[0].f, 'VWAP se doori (trade ki taraf)');
+  const b = selectGroup(selHist({ eff: 0, seed: 52 })); assert.equal(b.ok, false);
+});
+t('selective: model aur kitna rakhna sirf train din se (validation ke nateeje badlo, chunaav same)', () => {
+  const H = selHist({}), a = selectGroup(H), cut = a.cut, H2 = H.map((t) => (t.d >= cut ? { ...t, out: -t.out } : t)), b = selectGroup(H2);
+  assert.equal(b.keepPct, a.keepPct); assert.deepEqual(b.top, a.top); assert.deepEqual(b.inner, a.inner); assert.equal(b.kept.n, a.kept.n);
+});
+t('selective: paper sirf pass par, ek hi baar', () => {
+  const paper = selHist({ days: 12, per: 40, seed: 61, from: '2026-12-09' }).map((t) => ({ ...t, g: 'Order flow · PICK-BULLISH' }));
+  const r1 = selectCore(selHist({}), paper, {}, '2026-06-25', 'T1'); assert.ok(r1.locks['PICK-BULLISH']?.n >= 12); assert.ok(!r1.locks['PICK-BEARISH']);
+  const r2 = selectCore(selHist({}), paper.map((t) => ({ ...t, out: -5 })), r1.locks, '2026-06-25', 'T2'); assert.deepEqual(r2.locks['PICK-BULLISH'], r1.locks['PICK-BULLISH']);
+  const r3 = selectCore(selHist({ eff: 0, seed: 52 }), paper, {}, '2026-06-25', 'T3'); assert.ok(!r3.locks['PICK-BULLISH'], 'fail par paper nahi dekha');
+});
 const { intraSteer } = await import('./agent.js');
 t('kadi 1: sirf saabit (confirmed / 60-40 + paper saath) daily haalatein agent ke idea-type ko aage karti hain', () => {
   const F = { vix: { d: 'India VIX', u: '', g: [12, 15, 20] } };

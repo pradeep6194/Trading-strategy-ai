@@ -212,6 +212,61 @@ export const sidOf = (key) => 'int_' + key.toLowerCase().replace(/[^a-z0-9]+/g, 
 export function forwardOf(v, trades, FEAT, frozen) { const c = condsFor(FEAT).find((y) => y.id === v.id), k = keepOf(c, v.kind);
   return trades.filter((t) => groupOf(t.g) === v.g && t.d > frozen && fin(t.out) && k(t) === true).sort((a, b) => (a.d < b.d ? -1 : 1)); }
 
+// ───────────── Selective PICK (26 Dec): kaunse trade chhodne hain, entry ke waqt ke context se seekho ─────────────
+// Har group (bullish/bearish) ka alag. Model = ridge regression (R ka andaza) standardized features par; sirf TRAIN din (pehle 60%) par fit.
+// Kitne % trade rakhne hain (10/20/30/50%) wo bhi train ke andar hi chuna (train ka pehla 70% fit, baaki 30% par chuno). Phir validation (baaki 40%,
+// untouched se pehle) par EK baar. Pass: rakhe trades avg R > 0 (kharcha shamil), din-wise t >= bar, 10+ trade/mahina, 40+ alag din.
+// Pass ho tabhi asli paper trades (untouched) par ek baar (lock). Koi live niyam nahi badalta.
+export const SEL = { keep: [0.1, 0.2, 0.3, 0.5], lambda: 5, minPerMonth: 10, minDays: 40, minT: 2 };
+export const FVK = ['vix', 'vix10', 'nifty200', 'nifty5', 'rsi', 'atrp', 'volr', 'sma50', 'sma200', 'hi52', 'rngatr', 'gap', 'ret5', 'ret20', 'clv', 'rs20', 'sec20', 'sec5', 'ressea', 'evtd'];
+export const FNAMES = ['samay (ghante)', 'samay 10:00 se pehle', 'samay 10-11', 'samay 11-13', 'samay 13:00 ke baad', 'VWAP se doori (trade ki taraf)', 'stock aaj chala (trade ki taraf)', 'index trade ki taraf', 'breadth trade ki taraf', 'rank churn', 'rank', 'stop doori %', 'Nifty PCR', ...FVK];
+const nz = (x) => (x == null || !Number.isFinite(+x) ? NaN : +x);
+export function featVec(t) { const c = t.c || {}, m = nz(c.min), f = t.fv || {};
+  return [m / 60, m < 600 ? 1 : 0, m >= 600 && m < 660 ? 1 : 0, m >= 660 && m < 780 ? 1 : 0, m >= 780 ? 1 : 0, nz(c.vwap), nz(c.day), nz(c.ipct), nz(c.br), nz(c.churn), nz(c.rk), nz(c.stopPct), nz(c.pcr), ...FVK.map((k) => nz(f[k]))]; }
+// ridge: standardize (train ka mean/sd), khaali = 0 (yaani train ka average)
+export function fitRidge(X, y, lambda = SEL.lambda) {
+  const p = X[0].length, mu = Array(p).fill(0), sdv = Array(p).fill(0), cnt = Array(p).fill(0);
+  for (const r of X) r.forEach((v, j) => { if (Number.isFinite(v)) { mu[j] += v; cnt[j]++; } });
+  for (let j = 0; j < p; j++) mu[j] = cnt[j] ? mu[j] / cnt[j] : 0;
+  for (const r of X) r.forEach((v, j) => { if (Number.isFinite(v)) sdv[j] += (v - mu[j]) ** 2; });
+  for (let j = 0; j < p; j++) sdv[j] = cnt[j] > 1 ? Math.sqrt(sdv[j] / (cnt[j] - 1)) : 0;
+  const Z = (r) => r.map((v, j) => (Number.isFinite(v) && sdv[j] > 0 ? (v - mu[j]) / sdv[j] : 0)), ym = mean(y);
+  const A = Array.from({ length: p }, () => Array(p).fill(0)), b = Array(p).fill(0);
+  X.forEach((r, i) => { const z = Z(r), e = y[i] - ym; for (let j = 0; j < p; j++) { b[j] += z[j] * e; for (let k = j; k < p; k++) A[j][k] += z[j] * z[k]; } });
+  for (let j = 0; j < p; j++) { for (let k = 0; k < j; k++) A[j][k] = A[k][j]; A[j][j] += lambda * X.length / 100; }
+  // Gaussian elimination
+  const M = A.map((r, j) => [...r, b[j]]);
+  for (let c = 0; c < p; c++) { let pv = c; for (let r = c + 1; r < p; r++) if (Math.abs(M[r][c]) > Math.abs(M[pv][c])) pv = r; [M[c], M[pv]] = [M[pv], M[c]];
+    const d = M[c][c] || 1e-12; for (let r = 0; r < p; r++) if (r !== c) { const f = M[r][c] / d; for (let k = c; k <= p; k++) M[r][k] -= f * M[c][k]; } }
+  const beta = M.map((r, j) => r[p] / (r[j] || 1e-12));
+  return { mu, sdv, beta, ym, predict: (r) => { const z = Z(r); let s = ym; for (let j = 0; j < p; j++) s += beta[j] * z[j]; return s; } };
+}
+const qtl = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(q * s.length)))] : NaN; };
+export function selectGroup(T, paper = [], lock = null, now = new Date().toISOString()) {
+  const days = [...new Set(T.map((t) => t.d))].sort(), cut = days[Math.floor(days.length * INTRA.screenShare)];
+  const tr = T.filter((t) => t.d < cut), va = T.filter((t) => t.d >= cut), trDays = days.filter((d) => d < cut), icut = trDays[Math.floor(trDays.length * 0.7)];
+  if (tr.length < 500 || va.length < 300) return { ok: false, why: 'kaafi trades nahi', n: T.length };
+  const A = tr.filter((t) => t.d < icut), B = tr.filter((t) => t.d >= icut), mA = fitRidge(A.map(featVec), A.map((t) => t.out)), pB = B.map((t) => mA.predict(featVec(t)));
+  const inner = SEL.keep.map((k) => { const th = qtl(pB, 1 - k), kept = B.filter((_, i) => pB[i] >= th); return { k, ...meanT(kept) }; });
+  const pick = inner.filter((x) => x.n >= 100).sort((a, b) => b.t - a.t)[0] || inner[inner.length - 1];
+  const M = fitRidge(tr.map(featVec), tr.map((t) => t.out)), pTr = tr.map((t) => M.predict(featVec(t))), th = qtl(pTr, 1 - pick.k);
+  const keep = (t) => M.predict(featVec(t)) >= th, kv = va.filter(keep), base = meanT(va), kept = meanT(kv), vDays = new Set(va.map((t) => t.d)).size;
+  const perMonth = r2((kv.length / Math.max(1, vDays)) * 21), win = kv.length ? Math.round((kv.filter((t) => t.out > 0).length / kv.length) * 100) : null;
+  const ok = kept.mean > 0 && kept.t >= SEL.minT && perMonth >= SEL.minPerMonth && (kept.days || 0) >= SEL.minDays;
+  const top = M.beta.map((b, j) => ({ f: FNAMES[j], b: r2(b) })).filter((x) => Math.abs(x.b) >= 0.005).sort((a, b) => Math.abs(b.b) - Math.abs(a.b)).slice(0, 6);
+  let L = lock;
+  if (ok && !L) { const P = paper.filter(keep), pm = meanT(P), pb = meanT(paper); if (P.length >= MEM.minN) L = { at: now, n: pm.n, mean: pm.mean, base: pb.mean, baseN: pb.n, holds: pm.mean > 0 && pm.mean > pb.mean }; }
+  return { ok, cut, trainFrom: days[0], valFrom: cut, valTo: days[days.length - 1], keepPct: Math.round(pick.k * 100), inner, base: { ...base, perMonth: r2((va.length / Math.max(1, vDays)) * 21) }, kept: { ...kept, perMonth, win }, top, lock: L };
+}
+export function selectCore(hist, flowT, locks = {}, U, now) {
+  const out = {}, L = { ...locks };
+  for (const g of ['PICK-BULLISH', 'PICK-BEARISH']) {
+    const r = selectGroup(hist.filter((t) => t.g === g && t.d < U && Number.isFinite(t.out)), flowT.filter((t) => groupOf(t.g) === g && Number.isFinite(t.out)), L[g] || null, now);
+    if (r.lock) L[g] = r.lock; out[g] = r;
+  }
+  return { groups: out, locks: L };
+}
+
 // ───────────── cache / network (GitHub Actions) ─────────────
 const rdz = (f) => JSON.parse(zlib.gunzipSync(fs.readFileSync(f))), wrz = (f, o) => { fs.writeFileSync(f + '.tmp', zlib.gzipSync(JSON.stringify(o))); fs.renameSync(f + '.tmp', f); };
 let flagged = false; const markNew = () => { if (!flagged && process.env.GITHUB_OUTPUT) { fs.appendFileSync(process.env.GITHUB_OUTPUT, 'new=1\n'); flagged = true; } };
@@ -315,7 +370,9 @@ async function lessons() {
   const { A, B, C, flowT } = lessonsCore({ hist, live, memT, locks: st.locks || {}, P, F, U });
   const G = {}; for (const t of hist) { const g = (G[t.g] ??= { g: t.g, n: 0, sum: 0, win: 0 }); g.n++; g.sum += t.out; g.win += t.out > 0 ? 1 : 0; }
   const days = [...new Set(hist.map((t) => t.d))].sort();
-  await kvSet(sb, 'intra_state', { locks: C.locks, at: new Date().toISOString() });
+  let S = null; try { S = selectCore(hist, flowT, st.selLocks || {}, U); } catch (e) { console.log('selective: fail', e.message); }
+  await kvSet(sb, 'intra_state', { locks: C.locks, selLocks: S?.locks || st.selLocks || {}, at: new Date().toISOString() });
+  if (S) { await kvSet(sb, 'intra_select', { at: new Date().toISOString(), U, groups: S.groups }); for (const [g, r] of Object.entries(S.groups)) console.log('selective', g, r.ok ? 'PASS' : 'fail', r.keepPct + '% rakhe; validation base', r.base?.mean, 'R ->', r.kept?.mean, 'R t', r.kept?.t, r.kept?.perMonth, '/mahina', r.lock ? 'paper ' + r.lock.mean + 'R' : ''); }
   const promo = await promote(sb, promoteCheck({ check: A, search: B }, hist, F, U), flowT, F);
   await kvSet(sb, 'intra_lessons', { at: new Date().toISOString(), ver: INTRA.ver, U, from: days[0], to: days[days.length - 1], days: days.length, trades: hist.length,
     groups: Object.values(G).map((g) => ({ g: g.g, n: g.n, avg: r2(g.sum / g.n), win: Math.round((g.win / g.n) * 100) })), daily: !!D, pcrDays: pd.length, pcrFrom: pd[0] || null,
