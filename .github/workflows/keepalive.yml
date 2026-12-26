@@ -14,6 +14,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for wf in discover.yml options.yml research.yml watch.yml intraday.yml keepalive.yml; do
+          # discover.yml aur agent.yml 26 Dec 2026 ko Pradeep ke kehne par band (search roko). Dobara chalana ho to
+          # Actions mein dono 'Enable workflow' karo aur discover.yml ko is list mein wapas daalo.
+          for wf in options.yml research.yml watch.yml intraday.yml keepalive.yml; do
             gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/enable" && echo "enabled $wf" || echo "skip $wf"
           done
