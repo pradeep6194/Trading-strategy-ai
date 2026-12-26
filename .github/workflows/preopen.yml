@@ -1,0 +1,23 @@
+name: preopen
+# Sirf jaankari: market khulne se pehle (gap 0) "Aaj chalenge" ranking, log mein. Koi order nahi.
+on:
+  workflow_dispatch:
+    inputs:
+      d:
+        description: 'din (YYYY-MM-DD)'
+        required: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node preopen.js "${{ inputs.d }}"
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
