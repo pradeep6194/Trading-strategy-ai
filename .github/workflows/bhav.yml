@@ -1,7 +1,7 @@
 name: bhav-daily
 # PAPER RESEARCH ONLY (26 Dec, Pradeep "Bhavcopy data jodo"): har trading din shaam NSE public archive se F&O bhavcopy + delivery
 # -> branch edge-data/bhav/day (roz ki compact file), phir stock-wise features (ATM IV, skew, PCR, OI badlav, basis, delivery, result din)
-# -> cache 'bhavfeat-*' jo research agent (agent.yml) padhta hai. Hafte mein ek baar board meeting (results) ki tareekhein.
+# -> cache 'bhavfeat-*' jo research agent (agent.yml) padhta hai. Hafte mein ek baar board meeting (results) ki tareekhein (bhav/results/<saal>.json).
 on:
   schedule:
     - cron: '45 13 * * 1-5' # 7:15 PM IST (NSE bhavcopy ~6-7 PM aata hai)
@@ -36,16 +36,15 @@ jobs:
           git clone -q --depth 1 --filter=blob:none --sparse -b edge-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/d
           cd /tmp/d && git sparse-checkout set bhav && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && mkdir -p bhav/day && cd -
           node bhavfetch.js recent /tmp/d/bhav/day "${{ github.event.inputs.days || '10' }}"
-          R=/tmp/d/bhav/results.json
-          if [ "${{ github.event.inputs.results }}" = yes ] || [ ! -f $R ] || [ "$(date -u +%u)" = 5 -a "${{ github.event.schedule }}" = '45 13 * * 1-5' ]; then
-            node bhavfetch.js results $R.new 2 2>&1 | grep -v '^board meetings' | tail -4 && node -e "const fs=require('fs');const a=fs.existsSync('$R')?JSON.parse(fs.readFileSync('$R')).rows:[];const b=JSON.parse(fs.readFileSync('$R.new')).rows;const m=new Map([...a,...b].map(r=>[r[0]+'|'+r[1],r]));fs.writeFileSync('$R',JSON.stringify({at:new Date().toISOString(),rows:[...m.values()]}));console.log('results rows',m.size)" || true
-            rm -f $R.new
+          R=/tmp/d/bhav/results
+          if [ "${{ github.event.inputs.results }}" = yes ] || [ ! -d $R ] || [ "$(date -u +%u)" = 5 -a "${{ github.event.schedule }}" = '45 13 * * 1-5' ]; then
+            node bhavfetch.js results /tmp/new_results.json 1 2>&1 | grep -v '^board meetings' | tail -3 && node bhavfetch.js results-merge $R /tmp/new_results.json || true
           fi
           cd /tmp/d && git add bhav && (git commit -qm "bhav daily $(date -u +%F)" && (git push -q origin edge-data || (git pull -q --rebase origin edge-data && git push -q origin edge-data))) || echo "naya kuch nahi"
       - name: Features banao
         run: |
           mkdir -p bhavfeat && node bhavfetch.js feat /tmp/d/bhav/day bhavfeat/feat.json.gz
-          cp /tmp/d/bhav/results.json bhavfeat/ 2>/dev/null || true
+          node bhavfetch.js results-cat /tmp/d/bhav/results bhavfeat/results.json
           ls -la bhavfeat
       - name: Features cache (research agent padhta hai)
         uses: actions/cache/save@v4

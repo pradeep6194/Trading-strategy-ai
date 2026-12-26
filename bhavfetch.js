@@ -54,7 +54,7 @@ async function results(yearsBack = 16) {
   console.log('home', h.status, 'cookies', ck ? ck.split(';').length : 0);
   const out = [], now = new Date();
   for (let k = 0; k < yearsBack * 4; k++) {
-    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3 * k + 1, 0)), from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() - 2, 1));
+    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3 * k + 2, 0)), from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() - 2, 1));
     const f = d => `${String(d.getUTCDate()).padStart(2, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`;
     const url = `https://www.nseindia.com/api/corporate-board-meetings?index=equities&from_date=${f(from)}&to_date=${f(to)}`;
     const r = await fetch(url, { headers: { ...H, Cookie: ck, Referer: 'https://www.nseindia.com/companies-listing/corporate-filings-board-meetings' }, signal: AbortSignal.timeout(45000) });
@@ -74,4 +74,23 @@ else if (cmd === 'range') await run(a, weekdays(b, c), +(mins || process.env.BUD
 else if (cmd === 'recent') await run(a, weekdays(iso(Date.now() - (+(b || 10)) * 864e5), iso(Date.now())), 60);
 else if (cmd === 'feat') { const F = buildFeat(listDays(a)); fs.writeFileSync(b, zlib.gzipSync(JSON.stringify(F))); console.log('features', F.dates.length, 'din', Object.keys(F.syms).length, 'symbols', F.dates[0], '-', F.dates.at(-1)); }
 else if (cmd === 'results') { const R = await results(+(b || 17)); fs.writeFileSync(a, JSON.stringify({ at: new Date().toISOString(), rows: R })); console.log('results rows', R.length); }
+// Results saal-wise files (bhav/results/<YYYY>.json): har hafte sirf chalu saal ki chhoti file badalti hai, poori 8 MB nahi (git history kam badhe).
+else if (cmd === 'results-merge') {
+  const dir = a, add = JSON.parse(fs.readFileSync(b)).rows, legacy = `${dir}/../results.json`, yr = r => { const m = String(r[1]).match(/(\d{4})/); return m ? m[1] : '0000'; };
+  fs.mkdirSync(dir, { recursive: true });
+  const extra = fs.existsSync(legacy) ? JSON.parse(fs.readFileSync(legacy)).rows : [], by = {};
+  for (const r of [...extra, ...add]) (by[yr(r)] ??= []).push(r);
+  let changed = 0;
+  for (const [y, rows] of Object.entries(by)) {
+    const f = `${dir}/${y}.json`, old = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : [], m = new Map(old.map(r => [r[0] + '|' + r[1], r]));
+    for (const r of rows) { const k = r[0] + '|' + r[1], o = m.get(k); if (!o || (r[2] && (!o[2] || r[2] < o[2]))) m.set(k, r); }
+    const next = [...m.values()].sort((p, q) => (p[0] + p[1] < q[0] + q[1] ? -1 : 1)), txt = JSON.stringify(next);
+    if (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== txt) { fs.writeFileSync(f, txt); changed++; }
+  }
+  if (fs.existsSync(legacy)) fs.rmSync(legacy);
+  console.log('results files badli:', changed);
+} else if (cmd === 'results-cat') {
+  const rows = fs.existsSync(a) ? fs.readdirSync(a).filter(f => /^\d{4}\.json$/.test(f)).sort().flatMap(f => JSON.parse(fs.readFileSync(`${a}/${f}`))) : [];
+  fs.writeFileSync(b, JSON.stringify({ at: new Date().toISOString(), rows })); console.log('results rows', rows.length);
+}
 else { console.log('?', cmd); process.exit(1); }
