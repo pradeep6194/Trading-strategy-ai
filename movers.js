@@ -74,6 +74,8 @@ export function today(c5, nowMin = MV.end) {
   return { O, b0, R, R1, last: B[B.length - 1].c, oc: (B[B.length - 1].c / O - 1) * 100 };
 }
 // saare stock: items = [{ s, sec, c5, dl }] -> list (andaze ke kram mein) + jaanch (top 20 vs baaki, abhi tak / din ki asli range se)
+// kal ke close se abhi tak % (top movers, Pradeep 26 Dec)
+function chgPc(dl, d, last) { const k = (dl || []).filter((z) => z[0] < d).pop(); return k && +k[3] > 0 && last > 0 ? r2((last / k[3] - 1) * 100) : null; }
 export function rank(items, d, nowMin = MV.end) {
   const k = nowMin >= MV.b0end ? '930' : '915', rows = []; let skip = 0;
   for (const x of items) {
@@ -81,7 +83,7 @@ export function rank(items, d, nowMin = MV.end) {
     if (!F || (k === '930' && !td?.b0)) { skip++; continue; }
     const P = predict(F.f, k), act = k === '930' ? td?.R1 : td?.R;
     rows.push({ s: x.s, sec: x.sec || '', rng: r2(P.rng), p: Math.round(P.p * 100), atr: r2(F.raw.atr), x: r2(P.rng / F.raw.atr), gap: r2(F.raw.gap), b0a: r2(F.raw.b0a),
-      nr7: F.raw.nr7, nf: NIFTY_SENS.includes(x.s) ? 1 : 0, why: why(P.con, F.raw), act: r2(act), R: r2(td?.R), oc: r2(td?.oc), ltp: td?.last ?? null });
+      nr7: F.raw.nr7, nf: NIFTY_SENS.includes(x.s) ? 1 : 0, why: why(P.con, F.raw), act: r2(act), R: r2(td?.R), oc: r2(td?.oc), ltp: td?.last ?? null, chg: chgPc(x.dl, d, td?.last) });
   }
   rows.sort((a, b) => b.rng - a.rng || a.s.localeCompare(b.s)); rows.forEach((r, i) => { r.rk = i + 1; });
   const A = rows.filter((r) => fin(r.act)), T = A.filter((r) => r.rk <= MV.top), B = A.filter((r) => r.rk > rows.length - MV.top);
