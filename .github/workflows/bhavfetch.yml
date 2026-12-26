@@ -1,0 +1,35 @@
+name: bhav-fetch
+# PAPER RESEARCH ONLY: NSE public archive se F&O bhavcopy + delivery -> branch edge-data/bhav (roz ki compact file).
+# Backfill: bhav-data branch par bhavrun.txt badlo (line: "probe" ya "range <from> <to>"). Adhoora chhoota to agli baar wahin se.
+on:
+  push:
+    branches: [bhav-data]
+    paths: [bhavrun.txt, .github/workflows/bhavfetch.yml]
+  workflow_dispatch:
+concurrency: { group: bhavdata, cancel-in-progress: false }
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          read -r MODE A B < bhavrun.txt
+          echo "mode=$MODE $A ${B:-}"
+          if [ "$MODE" = probe ]; then node bhavfetch.js probe; exit 0; fi
+          git clone -q --depth 1 --filter=blob:none --sparse -b edge-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/d
+          cd /tmp/d && git sparse-checkout set bhav && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && mkdir -p bhav/day && cd -
+          save() { (cd /tmp/d && git add bhav && git commit -qm "bhav $(find bhav/day -name '*.json.gz' | wc -l) din" && (git push -q origin edge-data || (git pull -q --rebase origin edge-data && git push -q origin edge-data))) || true; }
+          node bhavfetch.js range /tmp/d/bhav/day "$A" "$B" 340 > /tmp/log.txt 2>&1 &
+          P=$!
+          while kill -0 $P 2>/dev/null; do sleep 900; tail -3 /tmp/log.txt; save; done
+          wait $P || echo "node exit $?"
+          tail -40 /tmp/log.txt
+          save
