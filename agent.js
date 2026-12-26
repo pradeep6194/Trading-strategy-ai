@@ -17,6 +17,7 @@ import { normInv, rng, mean } from './stats.js';
 import { liveCheck } from './live.js';
 import { A, PV, EX, span, signals, validate, famOf, atomsOf, exOf, hash, diagnose, advise, DISC_YEARS, specAt, VER } from './discover.js';
 import { SECTOR } from './flow.js';
+import { fitRidge, predictWith } from './intra.js';
 import { mergeIdeas, ideaLessons, weightOf, normTrade, tradeLessons, tradeSteer, ageOut, MEM } from './memory.js';
 
 const r1 = x => Math.round(x * 10) / 10;
@@ -61,7 +62,7 @@ export function resSeason(d) { if (!d) return NaN; const m = +d.slice(5, 7), dd 
   return ((m === 1 || m === 4 || m === 7 || m === 10) && dd >= 10) || ((m === 2 || m === 8 || m === 11) && dd <= 15) || (m === 5 && dd <= 20) ? 1 : 0; }
 // Bada event din (aksar results / khabar): gap 3%+ aur volume 20-din average ka 2.5x. Pichhle 20 din mein na ho = 30.
 export function evtDays(x, i) { for (let j = i; j >= Math.max(1, i - 20); j--) if (Math.abs(x.o[j] / x.c[j - 1] - 1) >= 0.03 && x.v[j] >= 2.5 * x.vprev[j]) return i - j; return i >= 21 ? 30 : NaN; }
-export const AGENT = { seeds: 12, ideasPerSeed: 3, maxLooks: 12, keepMin: 0.35, minSeedTrades: 60, logMax: 300 };
+export const AGENT = { seeds: 12, ideasPerSeed: 3, maxLooks: 12, keepMin: 0.35, minSeedTrades: 60, logMax: 300, selKeep: [0.2, 0.3, 0.5], selMinTrades: 200, selMinPerMonth: 5 };
 const OPS = { lt: '<', gt: '>' };
 // DSL -> code. Sirf FEAT ka feature aur lt/gt; kuch aur aaye to error (agent kabhi arbitrary code nahi chalata).
 export function blockKey(f, op) { return `ag_${f}_${op}`; }
@@ -239,6 +240,35 @@ export function intraSteer(I, F = FEAT) {
   for (const x of I?.search?.passed || []) if (x.lock?.holds) put(x.id, x.kind === 'avoid', `intraday history (60/40 + untouched paper): ${x.g} "${x.d}" ${x.kind === 'avoid' ? 'bura' : 'accha'}`);
   return S;
 }
+// ───────────── Selective (26 Dec, Pradeep: "Sare trade na le, jo faaydemand na lage vo na le") ─────────────
+// Har idea ka "sab trades" version pehle (purana tareeka). Fail ho to "selective" version: entry se pehle ke din ke 20 FEAT se ridge model,
+// SIRF screen period ke trades par fit; kitne % rakhne (20/30/50) wo bhi screen ke andar (pehle 70% par fit, baaki 30% par chuno).
+// Phir validation par EK baar (ek extra look: Bonferroni bar sakht), kharcha shamil, kam se kam AGENT.selMinPerMonth trade/mahina.
+// Pass = untouched din (family ka ek hi baar) filter ke saath, phir paper bhi filter ke saath (params.sel, frozen).
+const FK = Object.keys(FEAT);
+export const featD = (D, t) => { const x = D.S[t.s], i = t.ei - 1; return FK.map(k => { const y = FEAT[k].f(D, x, i); return Number.isFinite(y) ? y : NaN; }); };
+const qtl = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(q * s.length)))] : NaN; };
+export function fitSel(D, sp) {
+  const { a0, mid } = span(D), T = sim(D, signals(D, sp), sp.exit, a0, mid);
+  if (T.length < AGENT.selMinTrades) return null;
+  const byE = [...T].sort((a, b) => a.ei - b.ei), cut = byE[Math.floor(byE.length * 0.7)].ei, A = T.filter(t => t.ei < cut), B = T.filter(t => t.ei >= cut);
+  const mA = fitRidge(A.map(t => featD(D, t)), A.map(t => t.netBps)), pB = B.map(t => mA.predict(featD(D, t)));
+  const inner = AGENT.selKeep.map(k => { const th = qtl(pB, 1 - k), m = metrics(B.filter((_, j) => pB[j] >= th)); return { k, n: m.n, t: r1(m.t), net: r1(m.netBps) }; });
+  const pick = inner.filter(x => x.n >= 30).sort((a, b) => b.t - a.t)[0]; if (!pick || !(pick.t > 0)) return null;
+  const M = fitRidge(T.map(t => featD(D, t)), T.map(t => t.netBps)), th = qtl(T.map(t => M.predict(featD(D, t))), 1 - pick.k);
+  return { model: { mu: M.mu, sdv: M.sdv, beta: M.beta, ym: M.ym, th }, keepPct: Math.round(pick.k * 100), inner, feats: FK };
+}
+export const selKeepT = (D, sel, T) => T.filter(t => predictWith(sel.model, featD(D, t)) >= sel.model.th);
+export function selValidate(D, sp, sel, z) {
+  const { mid, lb } = span(D), T = selKeepT(D, sel, sim(D, signals(D, sp), sp.exit, mid, lb)), m = metrics(T), perMonth = r1(m.n / ((lb - mid) / 21)), port = portfolio(T);
+  const ok = m.n >= 30 && m.k >= CFG.minWeeks && m.netBps > 0 && m.t >= z && m.grossBps >= 2 * m.costBps && perMonth >= AGENT.selMinPerMonth && port.net > 0;
+  return { ok, m, perMonth, port };
+}
+export function lockboxSel(D, sp, sel) {
+  const { N, lb } = span(D), T = selKeepT(D, sel, sim(D, signals(D, sp), sp.exit, lb, N)), L = metrics(T), ok = L.n >= 15 && L.k >= 8 && L.netBps > 0 && L.pf >= 1.1;
+  return { ok, L, T, ld: diagnose(D, sp, T, lb, N) };
+}
+
 const kvGet = async k => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, kvSet = (k, v) => sb.upsert('lab_kv', [{ k, v }], 'k');
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 async function run() {
@@ -280,18 +310,25 @@ async function run() {
         const z = Math.max(2, normInv(0.05 / tot)), r = validate(D, idea.spec, z, R), m = r.m;
         e.val = { stage: r.stage, t: r1(m.t), n: m.n, k: m.k, net: r1(m.netBps), z: r1(z), looks: tot };
         e.status = r.stage === 'cand' ? 'cand' : 'val_fail';
-        if (r.stage === 'cand') {
+        let sel = null, z2 = z, sv = null;
+        if (r.stage !== 'cand' && looks < AGENT.maxLooks && (sel = fitSel(D, idea.spec))) { // selective: ek aur look
+          looks++; const tot2 = vl + st.looks + looks; z2 = Math.max(2, normInv(0.05 / tot2)); sv = selValidate(D, idea.spec, sel, z2);
+          e.sel = { keepPct: sel.keepPct, inner: sel.inner, t: r1(sv.m.t), n: sv.m.n, k: sv.m.k, net: r1(sv.m.netBps), perMonth: sv.perMonth, z: r1(z2), looks: tot2, ok: sv.ok };
+          if (sv.ok) e.status = 'cand';
+          console.log('  selective', sel.keepPct + '%:', sv.ok ? 'PASS' : 'fail', 't', r1(sv.m.t), 'bar', r1(z2), sv.m.n, 'trades', sv.perMonth + '/mahina');
+        }
+        if (e.status === 'cand') {
           const f = famOf(idea.spec), lbFrom = D.cal[lb];
           if ((FL[f] && lbFrom <= FL[f].end) || (DFL[f] && lbFrom <= DFL[f].end)) e.status = 'wait';
           else {
-            const L = lockbox(D, idea.spec), sid = 'agt_' + rv.h, adv = advise({ stab: r.stab, vd: r.vd, ld: L.ld, lockOk: L.ok, reopen: addDays(D.cal[N - 1], 183) });
+            const isSel = r.stage !== 'cand' && sv?.ok, mm = isSel ? sv.m : m, L = isSel ? lockboxSel(D, idea.spec, sel) : lockbox(D, idea.spec), sid = 'agt_' + rv.h + (isSel ? 's' : ''), adv = advise({ stab: isSel ? null : r.stab, vd: r.vd, ld: L.ld, lockOk: L.ok, reopen: addDays(D.cal[N - 1], 183) });
             e.lock = { ok: L.ok, n: L.L.n, k: L.L.k, net: r1(L.L.netBps), pf: r1(L.L.pf) }; e.status = L.ok ? 'paper' : 'lock_fail'; e.sid = sid;
             FL[f] = { end: D.cal[N - 1], by: sid, ok: L.ok, looks: 1 }; await kvSet('agent_famlock', FL);
             const ck = (id, label, ok, value) => ({ id, label, ok, value });
-            await sb.upsert('lab_strategies', [{ id: sid, name: 'Research agent: ' + fam + ' + ' + idea.rule, hypothesis: `${idea.weak} ${idea.idea} | ${atomsOf(idea.spec)} | stop/target/hold ${exTxt(idea.spec.exit)} | ${ds.ver}`,
-              stage: L.ok ? 'paper' : 'rejected', params: idea.spec, verdict: L.ok ? 'Research agent idea: validation + random + stability + untouched din pass. Forward paper.' : `Rejected: untouched din par fail. ${adv[0] || ''}`,
-              checks: [...rv.checks, ck('val', `Validation t ≥ ${r1(z)} (${e.val.looks} looks)`, true, `${r1(m.t)} · ${m.k} hafte`), ck('lock', 'Untouched din (family ka ek hi baar): net>0, PF≥1.1, 8+ hafte', L.ok, `${L.L.n} trades, ${Math.round(L.L.netBps)} bps, PF ${r1(L.L.pf)}`)],
-              wf: { n: m.n, netBps: r1(m.netBps), grossBps: r1(m.grossBps), costBps: r1(m.costBps), t: r1(m.t), pf: r1(m.pf), dd: r1(m.dd), win: r1(m.win), net: Math.round(m.net), curve: [], diag: r.vd, stab: r.stab, reg: r.reg, port: r.port, lockDiag: L.ld, lock: { n: L.L.n, netBps: r1(L.L.netBps), pf: r1(L.L.pf), port: portfolio(L.T) }, advice: adv },
+            await sb.upsert('lab_strategies', [{ id: sid, name: 'Research agent: ' + fam + ' + ' + idea.rule + (isSel ? ` (selective ${sel.keepPct}%)` : ''), hypothesis: `${idea.weak} ${idea.idea}${isSel ? ` Sirf wo trades jo selective filter rakhta (screen par seekha, ${sel.keepPct}% rakhne wala).` : ''} | ${atomsOf(idea.spec)} | stop/target/hold ${exTxt(idea.spec.exit)} | ${ds.ver}`,
+              stage: L.ok ? 'paper' : 'rejected', params: isSel ? { ...idea.spec, sel } : idea.spec, verdict: L.ok ? 'Research agent idea: validation + random + stability + untouched din pass. Forward paper.' : `Rejected: untouched din par fail. ${adv[0] || ''}`,
+              checks: [...rv.checks, ck('val', isSel ? `Selective validation t ≥ ${r1(z2)} (${e.sel.looks} looks), ${AGENT.selMinPerMonth}+ trade/mahina` : `Validation t ≥ ${r1(z)} (${e.val.looks} looks)`, true, isSel ? `${r1(mm.t)} · ${mm.k} hafte · ${sv.perMonth}/mahina` : `${r1(m.t)} · ${m.k} hafte`), ck('lock', 'Untouched din (family ka ek hi baar): net>0, PF≥1.1, 8+ hafte', L.ok, `${L.L.n} trades, ${Math.round(L.L.netBps)} bps, PF ${r1(L.L.pf)}`)],
+              wf: { n: mm.n, netBps: r1(mm.netBps), grossBps: r1(mm.grossBps), costBps: r1(mm.costBps), t: r1(mm.t), pf: r1(mm.pf), dd: r1(mm.dd), win: r1(mm.win), net: Math.round(mm.net), curve: [], diag: r.vd, stab: isSel ? null : r.stab, reg: isSel ? null : r.reg, port: isSel ? sv.port : r.port, lockDiag: L.ld, lock: { n: L.L.n, netBps: r1(L.L.netBps), pf: r1(L.L.pf), port: portfolio(L.T) }, advice: adv },
               lockbox_from: lbFrom, lockbox_opened_at: now(), ...(L.ok ? { frozen_at: D.cal[N - 1] } : {}), updated_at: now() }], 'id');
           }
         }
@@ -350,7 +387,7 @@ async function paper() {
   const D = await load(), N = D.cal.length, x = v => Math.round(v * 10) / 10;
   for (const r of rows) {
     const sp = registerSpec(r.params), sig = signals(D, sp); let fz = D.cal.findIndex(d => d >= r.frozen_at); if (fz < 0) fz = N;
-    const T = sim(D, sig, sp.exit, Math.max(1, fz), N), cl = T.filter(t => t.why !== 'window'), m = metrics(cl);
+    const T0 = sim(D, sig, sp.exit, Math.max(1, fz), N), T = r.params.sel ? selKeepT(D, r.params.sel, T0) : T0, cl = T.filter(t => t.why !== 'window'), m = metrics(cl);
     await sb.upsert('lab_trades', cl.map(t => ({ key: `${r.id}|${t.s}|${D.cal[t.ei]}`, strategy_id: r.id, symbol: t.s, entry_at: D.cal[t.ei], exit_at: D.cal[t.xi], entry: t.e, exit: t.ex, qty: t.q, gross: x(t.gross), cost: x(t.cost), net: x(t.net), reason: t.why, source: 'paper' })), 'key');
     const lc = liveCheck(cl.map(t => t.netBps), { mean: r.wf?.netBps, dd: r.wf?.dd }, m.dd); let stage = 'paper', verdict = r.verdict; if (lc.pause) { stage = 'paused'; verdict = 'Paper fail: ' + lc.why; }
     await sb.upsert('lab_strategies', [{ id: r.id, name: r.name, stage, verdict, paper: { n: m.n, netBps: x(m.netBps), pf: x(m.pf), dd: x(m.dd), win: x(m.win), net: Math.round(m.net), open: T.length - cl.length, pending: Object.keys(sig).filter(s => sig[s][N - 1]), live: lc, curve: m.curve.filter((_, j) => j % Math.ceil(m.curve.length / 50 || 1) === 0).map(Math.round) }, updated_at: new Date().toISOString() }], 'id');
