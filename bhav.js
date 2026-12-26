@@ -18,7 +18,8 @@ export function urls(d) {
     foNew: `${B}/content/fo/BhavCopy_NSE_FO_0_0_0_${y}${m}${dd}_F_0000.csv.zip`,
     eqFull: `${B}/products/content/sec_bhavdata_full_${dd}${m}${y}.csv`,
     mto: `${B}/archives/equities/mto/MTO_${dd}${m}${y}.DAT`,
-    mto2: `https://archives.nseindia.com/archives/equities/mto/MTO_${dd}${m}${y}.DAT`
+    mto2: `https://archives.nseindia.com/archives/equities/mto/MTO_${dd}${m}${y}.DAT`,
+    cm: `${B}/content/historical/EQUITIES/${y}/${M}/cm${dd}${M}${y}bhav.csv.zip`
   };
 }
 
@@ -123,10 +124,19 @@ export async function fetchDay(d) {
   const u = urls(d); let foTxt = null, src = '';
   for (const k of d >= UDIFF_FROM ? ['foNew', 'foOld'] : ['foOld', 'foNew']) { const b = await get(u[k]); if (b) { foTxt = unzipFirst(b).toString(); src = k; break; } }
   if (!foTxt) return null;
-  let eq = {}; const e1 = await get(u.eqFull);
+  let eq = {}; const e1 = d >= EQFULL_FROM ? await get(u.eqFull) : null;
   if (e1) eq = parseEqFull(e1.toString());
-  else for (const k of ['mto', 'mto2']) { try { const e2 = await get(u[k], 2); if (e2) { eq = parseMto(e2.toString()); break; } } catch (e) { /* MTO na mile to delivery khaali */ } }
-  return { d, src, fo: compactFo(parseFo(foTxt), d), eq };
+  else { eq = await oldEq(d); }
+  return { d, src, fo: compactFo(parseFo(foTxt), d), eq, ...(e1 ? {} : { cm: 1 }) };
+}
+// sec_bhavdata_full ~Oct 2019 se. Usse pehle: delivery MTO se (archives host pehle, wahi chalta hai), close CM bhavcopy se.
+export const EQFULL_FROM = '2019-09-01';
+export function parseCm(txt) { const { ix, R } = rowsOf(txt), out = {}; if (!('CLOSE' in ix)) return out; for (const r of R) if (r[ix.SERIES] === 'EQ') out[r[ix.SYMBOL]] = num(r[ix.CLOSE]); return out; }
+export async function oldEq(d) {
+  const u = urls(d); let eq = {};
+  for (const k of ['mto2', 'mto']) { try { const b = await get(u[k], 1); if (b) { eq = parseMto(b.toString()); break; } } catch (e) { /* agla host */ } }
+  try { const b = await get(u.cm, 2); if (b) { const C = parseCm(unzipFirst(b).toString()); for (const [s, c] of Object.entries(C)) { if (eq[s]) eq[s][0] = c; else eq[s] = [c, 0, 0]; } } } catch (e) { /* close nahi to basis NaN */ }
+  return eq;
 }
 export const dayFile = (dir, d) => path.join(dir, d.slice(0, 4), d.replace(/-/g, '') + '.json.gz');
 export function saveDay(dir, x) { const f = dayFile(dir, x.d); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, zlib.gzipSync(JSON.stringify(x))); }

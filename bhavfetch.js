@@ -6,7 +6,7 @@
 //   node bhavfetch.js results <out.json>          -> NSE board meeting (financial results) tareekhein
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { urls, get, fetchDay, saveDay, dayFile, listDays, buildFeat, unzipFirst, parseFo, compactFo } from './bhav.js';
+import { urls, get, fetchDay, saveDay, dayFile, listDays, buildFeat, unzipFirst, parseFo, compactFo, readDay, oldEq, EQFULL_FROM } from './bhav.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const iso = t => new Date(t).toISOString().slice(0, 10);
@@ -15,10 +15,13 @@ const HOL = 'holidays.json';
 
 async function run(dir, days, budgetMin) {
   const end = Date.now() + budgetMin * 6e4, hf = `${dir}/${HOL}`, hol = new Set(fs.existsSync(hf) ? JSON.parse(fs.readFileSync(hf)) : []);
-  let got = 0, miss = 0, err = 0, n = 0;
+  let got = 0, miss = 0, err = 0, n = 0, fixed = 0;
   for (const d of days) {
     if (Date.now() > end) { console.log('budget khatam'); break; }
-    if (fs.existsSync(dayFile(dir, d)) || hol.has(d)) continue;
+    if (hol.has(d)) continue;
+    if (fs.existsSync(dayFile(dir, d))) { // purani file jisme equity close nahi (pehle ka code): sirf equity dobara
+      if (d >= EQFULL_FROM) continue; const x = readDay(dayFile(dir, d)); if (x.cm) continue;
+      try { x.eq = await oldEq(d); x.cm = 1; saveDay(dir, x); fixed++; } catch (e) { console.log(d, 'eq fix error', e.message); } await sleep(200); continue; }
     n++;
     try {
       const x = await fetchDay(d);
@@ -30,7 +33,7 @@ async function run(dir, days, budgetMin) {
     if (n % 100 === 0) fs.writeFileSync(hf, JSON.stringify([...hol].sort()));
   }
   fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(hf, JSON.stringify([...hol].sort()));
-  console.log(`naye din ${got}, chhutti/file nahi ${miss}, kul files ${listDays(dir).length}`);
+  console.log(`naye din ${got}, equity theek ${fixed}, chhutti/file nahi ${miss}, kul files ${listDays(dir).length}`);
 }
 
 async function probe() {

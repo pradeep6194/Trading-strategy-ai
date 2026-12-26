@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 import os from 'node:os';
-import { parseFo, compactFo, parseEqFull, parseMto, unzipFirst, iv, b76, dayFeat, isoDate, buildFeat, urls } from './bhav.js';
+import { parseCm, parseFo, compactFo, parseEqFull, parseMto, unzipFirst, iv, b76, dayFeat, isoDate, buildFeat, urls } from './bhav.js';
 import { resultDays, attachBhav, bh } from './bhavfeat.js';
 
 let n = 0; const t = (name, f) => { try { f(); n++; } catch (e) { console.log('FAIL:', name, e.stack); process.exitCode = 1; } };
@@ -37,6 +37,7 @@ t('UDiFF format bhi', () => {
 t('delivery: sec_bhavdata_full aur MTO', () => {
   const s = 'SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, TTL_TRD_QNTY, TURNOVER_LACS, NO_OF_TRADES, DELIV_QTY, DELIV_PER\nABC, EQ, 01-Mar-2023, 990, 1, 1, 1, 1, 995, 1, 2000, 1, 1, 900, 45.00\nABC, BE, 01-Mar-2023, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1';
   assert.deepEqual(parseEqFull(s), { ABC: [995, 2000, 900] });
+  assert.deepEqual(parseCm('SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,LAST,PREVCLOSE,TOTTRDQTY,TOTTRDVAL,TIMESTAMP,TOTALTRADES,ISIN,\nABC,EQ,1,1,1,995.5,1,1,1,1,01-MAR-2018,1,X,\nABC,BE,1,1,1,1,1,1,1,1,01-MAR-2018,1,X,'), { ABC: 995.5 });
   assert.deepEqual(parseMto('Security Wise Delivery Position\n10,MTO,01032023\n20,1,ABC,EQ,2000,900,45.00\n20,2,ABC,BE,1,1,100'), { ABC: [0, 2000, 900] });
 });
 t('zip (deflate) se pehli file', () => {
