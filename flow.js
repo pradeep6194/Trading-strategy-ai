@@ -850,7 +850,7 @@ export async function handleFlow(req, res) {
         M40C.v = v; M40C.at = Date.now(); }
       const L = v.lists || [], done = L.filter((x) => x.res);
       const tot = { lists: done.length, n: done.reduce((a, x) => a + x.res.n, 0), n4: done.reduce((a, x) => a + x.res.n4, 0), n3: done.reduce((a, x) => a + x.res.n3, 0), exp: Math.round(done.reduce((a, x) => a + x.res.exp, 0) * 100) / 100, anyDay: done.filter((x) => x.res.n4 > 0).length };
-      send(req, res, { note: M4.M40_NOTE, base: M4.BASE, cal: M4.CAL, latest: L[L.length - 1] || null, next: L.length ? (() => { const td = new Date(Date.now() + 19800e3).toISOString().slice(0, 10); let n = M4.nextWd(L[L.length - 1].made); while (n < td) n = M4.nextWd(n); return n; })() : null, hist: done.slice().reverse(), tot, at: v.at || null });
+      send(req, res, { note: M4.M40_NOTE, base: M4.BASE, strong: M4.STRONG, cal: M4.CAL, latest: L[L.length - 1] || null, next: L.length ? (() => { const td = new Date(Date.now() + 19800e3).toISOString().slice(0, 10); let n = M4.nextWd(L[L.length - 1].made); while (n < td) n = M4.nextWd(n); return n; })() : null, hist: done.slice().reverse(), tot, at: v.at || null });
     } catch (e) { send(req, res, { error: e.message }, 502); } return true; }
   if (p === '/movers') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(MOVERS_PAGE); return true; }
   if (p === '/api/movers') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');

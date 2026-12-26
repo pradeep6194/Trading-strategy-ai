@@ -10,11 +10,14 @@ export const M40 = { top: 20, thr: 4, thr3: 3, win: [1, 9], keep: 90 };   // slo
 export const CAL = [
   { to: 5, p4: 3.2, up4: 1.5, p3: 9.1 }, { to: 10, p4: 2.3, up4: 1.6, p3: 5.6 }, { to: 20, p4: 0.85, up4: 0.54, p3: 3.4 },
   { to: 50, p4: 0.74, up4: 0.44, p3: 2.3 }, { to: 999, p4: 0.18, up4: 0.10, p3: 0.65 }];
+// #1 ka 3%+ (09:20-10:00): aam din ~14%; jis din #1 ka range andaza >= 5.25% (purane din ka top 20%, ~hafte mein 1) ~27-33% (dev 27 din 33%, test 22 din 27%). m40b.py
+export const STRONG = { rng: 5.25, p3: 30, p3norm: 14 };
 export const BASE = { p4: 0.4, up4: 0.24, p3: 1.32, perDay: 0.9, top20AnyDay: 29 };
 export const M40_NOTE = [
   'Pattern: pehli 5-min candle (09:15-09:20) chhod kar, 09:20 ke bhav se 10:00 tak kisi bhi taraf 4% ya zyada (high ya low tak).',
   'Aisi chaal bahut kam hoti hai: purane 1 saal mein sab F&O stocks mein sirf 0.4% stock-din (roz avg ~1 stock).',
   'List ke rank 1-5 mein ~3.2%, 6-10 mein ~2.3%, 11-20 mein ~0.9%. Top 20 mein kam se kam ek stock aisa sirf ~29% din hua.',
+  'Number 1 stock ka 3%+ aam din ~14% hota hai. Jis din #1 ka range andaza 5.25% ya zyada ho (hafte mein ~1 din), purane data mein ~27-33% raha (chhota sample).',
   'Disha nahi batata: upar aur neeche lagbhag barabar. Badi chaal ka chance = munafa nahi. Sirf jaankari, koi order nahi.'];
 const r2 = (x) => Math.round(x * 100) / 100;
 const cal = (rk) => CAL.find((c) => rk <= c.to);
