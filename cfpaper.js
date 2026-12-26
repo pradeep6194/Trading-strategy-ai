@@ -137,5 +137,20 @@ async function ensureCard(sb, CF, NAME, RULES, BT, sync = false) {
     ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),
     updated_at: new Date().toISOString() }], 'id');
 }
+// Sirf dekhna (kuch likhta nahi): node cfpaper.js picks 2026-12-24 -> us din ke dono records ke picks log mein
+async function showPicks(d) {
+  const { sb } = await import('./sb.js'), U = await import('./upstox.js');
+  const uni = (await sb.select('lab_kv', 'select=v&k=eq.flow_universe'))?.[0]?.v?.list || [], items = [];
+  const istDay = (ms) => new Date(ms + 19800e3).toISOString().slice(0, 10);
+  for (const x of uni) { try {
+    const dl = (await U.daily(x.eq, new Date(Date.parse(d) - 60 * 864e5).toISOString().slice(0, 10), d)).map((k) => [k.d, k.h, k.l, k.c]).filter((k) => k[0] < d);
+    const c5 = ((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(x.eq)}/minutes/5/${d}/${d}`)).data?.candles || [])
+      .map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => istDay(k[0]) === d).sort((a, b) => a[0] - b[0]);
+    if (c5.length) items.push({ s: x.s, c5, dl }); } catch (e) { if (/401/.test(e.message)) throw e; } }
+  console.log(d, 'stocks', items.length); const by = new Map(items.map((x) => [x.s, x]));
+  for (const [P, nm] of [[CF, '10 stock'], [CF1, 'roz 1 trade']]) {
+    for (const p of picks(items, P).picks) { const it = by.get(p.s), b = slots(it.c5), pc = it.dl[it.dl.length - 1]?.[3];
+      console.log(`PICK ${nm} | ${p.s} | 15:00-15:30 ${r2((b[P.inI][3] / b[P.sigI][0] - 1) * 100)}% | ATR ${p.atr}% | 15:29 ${p.entry} | din ${pc ? r2((p.entry / pc - 1) * 100) : '?'}% | open ${b[0]?.[0]}`); } }
+}
 async function runAll() { await run(CF, CF_NAME, CF_RULES, CBT); await run(CF1, CF1_NAME, CF1_RULES, CBT1); }
-if (process.argv[1]?.split('/').pop() === 'cfpaper.js') { runAll().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
+if (process.argv[1]?.split('/').pop() === 'cfpaper.js') { (process.argv[2] === 'picks' ? showPicks(process.argv[3]) : runAll()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
