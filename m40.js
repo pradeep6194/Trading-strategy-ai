@@ -2,10 +2,11 @@
 // (pehli 5-min candle chhod kar) 09:20 ke bhav se kisi bhi taraf 4%+ jaane ka chance sabse zyada hai. Sirf jaankari, koi order nahi.
 // Score: movers.js ka 09:15 andaza, gap 0 maan kar (pichhle 20+ din ki roz ki candles: ATR, kal ki range, 5 din, 20 din high/low).
 // Chance: rank ke hisaab se purane 1 saal (Dec 2025 - Dec 2026, 218 stock, 5-min) mein jo hua (edge-research/movers/m40.py).
+// Roz ~2:20 PM IST (m40.yml) aaj ke ab tak ke data se list banti hai (14:30 cut-off par purane din: #1 3%+ ~11-12% vs poore din 13-15%, top 20 mein ~18 same; early.mjs).
 // Roz ki list lab_kv 'm40' mein; agle trading din ke baad usi list ka asli nateeja jud jaata hai (hit rate page par).
 import { feats, predict } from './movers.js';
 
-export const M40 = { top: 20, thr: 4, thr3: 3, win: [1, 9], keep: 90 };   // slots 1..8 = 09:20-10:00
+export const M40 = { top: 20, thr: 4, thr3: 3, win: [1, 9], keep: 90, cutMin: 855 };   // 855 = 14:15 IST: is ke baad aaj ka ab tak ka candle (h/l/abhi ka bhav) jud jaata hai   // slots 1..8 = 09:20-10:00
 // purana nateeja (rank bucket -> % stock-din): 4%+ kisi taraf, sirf upar 4%+, 3%+ kisi taraf
 export const CAL = [
   { to: 5, p4: 3.2, up4: 1.5, p3: 9.1 }, { to: 10, p4: 2.3, up4: 1.6, p3: 5.6 }, { to: 20, p4: 0.85, up4: 0.54, p3: 3.4 },
@@ -76,7 +77,7 @@ async function run() {
   for (const x of uni) {
     try {
       let dl = (await U.daily(x.eq, from, today)).map((k) => [k.d, k.h, k.l, k.c]);
-      if (nowMin < 935) dl = dl.filter((k) => k[0] < today);   // din chal raha hai: aaj ka adhoora candle nahi
+      if (nowMin < M40.cutMin) dl = dl.filter((k) => k[0] < today);   // 2:15 PM se pehle: aaj ka adhoora candle nahi (Pradeep 26 Dec: list 3 baje se pehle chahiye)
       else if (![0, 6].includes(new Date(today + 'T12:00:00Z').getUTCDay()) && !dl.some((k) => k[0] === today)) { try { const j = await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(x.eq)}/days/1`); const c = j.data?.candles?.[0]; if (c && c[0].slice(0, 10) === today) dl.push([today, c[2], c[3], c[4]]); } catch {} }
       if (dl.length) { const ld = dl[dl.length - 1][0]; if (ld > last) last = ld; }
       items.push({ s: x.s, dl });
@@ -84,7 +85,8 @@ async function run() {
   }
   const made = last, ok = items.filter((x) => x.dl.length && x.dl[x.dl.length - 1][0] === made);
   if (made && ok.length >= 100 && !kv.lists.some((L) => L.made === made)) {
-    kv.lists.push({ made, at: new Date().toISOString(), rows: score(ok, made) }); console.log('nayi list', made, kv.lists[kv.lists.length - 1].rows.map((r) => r.s).join(','));
+    const cut = made === today && nowMin < 935 ? `${String(Math.floor(nowMin / 60)).padStart(2, '0')}:${String(nowMin % 60).padStart(2, '0')}` : '15:30';
+    kv.lists.push({ made, cut, at: new Date().toISOString(), rows: score(ok, made) }); console.log('nayi list', made, kv.lists[kv.lists.length - 1].rows.map((r) => r.s).join(','));
   } else console.log('list pehle se / data kam', made, ok.length);
   await save();
 }

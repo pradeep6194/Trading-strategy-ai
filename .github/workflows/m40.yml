@@ -1,6 +1,8 @@
-# Pehle 40 min list (m40.js) haath se chalane ke liye. Roz ka run mvpaper.yml mein hai (3:45 PM IST + 7 PM IST).
-name: m40 list (manual)
+# Pehle 40 min list (m40.js): roz 2:20 PM IST (agle din ki list 3 baje se pehle, Pradeep 26 Dec). mvpaper.yml 3:45 PM / 7 PM par bhi chalta hai (list pehle se ho to wahi rehti hai).
+name: m40 list (2:20 PM)
 on:
+  schedule:
+    - cron: '50 8 * * 1-5'   # 14:20 IST
   workflow_dispatch:
 jobs:
   run:
