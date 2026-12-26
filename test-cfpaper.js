@@ -1,0 +1,20 @@
+// test-cfpaper.js — cfpaper.js (PAPER ONLY "Close-fade · raat bhar")
+const F = await import('./cfpaper.js'), M = await import('./mvpaper.js'), V = await import('./fade5paper.js');
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const dl = Array.from({ length: 25 }, (_, i) => [`2026-11-${String(i + 1).padStart(2, '0')}`, 102, 98, 100]);
+ok(Math.abs(F.atr20(dl, [102, 98, 100]) - 4) < 1e-9, 'atr20: har din range 4 -> 4%');
+ok(F.atr20(dl.slice(0, 10), [102, 98, 100]) === null, 'atr20: 21 din se kam -> null');
+const t0 = Date.parse('2026-12-28T09:15:00+05:30'), mk = (last) => Array.from({ length: 75 }, (_, i) => [t0 + i * 300e3, 100, 101, 99, i === 74 ? last : 100, 1000]);
+const s = F.signal(M.slots(mk(98)), dl);
+const a = (19 * 4 + 2 / 98 * 100) / 20; ok(s && Math.abs(s.atr - a) < 1e-9 && Math.abs(s.sig - (-2 / a)) < 1e-9 && s.entry === 98, 'signal: 15:00 open 100 -> 15:25 close 98, ATR (aaj shamil)');
+const c5 = mk(98); c5.splice(69, 1); ok(F.signal(M.slots(c5), dl) === null, 'signal: 15:00 candle nahi -> null');
+const items = Array.from({ length: 40 }, (_, i) => ({ s: 'S' + i, c5: mk(100 - i * 0.05), dl }));
+const P = F.picks(items); ok(P.n === 40 && P.picks.length === 2 && P.picks[0].s === 'S39' && P.picks[1].s === 'S38', 'picks: sabse zyada gire 5% (40 mein 2)');
+const t = F.trade({ entry: 500, s: 'X' }, 505); const q = Math.floor(100000 / 500);
+ok(t.q === q && Math.abs(t.gross - 5 * q) < 0.01 && t.cost > 0 && Math.abs(t.net - (t.gross - t.cost)) < 0.02, 'trade: long, qty ~1 lakh, kharcha');
+const c = F.futCost(500, 505, 200), bps = c / 100000 * 1e4; ok(bps > 15 && bps < 19, 'futCost: ~17 bps round trip on Rs 1 lakh (' + bps.toFixed(1) + ')');
+ok(F.trade({ entry: 500 }, 300).skip, 'trade: 20%+ farak -> skip (corporate action)');
+ok(F.trade({ entry: 500 }, null) === null, 'trade: open nahi -> null');
+ok(F.CF.id === 'cf_fade30' && F.CF.start === '2026-12-28' && F.CF.end === '2027-01-28' && F.CF.q === 0.05, 'trial dates / id');
+ok(M.MVP.id === 'mv_vwaprev' && V.FP.id === 'mv_fade5' && V.FP.start === '2026-12-26', 'purane trial nahi badle');
+console.log(`test-cfpaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
