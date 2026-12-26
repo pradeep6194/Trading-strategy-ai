@@ -433,7 +433,10 @@ async function paper() {
     console.log(r.id, stage, m.n);
   }
 }
+// Jaanch (kuch nahi likhta): asli data par apne seeds ki raftaar aur kitni families screen paas karti.
+async function selfcheck() { const D = await load({ years: DISC_YEARS }), S = { cursor: +process.env.SELF_AT || 0 }, t0 = Date.now(), k = selfScreen(D, S, t0 + (+process.env.SELF_SEC || 180) * 1e3);
+  const top = Object.entries(S.best || {}).sort((a, b) => b[1].t - a[1].t).slice(0, 5); console.log('selfcheck:', k, 'specs', Math.round((Date.now() - t0) / 1e3) + 's,', Object.keys(S.best || {}).length, 'families screen paas; top:', top.map(([f, b]) => f + ' t' + b.t + ' n' + b.n).join(' | ')); }
 if (process.argv[1]?.split('/').pop() === 'agent.js') {
-  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { run, paper, memory }[cmd];
+  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { run, paper, memory, selfcheck }[cmd];
   if (!F) console.log('usage: node agent.js run|paper|memory'); else { await tracked('agent_' + cmd, F); process.exit(0); }
 }

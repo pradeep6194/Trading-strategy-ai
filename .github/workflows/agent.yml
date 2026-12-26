@@ -16,6 +16,10 @@ on:
         description: "kitne minute (default 25)"
         required: false
         default: "25"
+      selfcheck:
+        description: "sirf apne seeds ki jaanch (kuch nahi likhta): yes"
+        required: false
+        default: "no"
 
 concurrency:
   group: agent-${{ github.ref }}
@@ -48,8 +52,12 @@ jobs:
           key: stockdata-${{ steps.dt.outputs.d }}
           restore-keys: stockdata-
       # Memory (memory.js): paper trades + tested ideas ka hisaab, round se pehle. Fail ho to bhi round chale.
+      - run: node agent.js selfcheck
+        if: github.event.inputs.selfcheck == 'yes'
       - run: node agent.js memory
+        if: github.event.inputs.selfcheck != 'yes'
         continue-on-error: true
       - run: node agent.js run
+        if: github.event.inputs.selfcheck != 'yes'
       - run: node agent.js paper
-        if: always()
+        if: always() && github.event.inputs.selfcheck != 'yes'
