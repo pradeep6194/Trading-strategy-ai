@@ -66,10 +66,15 @@ async function run() {
     }
     if (items.length < 100) { console.log(d, 'chhutti / data nahi (' + items.length + ' stocks)'); if (items.length === 0 && d < today) kv.done[d] = { holiday: true }; continue; }
     const R = dayFade(items, d);
+    // selective filter (intra.js selpaper) ke liye 09:30 ka context: breadth (09:25 candle close > kal ka close) aur Nifty. Purane trial par koi asar nahi.
+    let ctx = null; try { const pc = (it) => it.dl[it.dl.length - 1]?.[3], c925 = (it) => it.c5.find((k) => istMin(k[0]) === 565)?.[4];
+      const ok = items.filter((it) => pc(it) > 0 && c925(it) > 0), up = ok.filter((it) => c925(it) > pc(it)).length;
+      const n5 = await h5('NSE_INDEX|Nifty 50', d), nd = (await U.daily('NSE_INDEX|Nifty 50', new Date(Date.parse(d) - 12 * 864e5).toISOString().slice(0, 10), d)).filter((k) => k.d < d);
+      ctx = { up, n0: ok.length, ni: n5.find((k) => istMin(k[0]) === 565)?.[4] ?? null, np: nd[nd.length - 1]?.c ?? null }; } catch (e) { console.log('ctx nahi:', e.message); }
     const rows = R.trades.map((t) => ({ key: `${FP.id}|${t.s}|${d}`, strategy_id: FP.id, symbol: t.s, entry_at: d, exit_at: d, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
       reason: `${t.side} · 5 din ${t.r5 > 0 ? '+' : ''}${t.r5}% · entry 09:30 · 15:15 band`, source: 'paper' }));
     if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-    kv.done[d] = { top: R.top, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), miss };
+    kv.done[d] = { top: R.top, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), miss, ctx };
     console.log(d, 'trades', rows.length, 'net', kv.done[d].net);
     await sb.upsert('lab_kv', [{ k: 'mv_fade5', v: { ...kv, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], 'k');
   }

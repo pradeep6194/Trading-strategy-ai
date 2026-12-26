@@ -1,7 +1,7 @@
 // Intraday research agent (intra.js) ki jaanch: PICK replay mein look-ahead nahi, 5-min candles sahi, live formula hi chalta hai,
 // untouched window ke din kabhi ginti mein nahi, lessons ka clustered t, history search ka screen/validate, paper ka lock ek hi baar.
 import assert from 'node:assert/strict';
-import { mvDay, c5Of, SEL_GROUPS, selectGroup, selectCore, fitRidge, featVec, lessonsCore, promote, promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
+import { predictWith, selKeep, fadeRec, mvDay, c5Of, SEL_GROUPS, selectGroup, selectCore, fitRidge, featVec, lessonsCore, promote, promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
 import { analyze, rankAll } from './flow.js';
 import { CONDS } from './memory.js';
 import { rng } from './stats.js';
@@ -176,6 +176,14 @@ t('VWAP palat / 5 din ulta: unke apne niyam purane din par, record mein context'
   assert.ok(all.some((t) => t.g === 'mv_vwaprev'), 'VWAP palat trades ' + all.length);
   for (const t of all) { assert.ok(SEL_GROUPS.includes(t.g)); assert.ok(Number.isFinite(t.out)); assert.ok(t.c.min >= 570 && t.c.min <= 660, 'entry ' + t.c.min); assert.ok(t.c.rk >= 1); }
   const c5 = c5Of('2025-01-02', fakeDay(1, 2).S.S0); assert.equal(c5.length, 75);
+});
+t('frozen model: save kiya model wahi andaza deta, fadeRec ka context history jaisa', () => {
+  const H = selHist({}), r = selectGroup(H); assert.ok(r.model && r.model.beta.length === featVec(H[0]).length);
+  const M = fitRidge(H.filter((t) => t.d < r.cut).map(featVec), H.filter((t) => t.d < r.cut).map((t) => t.out));
+  for (const t of H.slice(0, 50)) assert.ok(Math.abs(predictWith(r.model, featVec(t)) - M.predict(featVec(t))) < 1e-9);
+  const frozen = JSON.parse(JSON.stringify(r.model)); assert.equal(selKeep(frozen, H[3]), predictWith(r.model, featVec(H[3])) >= r.model.th);
+  const rec = fadeRec({ entry_at: '2026-12-29', symbol: 'ABC', entry: 110, reason: 'short · 5 din +9%' }, { up: 30, n0: 200, ni: 23100, np: 23000 }, 100, ['X', 'ABC'], { vix: 14 });
+  assert.equal(rec.side, -1); assert.equal(rec.c.day, -10); assert.equal(rec.c.br, 85); assert.ok(Math.abs(rec.c.ipct + 0.43) < 0.01); assert.equal(rec.c.rk, 2); assert.equal(rec.c.min, 570); assert.equal(featVec(rec).length, r.model.beta.length);
 });
 const { intraSteer } = await import('./agent.js');
 t('kadi 1: sirf saabit (confirmed / 60-40 + paper saath) daily haalatein agent ke idea-type ko aage karti hain', () => {

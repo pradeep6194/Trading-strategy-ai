@@ -36,3 +36,19 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      # Filter wala alag paper record (Pradeep 26 Dec "Haan, shuru karo"): mv_fade5 ke trades mein se jo selective filter rakhta (intra.js selpaper)
+      - name: Restore stock data cache (daily features, sirf padhna)
+        if: always()
+        uses: actions/cache/restore@v4
+        with:
+          path: stockdata
+          key: stockdata-mv-${{ github.run_id }}
+          restore-keys: stockdata-
+      - name: Run fade5 + selective filter
+        if: always()
+        run: node intra.js selpaper
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}

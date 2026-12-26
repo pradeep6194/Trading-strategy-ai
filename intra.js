@@ -260,6 +260,7 @@ export function fitRidge(X, y, lambda = SEL.lambda) {
   const beta = M.map((r, j) => r[p] / (r[j] || 1e-12));
   return { mu, sdv, beta, ym, predict: (r) => { const z = Z(r); let s = ym; for (let j = 0; j < p; j++) s += beta[j] * z[j]; return s; } };
 }
+export function predictWith(m, r) { let y = m.ym; for (let j = 0; j < m.beta.length; j++) { const v = r[j]; y += m.beta[j] * (Number.isFinite(v) && m.sdv[j] > 0 ? (v - m.mu[j]) / m.sdv[j] : 0); } return y; }
 const qtl = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(q * s.length)))] : NaN; };
 export function selectGroup(T, paper = [], lock = null, now = new Date().toISOString()) {
   const days = [...new Set(T.map((t) => t.d))].sort(), cut = days[Math.floor(days.length * INTRA.screenShare)];
@@ -275,10 +276,12 @@ export function selectGroup(T, paper = [], lock = null, now = new Date().toISOSt
   const top = M.beta.map((b, j) => ({ f: FNAMES[j], b: r2(b) })).filter((x) => Math.abs(x.b) >= 0.005).sort((a, b) => Math.abs(b.b) - Math.abs(a.b)).slice(0, 6);
   let L = lock;
   if (ok && !L) { const P = paper.filter(keep), pm = meanT(P), pb = meanT(paper); if (P.length >= MEM.minN) L = { at: now, n: pm.n, mean: pm.mean, base: pb.mean, baseN: pb.n, holds: pm.mean > 0 && pm.mean > pb.mean }; }
-  return { ok, cut, trainFrom: days[0], valFrom: cut, valTo: days[days.length - 1], keepPct: Math.round(pick.k * 100), inner, base: { ...base, perMonth: r2(va.length / vMonths) }, kept: { ...kept, perMonth, win }, top, lock: L };
+  return { ok, model: { mu: M.mu, sdv: M.sdv, beta: M.beta, ym: M.ym, th }, cut, trainFrom: days[0], valFrom: cut, valTo: days[days.length - 1], keepPct: Math.round(pick.k * 100), inner, base: { ...base, perMonth: r2(va.length / vMonths) }, kept: { ...kept, perMonth, win }, top, lock: L };
 }
 // Har strategy jiska purana replay hai. Level strategies (lvl_*) ka nahi: unke niyam bhaari order / option flow par hain jo purane din ke nahi milte.
 export const SEL_GROUPS = ['PICK-BULLISH', 'PICK-BEARISH', 'mv_vwaprev', 'mv_fade5'];
+// Paper trial sirf Pradeep ki haan par (26 Dec: "Haan, shuru karo" filter wale 5 din ulta ke liye). Purana trial (mv_fade5) waisa hi.
+export const SEL_PAPER = { mv_fade5: { id: 'mv_fade5_sel', start: '2026-12-26', end: '2027-01-26', name: 'Aaj chalenge top 20 · 5 din ka ulta + selective filter · F&O stocks' } };
 export function selectCore(hist, flowT, locks = {}, U, now) {
   const out = {}, L = { ...locks };
   for (const g of SEL_GROUPS) {
@@ -395,6 +398,11 @@ async function lessons() {
   const labT = memT.filter((t) => t.src === 'lab' && /^Paper · mv_/.test(t.g)).map((t) => ({ ...t, g: t.g.replace('Paper · ', '') }));
   let S = null; try { S = selectCore([...hist, ...mvh], [...flowT, ...labT], st.selLocks || {}, U); } catch (e) { console.log('selective: fail', e.message); }
   await kvSet(sb, 'intra_state', { locks: C.locks, selLocks: S?.locks || st.selLocks || {}, at: new Date().toISOString() });
+  if (S) { // jahan Pradeep ne paper trial ki haan kahi (SEL_PAPER) aur pass hua: model pehli baar freeze, phir kabhi nahi badalta
+    const FZ = (await kvGet(sb, 'sel_frozen')) || {}; let ch = false;
+    for (const g of Object.keys(SEL_PAPER)) { const r = S.groups[g]; if (r?.ok && !FZ[g]) { FZ[g] = { at: new Date().toISOString(), model: r.model, keepPct: r.keepPct, cut: r.cut, valTo: r.valTo, val: r.kept, base: r.base, top: r.top }; ch = true; } }
+    if (ch) await kvSet(sb, 'sel_frozen', FZ);
+    for (const r of Object.values(S.groups)) delete r.model; }
   if (S) { await kvSet(sb, 'intra_select', { at: new Date().toISOString(), U, groups: S.groups }); for (const [g, r] of Object.entries(S.groups)) console.log('selective', g, r.ok ? 'PASS' : 'fail', r.keepPct + '% rakhe; validation base', r.base?.mean, 'R ->', r.kept?.mean, 'R t', r.kept?.t, r.kept?.perMonth, '/mahina', r.lock ? 'paper ' + r.lock.mean + 'R' : ''); }
   const promo = await promote(sb, promoteCheck({ check: A, search: B }, hist, F, U), flowT, F);
   await kvSet(sb, 'intra_lessons', { at: new Date().toISOString(), ver: INTRA.ver, U, from: days[0], to: days[days.length - 1], days: days.length, trades: hist.length,
@@ -432,7 +440,38 @@ export async function promote(sb, cands, flowT, FEAT) {
   }
   return res;
 }
+// Filter wala paper record: base trial (mv_fade5) ke apne paper trades + us din ka context (fade5paper.js kv.done[d].ctx),
+// frozen model (sel_frozen) se jo rakhne layak wahi. Naya order/engine nahi, sirf PAPER.
+export function selKeep(m, rec) { return predictWith(m, featVec(rec)) >= m.th; }
+export function fadeRec(row, ctx, dlPrev, top, fv) {
+  const side = /^short/.test(row.reason || '') ? -1 : 1, pc = dlPrev, e = +row.entry, rk = top ? top.indexOf(row.symbol) + 1 : 0;
+  return { d: row.entry_at, sym: row.symbol, side, g: 'mv_fade5', fv, c: { min: 570, day: pc > 0 ? r2((e / pc - 1) * 100 * side) : null, ipct: ctx?.np > 0 && ctx?.ni ? r2((ctx.ni / ctx.np - 1) * 100 * side) : null,
+    br: ctx?.n0 ? r2(((side > 0 ? ctx.up : ctx.n0 - ctx.up) / ctx.n0) * 100) : null, rk: rk || null, vwap: null, churn: null, stopPct: null, pcr: null } };
+}
+async function selpaper() {
+  const { sb } = await import('./sb.js'), { FEAT, tradeFeatures } = await import('./agent.js'), { load } = await import('./data.js'), { summary } = await import('./mvpaper.js'), { liveCheck } = await import('./live.js');
+  const FZ = (await kvGet(sb, 'sel_frozen')) || {}, P = SEL_PAPER.mv_fade5, F = FZ.mv_fade5;
+  if (!F) return console.log('selpaper: mv_fade5 ka frozen model nahi (pehle intra lessons chalna chahiye)');
+  const kv = (await kvGet(sb, 'mv_fade5')) || { done: {} }, rows = await sb.select('lab_trades', `strategy_id=eq.mv_fade5&source=eq.paper&entry_at=gte.${P.start}&select=*&order=entry_at.asc`);
+  const D = rows.length ? await load({ years: 2 }) : null, keep = [];
+  for (const r of rows) {
+    const x = D.S[r.symbol]; let i = D.cal.findIndex((d) => d >= r.entry_at); if (i < 0) i = D.cal.length; const pc = x && i > 0 ? x.c[i - 1] : null;
+    const rec = fadeRec(r, kv.done?.[r.entry_at]?.ctx, pc, kv.done?.[r.entry_at]?.top, tradeFeatures(D, { d: r.entry_at, sym: r.symbol }));
+    if (selKeep(F.model, rec)) keep.push(r);
+  }
+  if (keep.length) await sb.upsert('lab_trades', keep.map((r) => ({ ...r, key: `${P.id}|${r.symbol}|${r.entry_at}`, strategy_id: P.id, reason: r.reason + ' · filter: rakha' })), 'key');
+  const sm = summary(keep.map((r) => ({ d: r.entry_at, net: +r.net }))), bps = keep.map((r) => (+r.net / (+r.entry * +r.qty)) * 1e4), lc = liveCheck(bps, { mean: F.val.mean, dd: 0 }, 0);
+  const today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
+  await sb.upsert('lab_strategies', [{ id: P.id, name: P.name, stage: lc.pause ? 'paused' : 'paper', frozen_at: P.start,
+    hypothesis: `"5 din ka ulta" (mv_fade5) ke wahi paper trades, par sirf wo jo selective filter rakhta (entry ke waqt ke context se; ${F.keepPct}% rakhne wala, ${F.cut} se pehle ke din par seekha, model ${String(F.at).slice(0, 10)} ko freeze).`,
+    params: { manual: true, base: 'mv_fade5', filter: 'ridge', keepPct: F.keepPct, top: F.top, start: P.start, end: P.end, rules: ['Base: mv_fade5 ke saare niyam (09:30 entry, 15:15 band, top 20, 5 din 8.71%+).', `Filter: entry ke waqt ke 33 context (VIX, sector, range, volume, breadth, ...) se model; sirf top ${F.keepPct}% andaze wale trade.`, 'PAPER ONLY. Koi asli order nahi.'] },
+    verdict: `PAPER ONLY · ${P.start} se ${P.end}${today > P.end ? ' (KHATAM)' : ''} · purane data par (${F.cut} - ${F.valTo}) ${F.val.n} trades avg +${F.val.mean} bps kharche ke baad, t ${F.val.t}; base ke saare trades ${F.base.mean} bps.${lc.pause ? ' Paper fail: ' + lc.why : ''}`,
+    checks: [{ id: 'val', label: 'Purana data (filter train ke baad wale din, ek baar): avg > 0 kharche ke baad, t ≥ 2, 10+/mahina', ok: true, value: `${F.val.n} trades · ${F.val.mean} bps · t ${F.val.t} · ${F.val.perMonth}/mahina` }],
+    wf: { n: F.val.n, netBps: F.val.mean, win: F.val.win },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, ddRs: sm.ddRs, curve: sm.curve, live: lc, of: rows.length }, updated_at: new Date().toISOString() }], 'id');
+  console.log('selpaper:', rows.length, 'base trades,', keep.length, 'filter ne rakhe, net', sm.net);
+}
 if (process.argv[1]?.split('/').pop() === 'intra.js') {
-  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { fetch: fetchAll, replay: replayAll, lessons }[cmd];
-  if (!F) console.log('usage: node intra.js fetch|replay|lessons'); else { await tracked('intra_' + cmd, F); process.exit(0); }
+  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { fetch: fetchAll, replay: replayAll, lessons, selpaper }[cmd];
+  if (!F) console.log('usage: node intra.js fetch|replay|lessons|selpaper'); else { await tracked('intra_' + cmd, F); process.exit(0); }
 }
