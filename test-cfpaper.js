@@ -15,6 +15,10 @@ ok(t.q === q && Math.abs(t.gross - 5 * q) < 0.01 && t.cost > 0 && Math.abs(t.net
 const c = F.futCost(500, 505, 200), bps = c / 100000 * 1e4; ok(bps > 15 && bps < 19, 'futCost: ~17 bps round trip on Rs 1 lakh (' + bps.toFixed(1) + ')');
 ok(F.trade({ entry: 500 }, 300).skip, 'trade: 20%+ farak -> skip (corporate action)');
 ok(F.trade({ entry: 500 }, null) === null, 'trade: open nahi -> null');
+const P1 = F.picks(items, F.CF1); ok(P1.picks.length === 1 && P1.picks[0].s === 'S39' && Math.abs(P1.picks[0].sig - (-1.95)) < 0.01, 'CF1: roz 1 pick, % mein sabse zyada gira');
+const lowAtr = { s: 'Q', c5: mk(99.5), dl: Array.from({ length: 25 }, (_, i) => [dl[i][0], 100.2, 99.8, 100]) };
+ok(F.picks([lowAtr, items[39]], F.CF).picks[0].s === 'Q' && F.picks([lowAtr, items[39]], F.CF1).picks[0].s === 'S39', 'CF ATR se, CF1 % se rank karta hai');
+ok(F.CF1.id === 'cf_fade30_one' && F.CF1.k === 1 && F.CF1.start === F.CF.start, 'CF1 id / dates');
 ok(F.CF.id === 'cf_fade30' && F.CF.start === '2026-12-28' && F.CF.end === '2027-01-28' && F.CF.q === 0.05, 'trial dates / id');
 ok(M.MVP.id === 'mv_vwaprev' && V.FP.id === 'mv_fade5' && V.FP.start === '2026-12-26', 'purane trial nahi badle');
 console.log(`test-cfpaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
