@@ -269,6 +269,39 @@ export function lockboxSel(D, sp, sel) {
   return { ok, L, T, ld: diagnose(D, sp, T, lb, N) };
 }
 
+// ───────────── Apne seeds (26 Dec, Pradeep: "agent khali nahi bethe") ─────────────
+// Discovery cycle ruki ho aur uski saari families dekh li hon, to agent khud nayi families banata hai: discovery ka 1 block + agent ka 1 FEAT
+// block (VIX, sector, results ka mausam, event din, RSI...) x tay values x tay exits. Sirf SCREEN period par chhaanta hai (koi validation
+// look nahi); har family ka best spec seed. Uske baad wahi idea -> review -> validation (har test ek look, bar sakht) -> untouched ek baar.
+const SELF_KEYS = Object.keys(PV).filter(k => !k.startsWith('ag_')).sort(), SELF_EXL = [];
+for (const a of EX.stopATR) for (const b of EX.targetATR) for (const h of EX.hold) SELF_EXL.push({ stopATR: a, targetATR: b, hold: h });
+// Pidhiyan (cursor ek hi): g1 = 1 discovery block + 1 agent block; g2 = 2 discovery + 1 agent; g3 = 1 discovery + 2 agent (alag features).
+// Discovery ne sirf discovery blocks ke 2/3 ke jode dekhe the, isliye inme se koi family uski nahi.
+const SELF_COMBOS = []; { let off = 0; const FK = Object.keys(FEAT), add = (ks, gen) => { const size = ks.reduce((p, k) => p * PV[k].length, 1) * SELF_EXL.length; SELF_COMBOS.push({ ks, gen, off, size }); off += size; };
+  for (const f of FK) register(blockKey(f, 'lt')), register(blockKey(f, 'gt'));
+  const AG = FK.flatMap(f => ['lt', 'gt'].map(op => blockKey(f, op)));
+  for (const k of SELF_KEYS) for (const g of AG) add([k, g], 1);
+  for (let i = 0; i < SELF_KEYS.length; i++) for (let j = i + 1; j < SELF_KEYS.length; j++) for (const g of AG) add([SELF_KEYS[i], SELF_KEYS[j], g], 2);
+  for (const k of SELF_KEYS) for (let i = 0; i < AG.length; i++) for (let j = i + 1; j < AG.length; j++) if (AG[i].split('_')[1] !== AG[j].split('_')[1]) add([k, AG[i], AG[j]], 3); }
+export const SELF_SPACE = SELF_COMBOS.reduce((x, c) => x + c.size, 0), SELF_VER = 'g1';
+export function selfSpecAt(idx) {
+  let lo = 0, hi = SELF_COMBOS.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (SELF_COMBOS[m].off <= idx) lo = m; else hi = m - 1; }
+  const C = SELF_COMBOS[lo]; let r = idx - C.off; const exit = SELF_EXL[r % SELF_EXL.length]; r = Math.floor(r / SELF_EXL.length);
+  const atoms = C.ks.map(k => { const v = PV[k][r % PV[k].length]; r = Math.floor(r / PV[k].length); return { k, v }; });
+  return { atoms: atoms.sort((a, b) => (a.k < b.k ? -1 : 1)), exit };
+}
+export const selfGenAt = idx => { let lo = 0, hi = SELF_COMBOS.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (SELF_COMBOS[m].off <= idx) lo = m; else hi = m - 1; } return SELF_COMBOS[lo].gen; };
+export const SELF_FAMS = SELF_COMBOS.length;
+export function selfScreen(D, S, until, max = Infinity) {
+  const best = S.best ||= {}; let c = S.cursor || 0, n = 0;
+  while (c < SELF_SPACE && n < max && Date.now() < until) { const sp = selfSpecAt(c), m = screenM(D, sp);
+    if (screenOk(m) && m.k >= CFG.minWeeks) { const f = famOf(sp), b = best[f]; if (!b || m.t > b.t) best[f] = { i: c, t: r1(m.t), n: m.n, k: m.k }; }
+    c++; n++; }
+  S.cursor = c; return n;
+}
+// state chhota rakho: jo seed ho chuke hata do, baaki mein sirf sabse achhe 3000
+export function selfPrune(S, seeded) { const sd = new Set(seeded); const e = Object.entries(S.best || {}).filter(([f]) => !sd.has(f)).sort((a, b) => b[1].t - a[1].t).slice(0, 3000); S.best = Object.fromEntries(e); return S; }
+
 const kvGet = async k => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, kvSet = (k, v) => sb.upsert('lab_kv', [{ k, v }], 'k');
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 async function run() {
@@ -281,9 +314,15 @@ async function run() {
   if (st.cycle !== ds.ver) st = { cycle: ds.ver, seeded: [], rounds: st.rounds || 0, looks: st.looks || 0, tested: st.tested || [] };
   if (st.ideaVer !== IDEA_VER) st = { ...st, seeded: [], ideaVer: IDEA_VER }; // naye idea-type: saare seeds dobara (tested wale ideas chhoot jaate hain)
   // Seeds: screen t se upar se, par kam trades wali families pehle hi chhodo (stored n). Kam hafton wali (ek-do events) propose() chhodta hai, ginti mein nahi.
-  const seeds = Object.entries(ds.best).filter(([f, b]) => !st.seeded.includes(f) && b.n >= AGENT.minSeedTrades).sort((a, b) => b[1].t - a[1].t);
-  if (!seeds.length) { await kvSet('agent_state', { ...st, at: new Date().toISOString(), idle: 'is cycle ki saari families dekh li' }); return console.log('saare seeds ho gaye'); }
+  let seeds = Object.entries(ds.best).filter(([f, b]) => !st.seeded.includes(f) && b.n >= AGENT.minSeedTrades).sort((a, b) => b[1].t - a[1].t);
   const D = await load({ years: DISC_YEARS }), { N, lb } = span(D), R = rng(17), t0 = Date.now(), budget = (+process.env.BUDGET_MIN || 25) * 6e4;
+  if (!seeds.length) { // cycle ki families khatam: apne seeds (screen period par hi chhaante, koi look nahi)
+    if (!st.self || st.self.ver !== SELF_VER) st.self = { ver: SELF_VER, cursor: 0, best: {} };
+    const sn = selfScreen(D, st.self, t0 + budget * 0.5), left = SELF_SPACE - st.self.cursor;
+    selfPrune(st.self, st.seeded); seeds = Object.entries(st.self.best).filter(([f, b]) => !st.seeded.includes(f) && b.n >= AGENT.minSeedTrades).sort((a, b) => b[1].t - a[1].t).map(([f, b]) => [f, { ...b, self: true }]);
+    console.log('apne seeds:', sn, 'specs screen kiye, cursor', st.self.cursor, '/', SELF_SPACE, '(' + left + ' baaki),', seeds.length, 'families taiyaar');
+    if (!seeds.length) { await kvSet('agent_state', { ...st, at: new Date().toISOString(), idle: left ? 'apne seeds screen ho rahe hain' : 'cycle aur apne seeds dono dekh liye' }); return console.log(left ? 'agle round mein aur screen' : 'saare seeds ho gaye'); }
+  }
   const log = (await kvGet('agent_log')) || [], tested = new Set(st.tested), leak = new Map(), round = ++st.rounds, now = () => new Date().toISOString();
   // Memory: pichhle saare tested ideas (validation tak; untouched din ka koi number nahi) + paper trades (sirf untouched window se pehle ke din)
   const memI = (await kvGet('agent_mem_i')) || { ideas: [] }, memT = (await kvGet('agent_mem_t')) || { trades: [] };
@@ -294,7 +333,7 @@ async function run() {
   let used = 0, thin = 0;
   for (const [fam, b] of seeds) {
     if (Date.now() - t0 > budget || used >= AGENT.seeds) break;
-    const sp = specAt(b.i), seed = { fam, sp, t: b.t, n: b.n }, P = propose(D, seed, mem), sd = { fam, atoms: atomsOf(sp), ex: exOf(sp.exit), ...P.info };
+    const sp = b.self ? selfSpecAt(b.i) : specAt(b.i), seed = { fam, sp, t: b.t, n: b.n }, P = propose(D, seed, mem), sd = { fam, atoms: atomsOf(sp), ex: exOf(sp.exit), ...P.info };
     if (P.thin) { thin++; st.seeded.push(fam); continue; }
     used++; seed.n = P.info.n; seed.t = P.info.t;
     const X = proposeExits(D, seed, mem); P.ideas = [...P.ideas, ...X.ideas].filter(i => !tested.has(hash(i.spec))); if (X.ideas.length) P.why = null;

@@ -58,7 +58,7 @@ http.createServer(async (req, res) => {
         sb.select('lab_strategies', 'id=like.agt_*&select=id,name,stage,verdict,paper'),
         import('./discover.js')
       ]);
-      const K = Object.fromEntries(kv.map(r => [r.k, r.v])), st = K.agent_state ? { ...K.agent_state, tested: undefined, seeded: (K.agent_state.seeded || []).length } : null;
+      const K = Object.fromEntries(kv.map(r => [r.k, r.v])), st = K.agent_state ? { ...K.agent_state, tested: undefined, seeded: (K.agent_state.seeded || []).length, self: K.agent_state.self ? { ver: K.agent_state.self.ver, cursor: K.agent_state.self.cursor, ready: Object.keys(K.agent_state.self.best || {}).length } : undefined } : null;
       return J(res, { cfg: K.agent_cfg || { on: false }, state: st, log: K.agent_log || [], valLooks: K.val_looks?.n ?? null, disc: ds[0] ? { ...ds[0], space: SPACE } : null, strategies, memory: K.agent_lessons || null, intra: K.intra_lessons ? { ...K.intra_lessons, select: K.intra_select || null } : null });
     }
     // Ek cycle (jaise s4, o3) mein validation tak pahunchi har family: top 40 (t se) + har stage ki ginti
