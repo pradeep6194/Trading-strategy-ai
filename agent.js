@@ -258,6 +258,12 @@ export function fitSel(D, sp) {
   const M = fitRidge(T.map(t => featD(D, t)), T.map(t => t.netBps)), th = qtl(T.map(t => M.predict(featD(D, t))), 1 - pick.k);
   return { model: { mu: M.mu, sdv: M.sdv, beta: M.beta, ym: M.ym, th }, keepPct: Math.round(pick.k * 100), inner, feats: FK };
 }
+// Selective pehle (26 Dec, Pradeep): saare trades par screen fail ho to bhi filter wala version screen par jaanchte. Filter screen ke pehle 70%
+// din par seekhta, baaki 30% screen din par rakhe trades: 30+, net>0, t>=1.5. Validation/untouched din ko nahi chhoota.
+export const SEL_SOFT = new Set(['screen', 'cost', 'plateau']);
+export function selScreen(D, sp) { const sel = fitSel(D, sp); if (!sel) return { ok: false, why: 'filter ke liye kam trades' };
+  const p = sel.inner.find(x => x.k * 100 === sel.keepPct), ok = !!p && p.n >= 30 && p.net > 0 && p.t >= 1.5;
+  return { ok, sel, inner: p, why: ok ? null : `rakhe trades screen ke aakhri hisse par t ${p?.t} · ${p?.n} trades · ${p?.net} bps` }; }
 export const selKeepT = (D, sel, T) => T.filter(t => predictWith(sel.model, featD(D, t)) >= sel.model.th);
 export function selValidate(D, sp, sel, z) {
   const { mid, lb } = span(D), T = selKeepT(D, sel, sim(D, signals(D, sp), sp.exit, mid, lb)), m = metrics(T), perMonth = r1(m.n / ((lb - mid) / 21)), port = portfolio(T);
@@ -344,13 +350,20 @@ async function run() {
       const rv = idea.kind ? reviewX(D, seed, idea, tested) : review(D, seed, idea, tested, leak), e = { id: rv.h, at: now(), cycle: ds.ver, round, seed: sd, f: idea.f, op: idea.op, v: idea.v, mem: idea.mem || null, weak: idea.weak, idea: idea.idea, rule: idea.rule, code: idea.code,
         spec: { atoms: atomsOf(idea.spec), ex: exTxt(idea.spec.exit) }, review: rv.checks, screen: rv.screen, status: 'review_fail' };
       tested.add(rv.h);
-      if (rv.ok && looks < AGENT.maxLooks) {
-        looks++; const tot = vl + st.looks + looks; // har test ek look: bar = discovery + agent ke saare looks
-        const z = Math.max(2, normInv(0.05 / tot)), r = validate(D, idea.spec, z, R), m = r.m;
-        e.val = { stage: r.stage, t: r1(m.t), n: m.n, k: m.k, net: r1(m.netBps), z: r1(z), looks: tot };
-        e.status = r.stage === 'cand' ? 'cand' : 'val_fail';
-        let sel = null, z2 = z, sv = null;
-        if (r.stage !== 'cand' && looks < AGENT.maxLooks && (sel = fitSel(D, idea.spec))) { // selective: ek aur look
+      let path = rv.ok ? 'all' : null, pre = null;
+      if (!rv.ok && rv.checks.every(c => c.ok || SEL_SOFT.has(c.id))) { // saare trades par fail: selective pehle screen par
+        pre = selScreen(D, idea.spec); e.selScreen = pre.inner ? { keepPct: pre.sel.keepPct, ...pre.inner, ok: pre.ok } : { ok: false, why: pre.why };
+        if (pre.ok) path = 'sel';
+      }
+      if (path && looks < AGENT.maxLooks) {
+        let r = null, m = null, z = 0, sel = path === 'sel' ? pre.sel : null, z2 = 0, sv = null;
+        if (path === 'all') {
+          looks++; const tot = vl + st.looks + looks; // har test ek look: bar = discovery + agent ke saare looks
+          z = Math.max(2, normInv(0.05 / tot)); r = validate(D, idea.spec, z, R); m = r.m;
+          e.val = { stage: r.stage, t: r1(m.t), n: m.n, k: m.k, net: r1(m.netBps), z: r1(z), looks: tot };
+          e.status = r.stage === 'cand' ? 'cand' : 'val_fail';
+        } else e.status = 'val_fail';
+        if ((path === 'sel' || r.stage !== 'cand') && looks < AGENT.maxLooks && (sel ||= fitSel(D, idea.spec))) { // selective: ek aur look
           looks++; const tot2 = vl + st.looks + looks; z2 = Math.max(2, normInv(0.05 / tot2)); sv = selValidate(D, idea.spec, sel, z2);
           e.sel = { keepPct: sel.keepPct, inner: sel.inner, t: r1(sv.m.t), n: sv.m.n, k: sv.m.k, net: r1(sv.m.netBps), perMonth: sv.perMonth, z: r1(z2), looks: tot2, ok: sv.ok };
           if (sv.ok) e.status = 'cand';
@@ -360,21 +373,21 @@ async function run() {
           const f = famOf(idea.spec), lbFrom = D.cal[lb];
           if ((FL[f] && lbFrom <= FL[f].end) || (DFL[f] && lbFrom <= DFL[f].end)) e.status = 'wait';
           else {
-            const isSel = r.stage !== 'cand' && sv?.ok, mm = isSel ? sv.m : m, L = isSel ? lockboxSel(D, idea.spec, sel) : lockbox(D, idea.spec), sid = 'agt_' + rv.h + (isSel ? 's' : ''), adv = advise({ stab: isSel ? null : r.stab, vd: r.vd, ld: L.ld, lockOk: L.ok, reopen: addDays(D.cal[N - 1], 183) });
+            const isSel = (path === 'sel' || r.stage !== 'cand') && !!sv?.ok, mm = isSel ? sv.m : m, L = isSel ? lockboxSel(D, idea.spec, sel) : lockbox(D, idea.spec), sid = 'agt_' + rv.h + (isSel ? 's' : ''), adv = advise({ stab: isSel ? null : r.stab, vd: r?.vd || null, ld: L.ld, lockOk: L.ok, reopen: addDays(D.cal[N - 1], 183) });
             e.lock = { ok: L.ok, n: L.L.n, k: L.L.k, net: r1(L.L.netBps), pf: r1(L.L.pf) }; e.status = L.ok ? 'paper' : 'lock_fail'; e.sid = sid;
             FL[f] = { end: D.cal[N - 1], by: sid, ok: L.ok, looks: 1 }; await kvSet('agent_famlock', FL);
             const ck = (id, label, ok, value) => ({ id, label, ok, value });
             await sb.upsert('lab_strategies', [{ id: sid, name: 'Research agent: ' + fam + ' + ' + idea.rule + (isSel ? ` (selective ${sel.keepPct}%)` : ''), hypothesis: `${idea.weak} ${idea.idea}${isSel ? ` Sirf wo trades jo selective filter rakhta (screen par seekha, ${sel.keepPct}% rakhne wala).` : ''} | ${atomsOf(idea.spec)} | stop/target/hold ${exTxt(idea.spec.exit)} | ${ds.ver}`,
               stage: L.ok ? 'paper' : 'rejected', params: isSel ? { ...idea.spec, sel } : idea.spec, verdict: L.ok ? 'Research agent idea: validation + random + stability + untouched din pass. Forward paper.' : `Rejected: untouched din par fail. ${adv[0] || ''}`,
-              checks: [...rv.checks, ck('val', isSel ? `Selective validation t ≥ ${r1(z2)} (${e.sel.looks} looks), ${AGENT.selMinPerMonth}+ trade/mahina` : `Validation t ≥ ${r1(z)} (${e.val.looks} looks)`, true, isSel ? `${r1(mm.t)} · ${mm.k} hafte · ${sv.perMonth}/mahina` : `${r1(m.t)} · ${m.k} hafte`), ck('lock', 'Untouched din (family ka ek hi baar): net>0, PF≥1.1, 8+ hafte', L.ok, `${L.L.n} trades, ${Math.round(L.L.netBps)} bps, PF ${r1(L.L.pf)}`)],
-              wf: { n: mm.n, netBps: r1(mm.netBps), grossBps: r1(mm.grossBps), costBps: r1(mm.costBps), t: r1(mm.t), pf: r1(mm.pf), dd: r1(mm.dd), win: r1(mm.win), net: Math.round(mm.net), curve: [], diag: r.vd, stab: isSel ? null : r.stab, reg: isSel ? null : r.reg, port: isSel ? sv.port : r.port, lockDiag: L.ld, lock: { n: L.L.n, netBps: r1(L.L.netBps), pf: r1(L.L.pf), port: portfolio(L.T) }, advice: adv },
+              checks: [...rv.checks, ...(path === 'sel' ? [ck('selscreen', `Saare trades par screen fail; filter (screen ke pehle 70% din par seekha) ke rakhe ${sel.keepPct}% trades baaki screen din par chale`, true, `t ${pre.inner.t} · ${pre.inner.n} trades · ${pre.inner.net} bps`)] : []), ck('val', isSel ? `Selective validation t ≥ ${r1(z2)} (${e.sel.looks} looks), ${AGENT.selMinPerMonth}+ trade/mahina` : `Validation t ≥ ${r1(z)} (${e.val.looks} looks)`, true, isSel ? `${r1(mm.t)} · ${mm.k} hafte · ${sv.perMonth}/mahina` : `${r1(m.t)} · ${m.k} hafte`), ck('lock', 'Untouched din (family ka ek hi baar): net>0, PF≥1.1, 8+ hafte', L.ok, `${L.L.n} trades, ${Math.round(L.L.netBps)} bps, PF ${r1(L.L.pf)}`)],
+              wf: { n: mm.n, netBps: r1(mm.netBps), grossBps: r1(mm.grossBps), costBps: r1(mm.costBps), t: r1(mm.t), pf: r1(mm.pf), dd: r1(mm.dd), win: r1(mm.win), net: Math.round(mm.net), curve: [], diag: r?.vd || null, stab: isSel ? null : r.stab, reg: isSel ? null : r.reg, port: isSel ? sv.port : r.port, lockDiag: L.ld, lock: { n: L.L.n, netBps: r1(L.L.netBps), pf: r1(L.L.pf), port: portfolio(L.T) }, advice: adv },
               lockbox_from: lbFrom, lockbox_opened_at: now(), ...(L.ok ? { frozen_at: D.cal[N - 1] } : {}), updated_at: now() }], 'id');
           }
         }
-      } else if (rv.ok) e.status = 'queued';
+      } else if (path) e.status = 'queued';
       if (e.status === 'queued') tested.delete(rv.h); // look khatam: agle round mein dobara
       log.push(e);
-      console.log('IDEA', fam, '|', idea.rule, '→', e.status, e.val ? `t ${e.val.t} (bar ${e.val.z})` : rv.checks.filter(c => !c.ok).map(c => c.id).join(','));
+      console.log('IDEA', fam, '|', idea.rule, '→', e.status, e.selScreen ? `[selective screen ${e.selScreen.ok ? 'PASS' : 'fail'} ${e.selScreen.keepPct || ''}% t ${e.selScreen.t ?? '-'}]` : '', e.sel ? `sel t ${e.sel.t} (bar ${e.sel.z})` : '', e.val ? `t ${e.val.t} (bar ${e.val.z})` : rv.checks.filter(c => !c.ok).map(c => c.id).join(','));
     }
     if (!P.ideas.length || P.ideas.every(i => tested.has(hash(i.spec)))) st.seeded.push(fam);
   }

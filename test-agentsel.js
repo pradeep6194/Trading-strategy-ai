@@ -4,7 +4,7 @@ import { prep } from './data.js';
 import { rng, normInv } from './stats.js';
 import { span, signals } from './discover.js';
 import { sim, metrics } from './engine.js';
-import { fitSel, selValidate, selKeepT, lockboxSel, featD, AGENT, FEAT } from './agent.js';
+import { selScreen, SEL_SOFT, fitSel, selValidate, selKeepT, lockboxSel, featD, AGENT, FEAT } from './agent.js';
 
 let n = 0; const t = (name, f) => { try { f(); n++; } catch (e) { console.log('FAIL:', name, e.stack); process.exitCode = 1; } };
 const N = 1100, cal = Array.from({ length: N }, (_, i) => new Date(Date.UTC(2020, 0, 1) + i * 864e5).toISOString().slice(0, 10));
@@ -34,4 +34,9 @@ t('shor par: kai seeds, selective kabhi pass nahi (bar 2.5)', () => { let pass =
 t('kam trades par filter nahi; per-month shart', () => { const D = build(7, 0.004), few = { atoms: [{ k: 'up', v: 0 }, { k: 'gap', v: 0.025 }], exit: sp.exit };
   assert.equal(fitSel(D, few), null); const S = fitSel(D, sp), old = AGENT.selMinPerMonth; AGENT.selMinPerMonth = 1e6; assert.equal(selValidate(D, sp, S, 0).ok, false); AGENT.selMinPerMonth = old; });
 t('featD: din i-1 ka data (entry se pehle), FEAT jitne', () => { const D = build(3, 0), T = sim(D, signals(D, sp), sp.exit, 300, 400); assert.equal(featD(D, T[0]).length, Object.keys(FEAT).length); });
+t('selective pehle (screen par): sirf screen din dekhta, asli asar par pass, shor par zyada tar nahi', () => {
+  const a = selScreen(build(5, 0.008), sp), b = selScreen(build(5, 0.008, true), sp); assert.ok(a.ok, a.why); assert.deepEqual(b.inner, a.inner); assert.deepEqual(b.sel, a.sel);
+  let pass = 0; for (const s of [21, 22, 23, 24, 25, 26]) if (selScreen(build(s, 0), sp).ok) pass++; assert.ok(pass <= 3, 'shor par pass ' + pass);
+  assert.ok(SEL_SOFT.has('screen') && !SEL_SOFT.has('leak') && !SEL_SOFT.has('dup'));
+});
 console.log(`test-agentsel: ${n} checks pass`);
