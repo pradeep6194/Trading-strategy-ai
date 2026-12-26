@@ -46,15 +46,15 @@ export const FEAT = {
   ressea: { d: 'Results ka mausam (1 haan, 0 nahi)', u: '', g: [0.5], f: (D, x, i) => resSeason(D.cal[i]) },
   evtd: { d: 'Pichhle bade event din (gap 3%+ aur volume 2.5x) se din', u: ' din', g: [3, 10], f: (D, x, i) => evtDays(x, i) },
   // NSE bhavcopy (26 Dec, Pradeep "Bhavcopy data jodo"): din i ke close ka F&O + delivery data (bhavfeat.js). Data na ho to NaN.
-  // Naye features hamesha AAKHIR mein: purane frozen filter models pehle 20 features ke kram par chalte hain.
-  ivatm: { d: 'Stock option ATM IV', u: '%', g: [25, 35, 50], f: (D, x, i) => bh(D, x, i, 'atmiv'), bhav: 1 },
+  // Thresholds feature ke phailaav (10/50/90%) se, return dekh kar nahi. Naye features hamesha AAKHIR mein: purane frozen filter models pehle 20 features ke kram par chalte hain.
+  ivatm: { d: 'Stock option ATM IV', u: '%', g: [22, 28, 35], f: (D, x, i) => bh(D, x, i, 'atmiv'), bhav: 1 },
   ivr: { d: 'ATM IV / pichhle 60 din ka average', u: 'x', g: [0.85, 1, 1.2], f: (D, x, i) => bh(D, x, i, 'ivr'), bhav: 1 },
-  skew: { d: 'Option skew (5% OTM call IV - put IV) / ATM IV', u: '', g: [-0.15, -0.05, 0.05], f: (D, x, i) => bh(D, x, i, 'skew'), bhav: 1 },
-  pcr: { d: 'Put OI / Call OI', u: '', g: [0.4, 0.7, 1], f: (D, x, i) => bh(D, x, i, 'pcr'), bhav: 1 },
-  oichg: { d: 'Futures OI ka aaj ka badlav', u: '%', g: [-5, 0, 5], f: (D, x, i) => bh(D, x, i, 'oichg'), bhav: 1 },
-  optoi: { d: 'Options OI ka aaj ka badlav', u: '%', g: [-5, 0, 5], f: (D, x, i) => bh(D, x, i, 'optoi'), bhav: 1 },
+  skew: { d: 'Option skew (5% OTM call IV - put IV) / ATM IV', u: '', g: [-0.1, -0.02, 0.05], f: (D, x, i) => bh(D, x, i, 'skew'), bhav: 1 },
+  pcr: { d: 'Put OI / Call OI', u: '', g: [0.5, 0.65, 0.85], f: (D, x, i) => bh(D, x, i, 'pcr'), bhav: 1 },
+  oichg: { d: 'Futures OI ka aaj ka badlav', u: '%', g: [-3, 0, 4], f: (D, x, i) => bh(D, x, i, 'oichg'), bhav: 1 },
+  optoi: { d: 'Options OI ka aaj ka badlav', u: '%', g: [-5, 2, 15], f: (D, x, i) => bh(D, x, i, 'optoi'), bhav: 1 },
   basis: { d: 'Near future ka premium (saalana)', u: '%', g: [0, 5, 10], f: (D, x, i) => bh(D, x, i, 'basis'), bhav: 1 },
-  deliv: { d: 'Delivery %', u: '%', g: [30, 45, 60], f: (D, x, i) => bh(D, x, i, 'deliv'), bhav: 1 },
+  deliv: { d: 'Delivery %', u: '%', g: [35, 48, 60], f: (D, x, i) => bh(D, x, i, 'deliv'), bhav: 1 },
   delr: { d: 'Delivery % / pichhle 20 din ka average', u: 'x', g: [0.8, 1.25], f: (D, x, i) => bh(D, x, i, 'delr'), bhav: 1 },
   rsince: { d: 'Pichhle result (board meeting) se din', u: ' din', g: [3, 10, 30], f: (D, x, i) => bh(D, x, i, 'rsince'), bhav: 1 },
   rto: { d: 'Agle result tak din (sirf elaan ho chuka ho to)', u: ' din', g: [3, 7], f: (D, x, i) => bh(D, x, i, 'rto'), bhav: 1 }
