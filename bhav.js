@@ -17,7 +17,8 @@ export function urls(d) {
     foOld: `${B}/content/historical/DERIVATIVES/${y}/${M}/fo${dd}${M}${y}bhav.csv.zip`,
     foNew: `${B}/content/fo/BhavCopy_NSE_FO_0_0_0_${y}${m}${dd}_F_0000.csv.zip`,
     eqFull: `${B}/products/content/sec_bhavdata_full_${dd}${m}${y}.csv`,
-    mto: `${B}/archives/equities/mto/MTO_${dd}${m}${y}.DAT`
+    mto: `${B}/archives/equities/mto/MTO_${dd}${m}${y}.DAT`,
+    mto2: `https://archives.nseindia.com/archives/equities/mto/MTO_${dd}${m}${y}.DAT`
   };
 }
 
@@ -123,7 +124,8 @@ export async function fetchDay(d) {
   for (const k of d >= UDIFF_FROM ? ['foNew', 'foOld'] : ['foOld', 'foNew']) { const b = await get(u[k]); if (b) { foTxt = unzipFirst(b).toString(); src = k; break; } }
   if (!foTxt) return null;
   let eq = {}; const e1 = await get(u.eqFull);
-  if (e1) eq = parseEqFull(e1.toString()); else { const e2 = await get(u.mto); if (e2) eq = parseMto(e2.toString()); }
+  if (e1) eq = parseEqFull(e1.toString());
+  else for (const k of ['mto', 'mto2']) { try { const e2 = await get(u[k], 2); if (e2) { eq = parseMto(e2.toString()); break; } } catch (e) { /* MTO na mile to delivery khaali */ } }
   return { d, src, fo: compactFo(parseFo(foTxt), d), eq };
 }
 export const dayFile = (dir, d) => path.join(dir, d.slice(0, 4), d.replace(/-/g, '') + '.json.gz');

@@ -40,7 +40,7 @@ async function probe() {
       if (b && k.startsWith('fo')) { const r = parseFo(unzipFirst(b).toString()); console.log('  rows', r.length, 'underlyings', Object.keys(compactFo(r, k === 'foNew' ? '2024-12-24' : '2012-06-15')).length); }
     } catch (e) { console.log(k, 'error', e.message); }
   }
-  try { console.log('results', (await results(1)).length, 'rows'); } catch (e) { console.log('results error', e.message); }
+  try { const R = await results(1); console.log('results', R.length, 'rows', JSON.stringify(R.slice(0, 5))); } catch (e) { console.log('results error', e.message); }
 }
 
 // Board meetings (purpose me Financial Results): www.nseindia.com/api, pehle home page se cookie.
@@ -57,6 +57,7 @@ async function results(yearsBack = 16) {
     const r = await fetch(url, { headers: { ...H, Cookie: ck, Referer: 'https://www.nseindia.com/companies-listing/corporate-filings-board-meetings' }, signal: AbortSignal.timeout(45000) });
     if (!r.ok) { console.log('board meetings', r.status, f(from)); if (k === 0) throw new Error('board meetings API ' + r.status); continue; }
     const j = await r.json(), arr = Array.isArray(j) ? j : j.data || [];
+    if (k === 0 && arr[0]) console.log('sample', JSON.stringify(arr[0]).slice(0, 600));
     for (const x of arr) { const p = (x.bm_purpose || x.purpose || '') + ' ' + (x.bm_desc || ''); if (/result/i.test(p)) out.push([x.bm_symbol || x.symbol, (x.bm_date || x.date || '').trim(), (x.bm_timestamp || x.attachment_date || '').trim()]); }
     console.log('board meetings', f(from), '-', f(to), arr.length);
     await sleep(1200);
@@ -69,5 +70,5 @@ if (cmd === 'probe') await probe();
 else if (cmd === 'range') await run(a, weekdays(b, c), +(mins || process.env.BUDGET_MIN || 330));
 else if (cmd === 'recent') await run(a, weekdays(iso(Date.now() - (+(b || 10)) * 864e5), iso(Date.now())), 60);
 else if (cmd === 'feat') { const F = buildFeat(listDays(a)); fs.writeFileSync(b, zlib.gzipSync(JSON.stringify(F))); console.log('features', F.dates.length, 'din', Object.keys(F.syms).length, 'symbols', F.dates[0], '-', F.dates.at(-1)); }
-else if (cmd === 'results') { const R = await results(); fs.writeFileSync(a, JSON.stringify({ at: new Date().toISOString(), rows: R })); console.log('results rows', R.length); }
+else if (cmd === 'results') { const R = await results(+(b || 17)); fs.writeFileSync(a, JSON.stringify({ at: new Date().toISOString(), rows: R })); console.log('results rows', R.length); }
 else { console.log('?', cmd); process.exit(1); }
