@@ -22,8 +22,10 @@ import { mean, normInv } from './stats.js';
 import { analyze, rankAll, levelsOf, parseMaster } from './flow.js';
 import { openPick, scanBars, closeTrade, ctxTracker, P as FP } from './flow_paper.js';
 import { normTrade, CONDS, featConds, MEM } from './memory.js';
+import { dayRun, MVP } from './mvpaper.js';
+import { dayFade, FP as FADE } from './fade5paper.js';
 
-export const INTRA = { ver: 'r1', from: process.env.INTRA_FROM || '2024-01-01', half: 1e-4, screenShare: 0.6, screenBar: 2, minN: 30, minDays: 20, minGroup: 200 };
+export const INTRA = { ver: 'r2', from: process.env.INTRA_FROM || '2024-01-01', half: 1e-4, screenShare: 0.6, screenBar: 2, minN: 30, minDays: 20, minGroup: 200 };
 const DIR = process.env.INTRA_DIR || 'intradata', NIFTY = 'NSE_INDEX|Nifty 50', IDXS = '_NIFTY';
 const enc = encodeURIComponent, fin = (x) => typeof x === 'number' && Number.isFinite(x), r2 = (x) => Math.round(x * 100) / 100;
 const dayMs = (d) => Date.parse(d + 'T00:00:00+05:30');
@@ -75,6 +77,23 @@ export function replayDay({ d, S, N, prev, lots, from = FP.from, to = FP.to, exi
     }
   }
   return trades;
+}
+// "Aaj chalenge" strategies (mvpaper.js VWAP palat, fade5paper.js 5 din ka ulta) ka purane din par replay: unke APNE pure functions
+// (dayRun / dayFade), 1-min se bane 5-min candles aur 1-min se bane roz ke bars (dl). Selective filter ke liye context bhi.
+export function c5Of(d, rows) { const out = []; for (const b of rows) { const t = msOf(d, 555 + Math.floor((b[0] - 555) / 5) * 5), L = out[out.length - 1];
+  if (L && L[0] === t) { if (b[2] > L[2]) L[2] = b[2]; if (b[3] < L[3]) L[3] = b[3]; L[4] = b[4]; L[5] += b[5]; } else out.push([t, b[1], b[2], b[3], b[4], b[5]]); } return out; }
+export function mvDay({ d, S, N, prev, dl }) {
+  const items = Object.keys(S).filter((s) => dl[s]?.length >= 22 && S[s]?.length).map((s) => ({ s, sec: '', c5: c5Of(d, S[s]), dl: dl[s] }));
+  if (items.length < 50) return [];
+  const at = (rows, m) => { let c = null; for (const b of rows || []) { if (b[0] > m) break; c = b[4]; } return c; };
+  const up = items.filter((x) => prev[x.s] > 0 && at(S[x.s], 569) > prev[x.s]).length, n0 = items.filter((x) => prev[x.s] > 0 && at(S[x.s], 569) != null).length;
+  const out = [];
+  for (const [g, R] of [['mv_vwaprev', dayRun(items, d, MVP)], ['mv_fade5', dayFade(items, d, FADE)]]) for (const t of R.trades) {
+    const m = +t.inAt.slice(0, 2) * 60 + +t.inAt.slice(3), pc = prev[t.s], n = at(N, m - 1), np = prev[IDXS], dir = t.d;
+    out.push({ d, sym: t.s, side: dir, g, out: r2((t.net / (t.entry * t.q)) * 1e4), why: t.why || 'eod', c: { min: m, day: pc > 0 ? r2((t.entry / pc - 1) * 100 * dir) : null,
+      ipct: n && np > 0 ? r2((n / np - 1) * 100 * dir) : null, br: n0 ? r2(((dir > 0 ? up : n0 - up) / n0) * 100) : null, rk: R.top.indexOf(t.s) + 1, vwap: null, churn: null, stopPct: t.stop ? r2(Math.abs(t.entry - t.stop) / t.entry * 100) : null } });
+  }
+  return out;
 }
 // replay trade -> memory.js normTrade jaisa record (wahi CONDS us par chalte hain). g = 'PICK-BULLISH' / 'PICK-BEARISH'.
 export function recOf(tr) {
@@ -250,18 +269,20 @@ export function selectGroup(T, paper = [], lock = null, now = new Date().toISOSt
   const inner = SEL.keep.map((k) => { const th = qtl(pB, 1 - k), kept = B.filter((_, i) => pB[i] >= th); return { k, ...meanT(kept) }; });
   const pick = inner.filter((x) => x.n >= 100).sort((a, b) => b.t - a.t)[0] || inner[inner.length - 1];
   const M = fitRidge(tr.map(featVec), tr.map((t) => t.out)), pTr = tr.map((t) => M.predict(featVec(t))), th = qtl(pTr, 1 - pick.k);
-  const keep = (t) => M.predict(featVec(t)) >= th, kv = va.filter(keep), base = meanT(va), kept = meanT(kv), vDays = new Set(va.map((t) => t.d)).size;
-  const perMonth = r2((kv.length / Math.max(1, vDays)) * 21), win = kv.length ? Math.round((kv.filter((t) => t.out > 0).length / kv.length) * 100) : null;
+  const keep = (t) => M.predict(featVec(t)) >= th, kv = va.filter(keep), base = meanT(va), kept = meanT(kv), vMonths = Math.max(1, (Date.parse(days[days.length - 1]) - Date.parse(cut)) / 864e5 / 30.44);
+  const perMonth = r2(kv.length / vMonths), win = kv.length ? Math.round((kv.filter((t) => t.out > 0).length / kv.length) * 100) : null;
   const ok = kept.mean > 0 && kept.t >= SEL.minT && perMonth >= SEL.minPerMonth && (kept.days || 0) >= SEL.minDays;
   const top = M.beta.map((b, j) => ({ f: FNAMES[j], b: r2(b) })).filter((x) => Math.abs(x.b) >= 0.005).sort((a, b) => Math.abs(b.b) - Math.abs(a.b)).slice(0, 6);
   let L = lock;
   if (ok && !L) { const P = paper.filter(keep), pm = meanT(P), pb = meanT(paper); if (P.length >= MEM.minN) L = { at: now, n: pm.n, mean: pm.mean, base: pb.mean, baseN: pb.n, holds: pm.mean > 0 && pm.mean > pb.mean }; }
-  return { ok, cut, trainFrom: days[0], valFrom: cut, valTo: days[days.length - 1], keepPct: Math.round(pick.k * 100), inner, base: { ...base, perMonth: r2((va.length / Math.max(1, vDays)) * 21) }, kept: { ...kept, perMonth, win }, top, lock: L };
+  return { ok, cut, trainFrom: days[0], valFrom: cut, valTo: days[days.length - 1], keepPct: Math.round(pick.k * 100), inner, base: { ...base, perMonth: r2(va.length / vMonths) }, kept: { ...kept, perMonth, win }, top, lock: L };
 }
+// Har strategy jiska purana replay hai. Level strategies (lvl_*) ka nahi: unke niyam bhaari order / option flow par hain jo purane din ke nahi milte.
+export const SEL_GROUPS = ['PICK-BULLISH', 'PICK-BEARISH', 'mv_vwaprev', 'mv_fade5'];
 export function selectCore(hist, flowT, locks = {}, U, now) {
   const out = {}, L = { ...locks };
-  for (const g of ['PICK-BULLISH', 'PICK-BEARISH']) {
-    const r = selectGroup(hist.filter((t) => t.g === g && t.d < U && Number.isFinite(t.out)), flowT.filter((t) => groupOf(t.g) === g && Number.isFinite(t.out)), L[g] || null, now);
+  for (const g of SEL_GROUPS) {
+    const r = selectGroup(hist.filter((t) => t.g === g && t.d < U && Number.isFinite(t.out)), flowT.filter((t) => (groupOf(t.g) || t.g) === g && Number.isFinite(t.out)), L[g] || null, now);
     if (r.lock) L[g] = r.lock; out[g] = r;
   }
   return { groups: out, locks: L };
@@ -335,24 +356,24 @@ function loadMonth(k) {
 }
 async function replayAll() {
   const meta = rdz(`${DIR}/meta.json.gz`), U = meta.U, lots = Object.fromEntries(meta.univ.map((x) => [x.s, x.lot])); fs.mkdirSync(`${DIR}/picks`, { recursive: true });
-  let prev = {}, prevAt = null, nT = 0, nD = 0;
+  let prev = {}, prevAt = null, nT = 0, nD = 0, dl = {};
   for (const k of monthDirs()) {
     const want = monthEnd(k) < prevDay(U) ? monthEnd(k) : prevDay(U), { M, to, n } = loadMonth(k), f = `${DIR}/picks/${k}.json.gz`;
     // adhoora mahina (download baaki) abhi nahi: warna kam stocks par rank banta. Uske baad wale mahine ka pehla din bhi (pichhla close nahi).
-    if (n < 0.9 * (meta.univ.length + 1) || !(to >= want)) { console.log('replay', k, 'abhi adhoora (', n, 'files)'); prev = {}; prevAt = null; continue; }
+    if (n < 0.9 * (meta.univ.length + 1) || !(to >= want)) { console.log('replay', k, 'abhi adhoora (', n, 'files)'); prev = {}; prevAt = null; dl = {}; continue; }
     const days = [...new Set(Object.values(M).flatMap((d) => Object.keys(d)))].filter((d) => d < U).sort();
     const old = fs.existsSync(f) ? rdz(f) : null, upto = days[days.length - 1] || null;
-    if (old && old.ver === INTRA.ver && old.upto === upto && old.n === n && old.after === prevAt) { prev = old.prevOut; prevAt = old.upto; nT += old.trades.length; nD += old.days; continue; }
-    const trades = [], after = prevAt; let nd = 0;
+    if (old && old.ver === INTRA.ver && old.upto === upto && old.n === n && old.after === prevAt) { prev = old.prevOut; prevAt = old.upto; dl = old.dlOut || {}; nT += old.trades.length; nD += old.days; continue; }
+    const trades = [], mv = [], after = prevAt; let nd = 0;
     for (const d of days) {
       const S = {}; for (const s in M) if (s !== IDXS && M[s][d]?.length) S[s] = M[s][d];
       const fresh = prevAt && Date.parse(d) - Date.parse(prevAt) <= 6 * 864e5; // pichhla close pichhle trading din ka ho
-      if (fresh && Object.keys(S).length >= 50 && M[IDXS]?.[d]?.length) { for (const tr of replayDay({ d, S, N: M[IDXS][d], prev, lots })) trades.push(recOf(tr)); nd++; }
-      for (const s in M) { const b = M[s][d]; if (b?.length) prev[s] = b[b.length - 1][4]; }
+      if (fresh && Object.keys(S).length >= 50 && M[IDXS]?.[d]?.length) { for (const tr of replayDay({ d, S, N: M[IDXS][d], prev, lots })) trades.push(recOf(tr)); mv.push(...mvDay({ d, S, N: M[IDXS][d], prev, dl })); nd++; }
+      for (const s in M) { const b = M[s][d]; if (b?.length) { prev[s] = b[b.length - 1][4]; let h = -Infinity, l = Infinity; for (const x of b) { if (x[2] > h) h = x[2]; if (x[3] < l) l = x[3]; } (dl[s] ??= []).push([d, h, l, b[b.length - 1][4]]); if (dl[s].length > 60) dl[s].shift(); } }
       prevAt = d;
     }
-    wrz(f, { ver: INTRA.ver, U, upto, n, after, days: nd, prevOut: { ...prev }, trades }); markNew(); nT += trades.length; nD += nd;
-    console.log('replay', k, nd, 'din,', trades.length, 'PICK trades');
+    wrz(f, { ver: INTRA.ver, U, upto, n, after, days: nd, prevOut: { ...prev }, dlOut: JSON.parse(JSON.stringify(dl)), trades, mv }); markNew(); nT += trades.length; nD += nd;
+    console.log('replay', k, nd, 'din,', trades.length, 'PICK trades,', mv.filter((t) => t.g === 'mv_vwaprev').length, 'VWAP palat,', mv.filter((t) => t.g === 'mv_fade5').length, '5 din ulta');
   }
   console.log('replay: kul', nD, 'din,', nT, 'trades (sab', U, 'se pehle)');
 }
@@ -360,9 +381,10 @@ const kvGet = async (sb, k) => (await sb.select('lab_kv', 'k=eq.' + k))[0]?.v, k
 async function lessons() {
   const { sb } = await import('./sb.js'), { FEAT, tradeFeatures } = await import('./agent.js'), { load } = await import('./data.js'), { DISC_YEARS } = await import('./discover.js');
   const meta = rdz(`${DIR}/meta.json.gz`), U = meta.U, hist = [];
-  for (const k of monthDirs()) { const f = `${DIR}/picks/${k}.json.gz`; if (fs.existsSync(f)) for (const t of rdz(f).trades) if (t.d < U) hist.push(t); }
+  const mvh = [];
+  for (const k of monthDirs()) { const f = `${DIR}/picks/${k}.json.gz`; if (!fs.existsSync(f)) continue; const o = rdz(f); for (const t of o.trades) if (t.d < U) hist.push(t); for (const t of o.mv || []) if (t.d < U) mvh.push(t); }
   if (!hist.length) { console.log('intra lessons: abhi replay trades nahi'); return; }
-  let D = null; try { D = await load({ years: DISC_YEARS }); for (const t of hist) t.fv = tradeFeatures(D, t); } catch (e) { console.log('daily features nahi (sirf intraday haalatein):', e.message); }
+  let D = null; try { D = await load({ years: DISC_YEARS }); for (const t of hist) t.fv = tradeFeatures(D, t); for (const t of mvh) t.fv = tradeFeatures(D, t); } catch (e) { console.log('daily features nahi (sirf intraday haalatein):', e.message); }
   const F = D ? FEAT : null, L = (await kvGet(sb, 'agent_lessons')) || {}, live = [...(L.trades?.lessons || []), ...(L.trades?.near || [])];
   const OB = process.env.OBH_DIR || 'obdata', P = fs.existsSync(`${OB}/opt`) ? pcrDaily(fs.readdirSync(`${OB}/opt`).filter((f) => f.endsWith('.json.gz')).map((f) => rdz(`${OB}/opt/${f}`))) : {}, pd = Object.keys(P).sort();
   console.log('Nifty PCR:', pd.length, 'din', pd[0] || '', '-', pd[pd.length - 1] || '');
@@ -370,7 +392,8 @@ async function lessons() {
   const { A, B, C, flowT } = lessonsCore({ hist, live, memT, locks: st.locks || {}, P, F, U });
   const G = {}; for (const t of hist) { const g = (G[t.g] ??= { g: t.g, n: 0, sum: 0, win: 0 }); g.n++; g.sum += t.out; g.win += t.out > 0 ? 1 : 0; }
   const days = [...new Set(hist.map((t) => t.d))].sort();
-  let S = null; try { S = selectCore(hist, flowT, st.selLocks || {}, U); } catch (e) { console.log('selective: fail', e.message); }
+  const labT = memT.filter((t) => t.src === 'lab' && /^Paper · mv_/.test(t.g)).map((t) => ({ ...t, g: t.g.replace('Paper · ', '') }));
+  let S = null; try { S = selectCore([...hist, ...mvh], [...flowT, ...labT], st.selLocks || {}, U); } catch (e) { console.log('selective: fail', e.message); }
   await kvSet(sb, 'intra_state', { locks: C.locks, selLocks: S?.locks || st.selLocks || {}, at: new Date().toISOString() });
   if (S) { await kvSet(sb, 'intra_select', { at: new Date().toISOString(), U, groups: S.groups }); for (const [g, r] of Object.entries(S.groups)) console.log('selective', g, r.ok ? 'PASS' : 'fail', r.keepPct + '% rakhe; validation base', r.base?.mean, 'R ->', r.kept?.mean, 'R t', r.kept?.t, r.kept?.perMonth, '/mahina', r.lock ? 'paper ' + r.lock.mean + 'R' : ''); }
   const promo = await promote(sb, promoteCheck({ check: A, search: B }, hist, F, U), flowT, F);

@@ -1,7 +1,7 @@
 // Intraday research agent (intra.js) ki jaanch: PICK replay mein look-ahead nahi, 5-min candles sahi, live formula hi chalta hai,
 // untouched window ke din kabhi ginti mein nahi, lessons ka clustered t, history search ka screen/validate, paper ka lock ek hi baar.
 import assert from 'node:assert/strict';
-import { selectGroup, selectCore, fitRidge, featVec, lessonsCore, promote, promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
+import { mvDay, c5Of, SEL_GROUPS, selectGroup, selectCore, fitRidge, featVec, lessonsCore, promote, promoteCheck, forwardOf, keepOf, meanT, sidOf, pcrDaily, pcrBefore, PCR_CONDS, packDay, unpackDay, replayDay, recOf, clusterDiff, checkLessons, searchHistory, heldOutLook, condsFor, groupOf, msOf, TESTABLE, INTRA } from './intra.js';
 import { analyze, rankAll } from './flow.js';
 import { CONDS } from './memory.js';
 import { rng } from './stats.js';
@@ -163,6 +163,19 @@ t('selective: paper sirf pass par, ek hi baar', () => {
   const r1 = selectCore(selHist({}), paper, {}, '2026-06-25', 'T1'); assert.ok(r1.locks['PICK-BULLISH']?.n >= 12); assert.ok(!r1.locks['PICK-BEARISH']);
   const r2 = selectCore(selHist({}), paper.map((t) => ({ ...t, out: -5 })), r1.locks, '2026-06-25', 'T2'); assert.deepEqual(r2.locks['PICK-BULLISH'], r1.locks['PICK-BULLISH']);
   const r3 = selectCore(selHist({ eff: 0, seed: 52 }), paper, {}, '2026-06-25', 'T3'); assert.ok(!r3.locks['PICK-BULLISH'], 'fail par paper nahi dekha');
+});
+t('VWAP palat / 5 din ulta: unke apne niyam purane din par, record mein context', () => {
+  const dl = {}, prev = {}; let all = [];
+  const R = rng(77), px = {}; for (let j = 0; j < 80; j++) px['S' + j] = 200 + R() * 800; let nx = 22000;
+  const day = (d) => { const S = {}; for (const s in px) { const out = []; let p = px[s] * (1 + (R() - 0.5) * 0.03); const dr = (R() - 0.5) * 0.0008;
+      for (let m = 555; m <= 929; m++) { const o = p, c = o * (1 + dr + (R() - 0.5) * 0.003); out.push([m, o, Math.max(o, c) * (1 + R() * 0.001), Math.min(o, c) * (1 - R() * 0.001), c, 1000 + Math.round(R() * 5000)]); p = c; } S[s] = out; px[s] = p; }
+    const N = []; for (let m = 555; m <= 929; m++) { const o = nx, c = o * (1 + (R() - 0.5) * 0.0008); N.push([m, o, Math.max(o, c), Math.min(o, c), c, 0]); nx = c; } return { S, N }; };
+  for (let k = 0; k < 40; k++) { const d = new Date(Date.UTC(2025, 0, 1) + k * 864e5).toISOString().slice(0, 10), D = day(d);
+    if (k > 0) all = all.concat(mvDay({ d, S: D.S, N: D.N, prev: { ...prev, _NIFTY: 22000 }, dl }));
+    for (const s in D.S) { const b = D.S[s]; prev[s] = b[b.length - 1][4]; (dl[s] ??= []).push([d, Math.max(...b.map((x) => x[2])), Math.min(...b.map((x) => x[3])), b[b.length - 1][4]]); } }
+  assert.ok(all.some((t) => t.g === 'mv_vwaprev'), 'VWAP palat trades ' + all.length);
+  for (const t of all) { assert.ok(SEL_GROUPS.includes(t.g)); assert.ok(Number.isFinite(t.out)); assert.ok(t.c.min >= 570 && t.c.min <= 660, 'entry ' + t.c.min); assert.ok(t.c.rk >= 1); }
+  const c5 = c5Of('2025-01-02', fakeDay(1, 2).S.S0); assert.equal(c5.length, 75);
 });
 const { intraSteer } = await import('./agent.js');
 t('kadi 1: sirf saabit (confirmed / 60-40 + paper saath) daily haalatein agent ke idea-type ko aage karti hain', () => {
