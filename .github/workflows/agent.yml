@@ -51,6 +51,13 @@ jobs:
           path: stockdata
           key: stockdata-${{ steps.dt.outputs.d }}
           restore-keys: stockdata-
+      # NSE bhavcopy features (bhav.yml roz shaam banata hai). Na mile to bhav features NaN, baaki round pehle jaisa.
+      - name: Restore bhavcopy features
+        uses: actions/cache/restore@v4
+        with:
+          path: bhavfeat
+          key: bhavfeat-${{ steps.dt.outputs.d }}
+          restore-keys: bhavfeat-
       # Memory (memory.js): paper trades + tested ideas ka hisaab, round se pehle. Fail ho to bhi round chale.
       - run: node agent.js selfcheck
         if: github.event.inputs.selfcheck == 'yes'

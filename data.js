@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { CFG } from './config.js';
 import { instrumentMap, daily, limiter } from './upstox.js';
+import { loadBhav } from './bhavfeat.js';
 
 const roll = (a, n) => a.map((_, i) => { if (i < n - 1) return NaN; let s = 0; for (let j = i - n + 1; j <= i; j++) s += a[j]; return s / n; });
 const rollSd = (a, m, n) => a.map((_, i) => { if (i < n - 1) return NaN; let s = 0; for (let j = i - n + 1; j <= i; j++) s += (a[j] - m[i]) ** 2; return Math.sqrt(s / n); });
@@ -93,5 +94,5 @@ export async function load({ years = CFG.years } = {}) {
   if (!syms) { const c5 = (await daily('NSE_INDEX|Nifty 50', day(Date.now() - CFG.poolYears * 365.25 * 864e5), to)).map(b => b.d); syms = await buildPool(map, c5); }
   await pool(syms.filter(s => map[s]), 2, async s => { const b = (await cachedDaily(s, map[s])).filter(x => x.d >= from); if (b.length >= 120) S[s] = align(b, cal); });
   console.log('universe: pool', syms.length, 'loaded', Object.keys(S).length, 'symbols,', cal.length, 'bars');
-  return prep({ cal, S, N: align(nifty, cal), V: align(vix, cal) });
+  return loadBhav(prep({ cal, S, N: align(nifty, cal), V: align(vix, cal) })); // NSE bhavcopy features (file ho to)
 }
