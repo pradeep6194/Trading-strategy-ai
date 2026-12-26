@@ -1,0 +1,44 @@
+name: near-miss-paper
+# PAPER ONLY (Pradeep 26 Dec 2026: "Paper-trial top 5 near-misses"). Cycle s9 ki top 5 near-miss families (nearmiss.js setup,
+# sirf pehli baar rows banata hai) + roz ka paper hisaab (discover.js paper: disc_* stage paper, liveCheck auto-pause).
+# discover.yml band hai (search roko, 26 Dec), isliye paper yahan se chalta hai. Koi broker order nahi.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 14 * * 1-5'   # 19:30 IST, din ka daily bar aane ke baad
+
+concurrency:
+  group: nmpaper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Date key
+        id: dt
+        run: echo "d=$(date -u +%F-%H)" >> "$GITHUB_OUTPUT"
+      - name: Restore stock data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: stockdata
+          key: stockdata-${{ steps.dt.outputs.d }}
+          restore-keys: stockdata-
+      - run: node nearmiss.js setup
+      - run: node discover.js paper
+        if: always()
+      - name: Save stock data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: stockdata
+          key: stockdata-${{ steps.dt.outputs.d }}
