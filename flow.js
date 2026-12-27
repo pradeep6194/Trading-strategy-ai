@@ -192,7 +192,7 @@ function applyQuotes(Q, now) {
   const live = S.live && isOpen(now);
   for (const x of [...S.st.values(), S.idx].filter(Boolean)) {
     const q = Q.get(x.eq); if (q && q.last_price > 0) { x.ltp = q.last_price; if (fin(q.net_change)) x.prev = q.last_price - q.net_change; if (q.average_price > 0) x.vw = q.average_price; x.bid = q.depth?.buy?.[0]?.price || 0; x.ask = q.depth?.sell?.[0]?.price || 0; if (live) mergeTick(x, now, q.last_price, q.volume); }
-    const f = x.fut && Q.get(x.fut); if (f) { if (f.oi > 0) x.oi = f.oi; if (f.previous_oi > 0) x.poi = f.previous_oi; }
+    const f = x.fut && Q.get(x.fut); if (f) { if (f.oi > 0) x.oi = f.oi; if (f.previous_oi > 0) x.poi = f.previous_oi; if (f.last_price > 0) x.fltp = f.last_price; }
   }
 }
 async function refreshQuotes(now) { applyQuotes(await quotes([...[...S.st.values()].flatMap((x) => [x.eq, x.fut]), IDX.key]), now); S.quotedAt = now; S.err = null; S.snap = null; }
@@ -235,7 +235,7 @@ export function applyTicks(feed, keys, now = Date.now()) {
   if (KST !== S.st) { KIDX = new Map(); for (const x of [...S.st.values(), S.idx].filter(Boolean)) { KIDX.set(x.eq, [x, 'eq']); if (x.fut) KIDX.set(x.fut, [x, 'fut']); } KST = S.st; }
   const live = S.live && isOpen(now) && S.date === ist(now).date; let n = 0;
   for (const k of keys) { const e = KIDX.get(k), r = feed.q.get(k); if (!e || !r) continue; const [x, kind] = e;
-    if (kind === 'fut') { if (r.oi > 0) x.oi = r.oi; continue; }
+    if (kind === 'fut') { if (r.oi > 0) x.oi = r.oi; if (r.ltp > 0) x.fltp = r.ltp; continue; }
     if (!(r.ltp > 0)) continue; x.ltp = r.ltp; if (r.cp > 0) x.prev = r.cp; if (r.atp > 0) x.vw = r.atp; if (r.bid >= 0) x.bid = r.bid; if (r.ask >= 0) x.ask = r.ask;
     if (live && x.c) mergeTick(x, now, r.ltp, r.vol); n++; }
   if (n) { S.snap = null; S.tickAt = now; } return n;
@@ -302,6 +302,7 @@ const SIDEWAYS_PAGE = fs.readFileSync(new URL('./sideways.html', import.meta.url
 const SETUPS_PAGE = fs.readFileSync(new URL('./setups.html', import.meta.url));
 const MOVERS_PAGE = fs.readFileSync(new URL('./movers.html', import.meta.url));
 const M40_PAGE = fs.readFileSync(new URL('./m40.html', import.meta.url));
+const CLOSEFADE_PAGE = fs.readFileSync(new URL('./closefade.html', import.meta.url));
 const M40C = { at: 0, v: null };
 const A1030_PAGE = fs.readFileSync(new URL('./after1030.html', import.meta.url));
 const GAME_PAGE = fs.readFileSync(new URL('./game.html', import.meta.url)), GAME_CORE = fs.readFileSync(new URL('./game_core.js', import.meta.url));
@@ -839,6 +840,13 @@ export async function handleFlow(req, res) {
     const q = new URLSearchParams((req.url || '').split('?')[1] || '');
     try { const SWM = await import('./sideways.js'); send(req, res, await swApi(SWM, q.get('d') || '', q.get('t'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }
     return true; }
+  if (p === '/closefade') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(CLOSEFADE_PAGE); return true; }
+  if (p === '/api/closefade') { // close-fade: 2:00 / 2:30 / 2:45 / 3:00 se ab tak sabse zyada gire F&O stocks, flow state se (closefade.js). Sirf jaankari
+    try { const CFM = await import('./closefade.js'); await refresh(); const now = Date.now(), pi = ist(now);
+      if (S.phase !== 'ready') { send(req, res, { loading: true, done: S.done, total: S.total, err: S.err, note: CFM.CF_NOTE }); return true; }
+      const live = S.live && isOpen(now) && S.date === pi.date;
+      send(req, res, { date: S.date, live, nowMin: live ? pi.min : 930, at: new Date(live ? (S.tickAt || S.quotedAt || now) : S.quotedAt || now).toISOString(), n: S.st.size, note: CFM.CF_NOTE, lists: CFM.cfLists([...S.st.values()], live ? pi.min : 930) });
+    } catch (e) { send(req, res, { error: e.message }, 502); } return true; }
   if (p === '/m40') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(M40_PAGE); return true; }
   if (p === '/api/m40') { // roz shaam (mvpaper.yml -> m40.js) bani list + pichhli lists ka nateeja, lab_kv 'm40'
     try { const M4 = await import('./m40.js'); let v = M40C.v;
