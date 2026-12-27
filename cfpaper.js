@@ -9,17 +9,22 @@
 // Chalna: mvpaper.yml (15:45 IST) — din d ka trade tab likha jaata hai jab agle trading din ki 09:15 candle aa jaye (yaani agle din ki run mein).
 // Data galti / corporate action: agar exit/entry ka farak 20% se zyada ho to trade nahi gina jaata (reason ke saath kv mein).
 import { slots, summary } from './mvpaper.js';
+import { readFileSync } from 'fs';
+// stock -> sector (241 F&O stocks; jo list mein nahi unpar sector had nahi)
+export const SECTOR = JSON.parse(readFileSync(new URL('./cfsector.json', import.meta.url), 'utf8'));
 
-export const CF = { id: 'cf_fade30', start: '2026-12-28', end: '2027-01-28', q: 0.05, sigI: 69, inI: 74, cap: 100000, slipBps: 5 };
-export const CF_NAME = 'Close-fade · aakhri 30 min ke sabse bade girne wale · raat bhar · F&O stocks';
+// 27 Dec (Pradeep "Haan, badal do"): 10 stock wale dono records % gir-awat se rank + ek sector se max 2 stock. Trial shuru hone se pehle badla.
+// Research (Rs 1 lakh, ~17 bps, 9:15 exit): 2022-24 +372/trade (ATR rank +317), 2025-26 +179 (+142), pichhle 100 din +1,78,896 (+1,39,610).
+export const CF = { id: 'cf_fade30', start: '2026-12-28', end: '2027-01-28', q: 0.05, sigI: 69, inI: 74, cap: 100000, slipBps: 5, mode: 'raw', secMax: 2 };
+export const CF_NAME = 'Close-fade · 10 stock · % rank · sector max 2 · raat bhar · F&O stocks';
 // Roz sirf 1 trade (Pradeep 26 Dec "Haan, ye bhi jodo"): aakhri 30 min mein % mein sabse zyada gira EK stock (ranking 2022-24 par chuni:
 // % gir-awat +496/trade vs ATR wali +436). 2025-26: +256/trade (Rs 1 lakh, ~17 bps), 65% din plus, 22/24 mahine; lagatar ghaata 8 din tak.
-export const CF1 = { ...CF, id: 'cf_fade30_one', k: 1, mode: 'raw' };
+export const CF1 = { ...CF, id: 'cf_fade30_one', k: 1, mode: 'raw', secMax: 0 };
 // Teesra record (Pradeep 27 Dec "Haan, bana do"): 10 stock, PDC shart (din ka high kal ke close ke upar gaya ho) + agle din 09:45 exit (09:40 candle ka close).
 // Research (Rs 1 lakh, ~17 bps): 2022-24 +237/trade, 2025-26 +43/trade (kamzor), pichhle 100 din +2,29,774. Haal ka pattern aage chalta hai ya nahi, ye dekhne ke liye.
 // 27 Dec (Pradeep "gap doun pr 9:15 wale exit ko jod do"): gap-down khule to 09:15 open par, gap-up/barabar to 09:40 (09:35 candle ka close). Trial shuru hone se pehle badla.
 export const CF2 = { ...CF, id: 'cf_fade30_pdc945', pdc: true, exitMin: 575, exitPx: 'close', gapDownOpen: true };
-export const CF2_NAME = 'Close-fade · 10 stock · PDC shart · gap-down 09:15 / gap-up 09:40 exit · raat bhar';
+export const CF2_NAME = 'Close-fade · 10 stock · % rank · sector max 2 · PDC · gap-down 09:15 / gap-up 09:40 exit';
 // agle din ki candles + entry -> exit { px, at }
 export function exitPrice(c, entry, P, istMin) {
   const o = c.find((z) => istMin(z[0]) === 555); if (!o) return null;
@@ -30,8 +35,8 @@ export function exitPrice(c, entry, P, istMin) {
 }
 export const CF1_NAME = 'Close-fade · roz 1 trade · aakhri 30 min mein sabse zyada gira stock · raat bhar';
 export const CF_RULES = [
-  'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki chaal, uske 20 din ke ATR se bhaag.',
-  'Sabse zyada gire 5% (~10 stock) LONG, din ke aakhri bhav par.',
+  'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki % chaal.',
+  'Sabse zyada % gire 5% (~10 stock) LONG, ek sector se max 2 stock, din ke aakhri bhav par.',
   'Agle trading din 09:15 open par band. Koi stop nahi.',
   'Har trade ~Rs 1 lakh. Kharcha: stock futures charges + 5 bps slippage har taraf. PAPER ONLY, 1 mahina (28 Dec - 28 Jan).'];
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -60,7 +65,9 @@ export function signal(b, dl, P = CF) {
 export function picks(items, P = CF) {
   const S = []; for (const it of items) { const g = signal(slots(it.c5), it.dl, P); if (g) S.push({ s: it.s, ...g }); }
   S.sort((a, b) => a.sig - b.sig); const k = P.k || Math.max(1, Math.floor(S.length * P.q));
-  const E = P.pdc ? S.filter((x) => x.pdcOk) : S;   // PDC: ginti (k) sab stocks se, chunav sirf shart paas karne walon mein
+  let E = S;
+  if (P.secMax) { const c = {}; E = E.filter((x) => { const g = SECTOR[x.s]; if (!g) return true; c[g] = (c[g] || 0) + 1; return c[g] <= P.secMax; }); }
+  if (P.pdc) E = E.filter((x) => x.pdcOk);   // PDC: ginti (k) sab stocks se, chunav sirf shart paas karne walon mein
   return { n: S.length, picks: E.slice(0, k).map((x) => ({ s: x.s, sig: r2(x.sig), entry: x.entry, atr: r2(x.atr) })) };
 }
 // pick + agle din ka 09:15 open -> trade (rupees) ya null
@@ -133,13 +140,13 @@ async function run(CF, NAME, RULES, BT) {
   }
   await card(true);
 }
-export const CBT = { n: 4850, netBps: 22.6, win: 67.4, note: 'Research (cash 15-min, 9 bps futures kharcha): rule 2022-24 par tay, 2025-26 par ek baar test: 4850 trades, +22.6 bps/trade, t 6.5, 24/24 mahine plus. 588 tarike aazmaaye. 2025-26 is idea family ke liye poori tarah anchhua nahi tha.' };
+export const CBT = { n: 4850, netBps: 17.9, win: 70, note: 'Research (cash 15-min, Rs 1 lakh, ~17 bps): % rank + sector max 2, 09:15 exit. 2022-24 +372/trade (ranking yahin chuni), 2025-26 +179/trade, 70% din plus; pichhle 100 din +1,78,896.' };
 export const CBT1 = { n: 485, netBps: 25.6, win: 65, note: 'Research (cash 15-min, Rs 1 lakh, ~17 bps): roz 1 trade, 2022-24 +496/trade (ranking yahin chuni), 2025-26 485 trades +256/trade, 65% plus, 22/24 mahine, lagatar ghaata 8 din tak. Pichhle 100 din +14,825.' };
-export const CBT2 = { n: 4850, netBps: 4.1, win: null, note: 'Research (cash 15-min, Rs 1 lakh, ~17 bps; gap-up par 09:45 se andaza): 10 stock + PDC + gap-down 09:15 / gap-up der se exit. 2022-24 +203/trade, 2025-26 +41/trade (kamzor), pichhle 100 din +2,67,071. 09:15 exit lambe samay mein behtar tha; ye record haal ke pattern ki jaanch ke liye hai.' };
+export const CBT2 = { n: 4848, netBps: 6.2, win: null, note: 'Research (cash 15-min, Rs 1 lakh, ~17 bps; gap-up par 09:45 se andaza): % rank + sector max 2 + PDC + gap-down 09:15 / gap-up der se exit. 2022-24 +277/trade, 2025-26 +62/trade (kamzor), pichhle 100 din +3,00,559. 09:15 exit lambe samay mein behtar tha; ye record haal ke pattern ki jaanch ke liye hai.' };
 export const CF2_RULES = [
-  'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki chaal, uske 20 din ke ATR se bhaag.',
+  'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki % chaal.',
   'Sirf woh stock jinka din ka high kal ke close ke upar gaya ho (PDC shart).',
-  'Sabse zyada gire ~10 (sab stocks ka 5%) LONG, din ke aakhri bhav par.',
+  'Sabse zyada % gire ~10 (sab stocks ka 5%) LONG, ek sector se max 2 stock, din ke aakhri bhav par.',
   'Agle din gap-down khule (open < kharid bhav) to 09:15 open par band; warna 09:40 par band (09:35 wali 5-min candle ka close). Koi stop nahi.',
   'Har trade ~Rs 1 lakh. Kharcha: stock futures charges + 5 bps slippage har taraf. PAPER ONLY, 1 mahina (28 Dec - 28 Jan).'];
 export const CF1_RULES = [
@@ -152,7 +159,7 @@ async function ensureCard(sb, CF, NAME, RULES, BT, sync = false) {
   const sm = summary(T), today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
   await sb.upsert('lab_strategies', [{ id: CF.id, name: NAME, stage: 'paper', frozen_at: CF.start,
     hypothesis: 'Jo F&O stock din ke aakhri 30 min mein apne normal se bahut zyada girte hain, woh agle din khulte waqt us gir-awat ka hissa wapas le lete hain.',
-    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, mode: CF.mode || 'atr', pdc: !!CF.pdc, entry: '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end },
+    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, mode: CF.mode || 'atr', secMax: CF.secMax || null, pdc: !!CF.pdc, entry: '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end },
     verdict: `PAPER ONLY · 1 mahina trial ${CF.start} se ${CF.end}${today > CF.end ? ' (KHATAM)' : ''} · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
     ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),

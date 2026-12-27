@@ -5,8 +5,9 @@ const dl = Array.from({ length: 25 }, (_, i) => [`2026-11-${String(i + 1).padSta
 ok(Math.abs(F.atr20(dl, [102, 98, 100]) - 4) < 1e-9, 'atr20: har din range 4 -> 4%');
 ok(F.atr20(dl.slice(0, 10), [102, 98, 100]) === null, 'atr20: 21 din se kam -> null');
 const t0 = Date.parse('2026-12-28T09:15:00+05:30'), mk = (last) => Array.from({ length: 75 }, (_, i) => [t0 + i * 300e3, 100, 101, 99, i === 74 ? last : 100, 1000]);
-const s = F.signal(M.slots(mk(98)), dl);
+const s = F.signal(M.slots(mk(98)), dl, { ...F.CF, mode: 'atr' }), sr = F.signal(M.slots(mk(98)), dl);
 const a = (19 * 4 + 2 / 98 * 100) / 20; ok(s && Math.abs(s.atr - a) < 1e-9 && Math.abs(s.sig - (-2 / a)) < 1e-9 && s.entry === 98, 'signal: 15:00 open 100 -> 15:25 close 98, ATR (aaj shamil)');
+ok(Math.abs(sr.sig - (-2)) < 1e-9, 'CF: signal ab % mein (-2%)');
 const c5 = mk(98); c5.splice(69, 1); ok(F.signal(M.slots(c5), dl) === null, 'signal: 15:00 candle nahi -> null');
 const items = Array.from({ length: 40 }, (_, i) => ({ s: 'S' + i, c5: mk(100 - i * 0.05), dl }));
 const P = F.picks(items); ok(P.n === 40 && P.picks.length === 2 && P.picks[0].s === 'S39' && P.picks[1].s === 'S38', 'picks: sabse zyada gire 5% (40 mein 2)');
@@ -17,7 +18,14 @@ ok(F.trade({ entry: 500 }, 300).skip, 'trade: 20%+ farak -> skip (corporate acti
 ok(F.trade({ entry: 500 }, null) === null, 'trade: open nahi -> null');
 const P1 = F.picks(items, F.CF1); ok(P1.picks.length === 1 && P1.picks[0].s === 'S39' && Math.abs(P1.picks[0].sig - (-1.95)) < 0.01, 'CF1: roz 1 pick, % mein sabse zyada gira');
 const lowAtr = { s: 'Q', c5: mk(99.5), dl: Array.from({ length: 25 }, (_, i) => [dl[i][0], 100.2, 99.8, 100]) };
-ok(F.picks([lowAtr, items[39]], F.CF).picks[0].s === 'Q' && F.picks([lowAtr, items[39]], F.CF1).picks[0].s === 'S39', 'CF ATR se, CF1 % se rank karta hai');
+ok(F.picks([lowAtr, items[39]], { ...F.CF, mode: 'atr' }).picks[0].s === 'Q' && F.picks([lowAtr, items[39]], F.CF).picks[0].s === 'S39' && F.picks([lowAtr, items[39]], F.CF1).picks[0].s === 'S39', 'CF aur CF1 dono % se rank (ATR wala sirf purana)');
+const banks = ['HDFCBANK', 'ICICIBANK', 'SBIN', 'AXISBANK'].map((n, i) => ({ s: n, c5: mk(97 - i * 0.1), dl }));
+const PB = F.picks([...banks, ...items], F.CF).picks.map((p) => p.s);
+ok(F.SECTOR.HDFCBANK === 'BANK' && PB.length === 2 && PB.join() === 'AXISBANK,SBIN', 'CF: ek sector se max 2 (4 bank gire, 2 hi liye)');
+const PB3 = F.picks([...banks, ...items].slice(0, 44), { ...F.CF, q: 0.1 }).picks.map((p) => p.s);
+ok(PB3.filter((x) => F.SECTOR[x] === 'BANK').length === 2 && PB3.includes('S39'), 'CF: 3rd/4th bank ki jagah agla stock');
+ok(F.picks([...banks, ...items], F.CF1).picks[0].s === 'AXISBANK' && !F.CF1.secMax, 'CF1: roz 1 trade waisa hi');
+ok(F.CF2.secMax === 2 && F.CF2.mode === 'raw', 'CF2 bhi % rank + sector max 2');
 ok(F.CF1.id === 'cf_fade30_one' && F.CF1.k === 1 && F.CF1.start === F.CF.start, 'CF1 id / dates');
 const noPdc = { s: 'N', c5: mk(96), dl: Array.from({ length: 25 }, (_, i) => [dl[i][0], 102, 98, i === 24 ? 101.5 : 100]) };
 ok(F.picks([noPdc, ...items], F.CF).picks.some((p) => p.s === 'N') && !F.picks([noPdc, ...items], F.CF2).picks.some((p) => p.s === 'N'), 'CF2: din ka high kal ke close se upar nahi -> skip');
