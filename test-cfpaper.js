@@ -19,6 +19,10 @@ const P1 = F.picks(items, F.CF1); ok(P1.picks.length === 1 && P1.picks[0].s === 
 const lowAtr = { s: 'Q', c5: mk(99.5), dl: Array.from({ length: 25 }, (_, i) => [dl[i][0], 100.2, 99.8, 100]) };
 ok(F.picks([lowAtr, items[39]], F.CF).picks[0].s === 'Q' && F.picks([lowAtr, items[39]], F.CF1).picks[0].s === 'S39', 'CF ATR se, CF1 % se rank karta hai');
 ok(F.CF1.id === 'cf_fade30_one' && F.CF1.k === 1 && F.CF1.start === F.CF.start, 'CF1 id / dates');
+const noPdc = { s: 'N', c5: mk(96), dl: Array.from({ length: 25 }, (_, i) => [dl[i][0], 102, 98, i === 24 ? 101.5 : 100]) };
+ok(F.picks([noPdc, ...items], F.CF).picks.some((p) => p.s === 'N') && !F.picks([noPdc, ...items], F.CF2).picks.some((p) => p.s === 'N'), 'CF2: din ka high kal ke close se upar nahi -> skip');
+ok(F.picks([noPdc, ...items], F.CF2).picks.length === 2, 'CF2: ginti sab stocks se (41 -> 2)');
+ok(F.CF2.id === 'cf_fade30_pdc945' && F.CF2.exitMin === 580 && F.CF2.exitPx === 'close' && F.CF2.pdc, 'CF2 id / 09:45 exit');
 ok(F.CF.id === 'cf_fade30' && F.CF.start === '2026-12-28' && F.CF.end === '2027-01-28' && F.CF.q === 0.05, 'trial dates / id');
 ok(M.MVP.id === 'mv_vwaprev' && V.FP.id === 'mv_fade5' && V.FP.start === '2026-12-26', 'purane trial nahi badle');
 console.log(`test-cfpaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

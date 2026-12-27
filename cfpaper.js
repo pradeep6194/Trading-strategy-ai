@@ -15,6 +15,10 @@ export const CF_NAME = 'Close-fade · aakhri 30 min ke sabse bade girne wale · 
 // Roz sirf 1 trade (Pradeep 26 Dec "Haan, ye bhi jodo"): aakhri 30 min mein % mein sabse zyada gira EK stock (ranking 2022-24 par chuni:
 // % gir-awat +496/trade vs ATR wali +436). 2025-26: +256/trade (Rs 1 lakh, ~17 bps), 65% din plus, 22/24 mahine; lagatar ghaata 8 din tak.
 export const CF1 = { ...CF, id: 'cf_fade30_one', k: 1, mode: 'raw' };
+// Teesra record (Pradeep 27 Dec "Haan, bana do"): 10 stock, PDC shart (din ka high kal ke close ke upar gaya ho) + agle din 09:45 exit (09:40 candle ka close).
+// Research (Rs 1 lakh, ~17 bps): 2022-24 +237/trade, 2025-26 +43/trade (kamzor), pichhle 100 din +2,29,774. Haal ka pattern aage chalta hai ya nahi, ye dekhne ke liye.
+export const CF2 = { ...CF, id: 'cf_fade30_pdc945', pdc: true, exitMin: 580, exitPx: 'close' };
+export const CF2_NAME = 'Close-fade · 10 stock · PDC shart · agle din 09:45 exit · raat bhar';
 export const CF1_NAME = 'Close-fade · roz 1 trade · aakhri 30 min mein sabse zyada gira stock · raat bhar';
 export const CF_RULES = [
   'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki chaal, uske 20 din ke ATR se bhaag.',
@@ -41,13 +45,14 @@ export function signal(b, dl, P = CF) {
   const c = b[P.inI][3], a = atr20(dl, [h, l, c]); if (!a || !(c > 0)) return null;
   const pc = dl[dl.length - 1]?.[3]; if (pc > 0 && Math.abs(c / pc - 1) > 0.25) return null;
   const mv = (c / b[P.sigI][0] - 1) * 100;
-  return { sig: P.mode === 'raw' ? mv : mv / a, entry: c, atr: a };
+  return { sig: P.mode === 'raw' ? mv : mv / a, entry: c, atr: a, pdcOk: pc > 0 ? h > pc : true };
 }
 // din d ke saare stocks -> sabse neeche q (kam se kam 1)
 export function picks(items, P = CF) {
   const S = []; for (const it of items) { const g = signal(slots(it.c5), it.dl, P); if (g) S.push({ s: it.s, ...g }); }
   S.sort((a, b) => a.sig - b.sig); const k = P.k || Math.max(1, Math.floor(S.length * P.q));
-  return { n: S.length, picks: S.slice(0, k).map((x) => ({ s: x.s, sig: r2(x.sig), entry: x.entry, atr: r2(x.atr) })) };
+  const E = P.pdc ? S.filter((x) => x.pdcOk) : S;   // PDC: ginti (k) sab stocks se, chunav sirf shart paas karne walon mein
+  return { n: S.length, picks: E.slice(0, k).map((x) => ({ s: x.s, sig: r2(x.sig), entry: x.entry, atr: r2(x.atr) })) };
 }
 // pick + agle din ka 09:15 open -> trade (rupees) ya null
 export function trade(p, exitOpen, P = CF) {
@@ -98,9 +103,9 @@ async function run(CF, NAME, RULES, BT) {
     // 2) agla trading din ka 09:15 open
     let e = null, opens = null;
     for (let x = nextDay(d); x <= today; x = nextDay(x)) {
-      if (!wkday(x)) continue; if (x === today && nowMin < 925) break;
+      if (!wkday(x)) continue; if (x === today && nowMin < (CF.exitMin || 555) + 10) break;
       const o = {}; let got = 0;
-      for (const p of P.picks) { try { const ck = p.s + '|' + x; if (!C5.has(ck)) C5.set(ck, await h5(by.get(p.s)?.eq, x)); const c = C5.get(ck); const k = c.find((z) => istMin(z[0]) === 555); if (k) { o[p.s] = +k[1]; got++; } } catch (er) { if (/401/.test(er.message)) throw er; } }
+      for (const p of P.picks) { try { const ck = p.s + '|' + x; if (!C5.has(ck)) C5.set(ck, await h5(by.get(p.s)?.eq, x)); const c = C5.get(ck); const k = c.find((z) => istMin(z[0]) === (CF.exitMin || 555)); if (k) { o[p.s] = CF.exitPx === 'close' ? +k[4] : +k[1]; got++; } } catch (er) { if (/401/.test(er.message)) throw er; } }
       if (got) { e = x; opens = o; break; }
       if (x === today) break; // aaj ka data abhi nahi
     }
@@ -109,7 +114,7 @@ async function run(CF, NAME, RULES, BT) {
     for (const p of P.picks) {
       const t = trade(p, opens[p.s], CF); if (!t) { skips.push(p.s + ': open nahi'); continue; } if (t.skip) { skips.push(p.s + ': ' + t.skip); continue; }
       rows.push({ key: `${CF.id}|${p.s}|${d}`, strategy_id: CF.id, symbol: p.s, entry_at: d, exit_at: e, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
-        reason: `long · aakhri 30 min ${p.sig}${CF.mode === 'raw' ? '%' : ' ATR'} · entry ${d} 15:29 · exit ${e} 09:15 open`, source: 'paper' });
+        reason: `long · aakhri 30 min ${p.sig}${CF.mode === 'raw' ? '%' : ' ATR'} · entry ${d} 15:29 · exit ${e} ${CF.exitMin ? '09:45' : '09:15 open'}${CF.pdc ? ' · PDC paas' : ''}`, source: 'paper' });
     }
     if (rows.length) await sb.upsert('lab_trades', rows, 'key');
     kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss };
@@ -121,6 +126,13 @@ async function run(CF, NAME, RULES, BT) {
 }
 export const CBT = { n: 4850, netBps: 22.6, win: 67.4, note: 'Research (cash 15-min, 9 bps futures kharcha): rule 2022-24 par tay, 2025-26 par ek baar test: 4850 trades, +22.6 bps/trade, t 6.5, 24/24 mahine plus. 588 tarike aazmaaye. 2025-26 is idea family ke liye poori tarah anchhua nahi tha.' };
 export const CBT1 = { n: 485, netBps: 25.6, win: 65, note: 'Research (cash 15-min, Rs 1 lakh, ~17 bps): roz 1 trade, 2022-24 +496/trade (ranking yahin chuni), 2025-26 485 trades +256/trade, 65% plus, 22/24 mahine, lagatar ghaata 8 din tak. Pichhle 100 din +14,825.' };
+export const CBT2 = { n: 4850, netBps: 4.3, win: null, note: 'Research (cash 15-min, Rs 1 lakh, ~17 bps): 10 stock + PDC shart + 09:45 exit. 2022-24 +237/trade, 2025-26 +43/trade (kamzor), pichhle 100 din +2,29,774. 09:15 exit lambe samay mein behtar tha; ye record haal ke pattern ki jaanch ke liye hai.' };
+export const CF2_RULES = [
+  'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki chaal, uske 20 din ke ATR se bhaag.',
+  'Sirf woh stock jinka din ka high kal ke close ke upar gaya ho (PDC shart).',
+  'Sabse zyada gire ~10 (sab stocks ka 5%) LONG, din ke aakhri bhav par.',
+  'Agle trading din 09:45 par band (09:40 wali 5-min candle ka close). Koi stop nahi.',
+  'Har trade ~Rs 1 lakh. Kharcha: stock futures charges + 5 bps slippage har taraf. PAPER ONLY, 1 mahina (28 Dec - 28 Jan).'];
 export const CF1_RULES = [
   'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki chaal %.',
   'Sabse zyada gira EK stock LONG, din ke aakhri bhav par.',
@@ -131,7 +143,7 @@ async function ensureCard(sb, CF, NAME, RULES, BT, sync = false) {
   const sm = summary(T), today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
   await sb.upsert('lab_strategies', [{ id: CF.id, name: NAME, stage: 'paper', frozen_at: CF.start,
     hypothesis: 'Jo F&O stock din ke aakhri 30 min mein apne normal se bahut zyada girte hain, woh agle din khulte waqt us gir-awat ka hissa wapas le lete hain.',
-    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, mode: CF.mode || 'atr', entry: '15:29 (aakhri bhav)', exit: 'agle din 09:15 open', start: CF.start, end: CF.end },
+    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, mode: CF.mode || 'atr', pdc: !!CF.pdc, entry: '15:29 (aakhri bhav)', exit: CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end },
     verdict: `PAPER ONLY · 1 mahina trial ${CF.start} se ${CF.end}${today > CF.end ? ' (KHATAM)' : ''} · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
     ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),
@@ -148,9 +160,9 @@ async function showPicks(d) {
       .map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => istDay(k[0]) === d).sort((a, b) => a[0] - b[0]);
     if (c5.length) items.push({ s: x.s, c5, dl }); } catch (e) { if (/401/.test(e.message)) throw e; } }
   console.log(d, 'stocks', items.length); const by = new Map(items.map((x) => [x.s, x]));
-  for (const [P, nm] of [[CF, '10 stock'], [CF1, 'roz 1 trade']]) {
+  for (const [P, nm] of [[CF, '10 stock'], [CF1, 'roz 1 trade'], [CF2, '10 stock PDC']]) {
     for (const p of picks(items, P).picks) { const it = by.get(p.s), b = slots(it.c5), pc = it.dl[it.dl.length - 1]?.[3];
       console.log(`PICK ${nm} | ${p.s} | 15:00-15:30 ${r2((b[P.inI][3] / b[P.sigI][0] - 1) * 100)}% | ATR ${p.atr}% | 15:29 ${p.entry} | din ${pc ? r2((p.entry / pc - 1) * 100) : '?'}% | open ${b[0]?.[0]}`); } }
 }
-async function runAll() { await run(CF, CF_NAME, CF_RULES, CBT); await run(CF1, CF1_NAME, CF1_RULES, CBT1); }
+async function runAll() { await run(CF, CF_NAME, CF_RULES, CBT); await run(CF1, CF1_NAME, CF1_RULES, CBT1); await run(CF2, CF2_NAME, CF2_RULES, CBT2); }
 if (process.argv[1]?.split('/').pop() === 'cfpaper.js') { (process.argv[2] === 'picks' ? showPicks(process.argv[3]) : runAll()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
