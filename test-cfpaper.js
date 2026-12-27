@@ -43,7 +43,7 @@ console.log(`test-cfpaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(
 { const t0 = Date.parse('2026-12-15T07:00:00Z') / 1000, ts = [], cl = [];
   for (let h = 0; h < 30; h++) { ts.push(t0 + h * 3600); cl.push(h < 26 ? 100 : 98); }   // 15 Dec 07:00 se 16 Dec 12:00 tak
   const J = { chart: { result: [{ timestamp: ts, indicators: { quote: [{ close: cl }] } }] } };
-  ok(F.daxChange(J, '2026-12-16') === 0 && F.daxChange(J, '2026-12-20') === null, 'DAX: 10:00 UTC tak ka bhav, purana data -> null');
+  ok(F.daxChange(J, '2026-12-16') === -2 && F.daxChange(J, '2026-12-20') === null, 'DAX: 10:00 UTC tak ka bhav (100 -> 98 = -2%), purana data -> null');
   const L = F.daxLog({ a: { net: 100, daxSkip: true }, b: { net: -50, daxSkip: false }, h: { holiday: true } });
   ok(L.din === 2 && L.skipDin === 1 && L.skipNet === 100 && L.tradeNet === -50, 'DAX log: skip aur trade din alag'); }
 console.log('test-cfpaper (DAX):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
