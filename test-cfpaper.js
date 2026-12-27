@@ -22,7 +22,12 @@ ok(F.CF1.id === 'cf_fade30_one' && F.CF1.k === 1 && F.CF1.start === F.CF.start, 
 const noPdc = { s: 'N', c5: mk(96), dl: Array.from({ length: 25 }, (_, i) => [dl[i][0], 102, 98, i === 24 ? 101.5 : 100]) };
 ok(F.picks([noPdc, ...items], F.CF).picks.some((p) => p.s === 'N') && !F.picks([noPdc, ...items], F.CF2).picks.some((p) => p.s === 'N'), 'CF2: din ka high kal ke close se upar nahi -> skip');
 ok(F.picks([noPdc, ...items], F.CF2).picks.length === 2, 'CF2: ginti sab stocks se (41 -> 2)');
-ok(F.CF2.id === 'cf_fade30_pdc945' && F.CF2.exitMin === 580 && F.CF2.exitPx === 'close' && F.CF2.pdc, 'CF2 id / 09:45 exit');
+ok(F.CF2.id === 'cf_fade30_pdc945' && F.CF2.exitMin === 575 && F.CF2.gapDownOpen && F.CF2.pdc, 'CF2 id / gap rule');
+const im = (t) => { const d = new Date(+t + 19800e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const nd = Array.from({ length: 10 }, (_, i) => [Date.parse('2026-12-29T09:15:00+05:30') + i * 300e3, 100 + i, 0, 0, 100 + i + 0.5, 0]);
+ok(F.exitPrice(nd, 101, F.CF2, im).px === 100 && /gap-down/.test(F.exitPrice(nd, 101, F.CF2, im).at), 'CF2: gap-down (open 100 < kharid 101) -> 09:15 open');
+ok(F.exitPrice(nd, 99, F.CF2, im).px === 104.5 && F.exitPrice(nd, 99, F.CF2, im).at === '09:40', 'CF2: gap-up -> 09:35 candle close (09:40)');
+ok(F.exitPrice(nd, 99, F.CF, im).px === 100, 'CF: hamesha 09:15 open');
 ok(F.CF.id === 'cf_fade30' && F.CF.start === '2026-12-28' && F.CF.end === '2027-01-28' && F.CF.q === 0.05, 'trial dates / id');
 ok(M.MVP.id === 'mv_vwaprev' && V.FP.id === 'mv_fade5' && V.FP.start === '2026-12-26', 'purane trial nahi badle');
 console.log(`test-cfpaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
