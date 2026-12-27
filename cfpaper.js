@@ -177,7 +177,7 @@ async function run(CF, NAME, RULES, BT) {
       const ivz = {}; for (const p of P.picks) ivz[p.s] = ivzFor(p.s, d);
       const keep = P.picks.filter((p) => !(ivz[p.s] > IVZ_TH) && opens[p.s] > 0);
       const v930 = keep.map((p) => { const z = o930[p.s]; if (!z) return null; return ((z.open < p.entry ? z.open : z.c930) / p.entry - 1) * 100; });
-      const stop = v930.length && v930.every((z) => z != null) && v930.reduce((a, b) => a + b, 0) / v930.length < -STOP930;
+      const stop = !!CF.exitMin && v930.length && v930.every((z) => z != null) && v930.reduce((a, b) => a + b, 0) / v930.length < -STOP930;   // 9:15 exit wale record mein 9:30 stop ka matlab nahi
       let net = 0; for (const p of keep) { const z = o930[p.s]; const ex = stop && z && !(z.open < p.entry) ? z.c930 : opens[p.s]; const t = trade(p, ex, CF); if (t && !t.skip) net += t.net; }
       combo = { daxSkip: P.daxSkip ?? null, ivSkip: P.picks.filter((p) => ivz[p.s] > IVZ_TH).map((p) => p.s), ivz, stop930: !!stop, net: P.daxSkip ? 0 : Math.round(net) };
     } catch (er) { console.log('combo log nahi bana:', er.message); }
