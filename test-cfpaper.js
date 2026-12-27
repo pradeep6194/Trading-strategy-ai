@@ -52,3 +52,7 @@ console.log('test-cfpaper (DAX):', pass, 'pass,', fail, 'fail'); if (fail) proce
   const iv = F.atmIv(x, 'R'); ok(Math.abs(iv - 5.5 / 100 / Math.sqrt(13 / 365) / 0.8) < 1e-9, 'atmIv: ATM straddle se IV');
   ok(F.ivzFor('R', '2026-12-16', '/nahi/hai') === null && F.IVZ_TH === 1.4 && F.STOP930 === 0.25, 'ivz: bhavcopy na ho to null'); }
 console.log('test-cfpaper (IV):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
+// Chautha record: futures, 1 lot, Rs 900
+{ const t = F.tradeFut({ entry: 100, lot: 500 }, 101, F.CF3); ok(t.q === 500 && t.gross === 500 && t.cost === 900 && t.net === -400, 'CF3: 1 lot, Rs 900 flat');
+  ok(F.tradeFut({ entry: 100 }, 101, F.CF3) === null && F.CF3.fut && F.CF3.mode === 'raw' && !F.CF3.pdc && !F.CF3.exitMin, 'CF3: lot na ho to null, 09:15 exit, % rank'); }
+console.log('test-cfpaper (fut):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
