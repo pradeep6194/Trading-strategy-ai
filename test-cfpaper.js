@@ -56,3 +56,6 @@ console.log('test-cfpaper (IV):', pass, 'pass,', fail, 'fail'); if (fail) proces
 { const t = F.tradeFut({ entry: 100, lot: 500 }, 101, F.CF3); ok(t.q === 500 && t.gross === 500 && t.cost === 900 && t.net === -400, 'CF3: 1 lot, Rs 900 flat');
   ok(F.tradeFut({ entry: 100 }, 101, F.CF3) === null && F.CF3.fut && F.CF3.mode === 'raw' && !F.CF3.pdc && !F.CF3.exitMin, 'CF3: lot na ho to null, 09:15 exit, % rank'); }
 console.log('test-cfpaper (fut):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
+// paanchva record: vol-target size
+{ ok(Math.abs(F.vtSize(F.VT_SEED.r) - 1.2497) < 0.001, 'vtSize seed 1.25'); ok(F.vtSize([0.01]) === 0.73, 'vtSize kam history -> 0.73');
+  ok(F.CF4.k === 5 && F.CF4.sigI === 66 && F.CF4.inI === 71 && !F.CF4.secMax, 'CF4 niyam'); }

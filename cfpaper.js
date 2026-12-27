@@ -89,6 +89,25 @@ export function tradeFut(p, ex, P = CF3) {
   const q = p.lot, gross = (ex - p.entry) * q, c = P.flatCost;
   return { q, entry: p.entry, exit: ex, gross: r2(gross), cost: c, net: r2(gross - c), pct: (ex / p.entry - 1) * 100 };
 }
+// Paanchva record (Pradeep 27 Dec 'Haan, daalo'): swing/rally cf15 ka pick. 14:45->15:15 sabse zyada gire 5 (cash se rank, sector cap nahi),
+// FUTURES par 15:15 (15:10 candle close) kharid, agle din future 09:15 open par bech, 1 lot, Rs 900. Cash bhav ka P&L saath mein.
+// Vol-target sirf likha jata hai: size = 0.73 x min(2, t / pichhle 20 din ke strategy return ki std) (research ki tarah, cash return se).
+export const CF4 = { ...CF, id: 'cf_fade1515_vt', k: 5, sigI: 66, inI: 71, mode: 'raw', secMax: 0, futMain: true, entryMin: 910, flatCost: 900 };
+export const CF4_NAME = 'Close-fade 3:15 · 5 stock · 2:45-3:15 girawat · FUTURES bhav · vol-target size';
+export const CF4_RULES = [
+  'Roz 15:15 par: har F&O stock ki 14:45 se 15:15 tak ki % chaal (cash bhav).',
+  'Sabse zyada gire 5 stock ka near-month FUTURE LONG, 15:15 ke bhav par (15:10-15:15 candle ka close). Sector ki koi had nahi.',
+  'Agle trading din future ke 09:15 open par band. Koi stop nahi.',
+  'Har stock 1 lot, kharcha Rs 900 har trade. Cash bhav ka P&L bhi saath mein likha jata hai.',
+  'Size ka hisaab (sirf likha jata hai): 0.73 x min(2, purane daur ki uthal-puthal / pichhle 20 din ki uthal-puthal). Shant bazaar mein zyada, tez mein kam. PAPER ONLY, 28 Dec - 28 Jan.'];
+export const CBT4 = { n: null, netBps: null, win: null, note: 'Research (swing/rally cf15, cash 15-min, 0.17% kharcha, 32 tareeke mein se chuna): 2025 +23.1% DD -10%; 2026 Jan-Jun 9.7%/saal DD -9.1%; 2026 Jul-Dec 13.5%/saal DD -5.4%; 2026 poora +11.1%. Cash bhav par hai, futures par kam ho sakta hai; Jul-Dec poori tarah nayi jaanch nahi.' };
+export const VT_T = 0.00888686592633006, VT_SIZE = 0.73;
+export const VT_SEED = { till: '2026-12-17', r: [-0.004719, 0.005083, -0.007391, 0.005549, -0.001707, 0.012852, -0.00385, -0.003057, 0.006074, 0.00181, -0.000971, -0.000815, -0.001702, 0.003255, -0.003126, 0.00305, 0.006605, -0.007455, 0.001129, 0.004838] };
+export function vtSize(hist) {
+  const r = hist.slice(-20); if (r.length < 20) return VT_SIZE;
+  const m = r.reduce((a, b) => a + b, 0) / r.length, sd = Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (r.length - 1));
+  return sd > 0 ? VT_SIZE * Math.min(2, VT_T / sd) : VT_SIZE;
+}
 export const CF1_NAME = 'Close-fade · roz 1 trade · aakhri 30 min mein sabse zyada gira stock · raat bhar';
 export const CF_RULES = [
   'Roz 15:25 par: har F&O stock ki aakhri 30 min (15:00 se) ki % chaal.',
@@ -173,7 +192,8 @@ async function run(CF, NAME, RULES, BT) {
         // futures record: chhutti tabhi maano jab cash ka data bhi na ho (futures data na milna chhutti nahi)
         const hol = items.length === 0 && d < today && (!CF.fut || !(await h5(uni[0].eq, d).catch(() => [1])).length);
         if (hol) { kv.done[d] = { holiday: true }; await save(); } continue; }
-      P = { ...picks(items, CF), miss, ...(await daxFor(d)) }; P.picks = P.picks.map((p) => ({ ...p, lot: by.get(p.s)?.lot, key: by.get(p.s)?.fut }));   // futures key/lot (cash records ke futures log ke liye bhi) kv.pend = { ...(kv.pend || {}), [d]: P }; await save();
+      P = { ...picks(items, CF), miss, ...(await daxFor(d)) }; P.picks = P.picks.map((p) => ({ ...p, lot: by.get(p.s)?.lot, key: by.get(p.s)?.fut }));
+      kv.pend = { ...(kv.pend || {}), [d]: P }; await save();   // futures key/lot upar (cash records ke futures log ke liye bhi)
       console.log(d, 'picks', P.picks.map((p) => p.s).join(','));
     }
     // 2) agla trading din ka 09:15 open
@@ -192,6 +212,27 @@ async function run(CF, NAME, RULES, BT) {
       rows.push({ key: `${CF.id}|${p.s}|${d}`, strategy_id: CF.id, symbol: p.s, entry_at: d, exit_at: e, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
         reason: `${CF.fut ? 'FUTURE ' + (p.lot || '') + ' qty · ' : ''}long · aakhri 30 min ${p.sig}${CF.mode === 'raw' ? '%' : ' ATR'} · entry ${d} 15:29 · exit ${e} ${ats[p.s] || '09:15 open'}${CF.pdc ? ' · PDC paas' : ''}${P.dax != null ? ` · DAX ${P.dax}% (rule: ${P.daxSkip ? 'skip' : 'trade'})` : ''}`, source: 'paper' });
     }
+    // paanchva record: asli P&L futures par (15:15 kharid -> 09:15 open), cash P&L reason mein; vol-target size log
+    let vtLog = null;
+    if (CF.futMain) {
+      rows.length = 0; skips.length = 0; let rsum = 0, rn = 0, cashNet = 0;
+      for (const p of P.picks) {
+        try {
+          if (!p.key || !(p.lot > 0)) { skips.push(p.s + ': future nahi'); continue; }
+          const ka = 'F|' + p.s + '|' + d, kb = 'F|' + p.s + '|' + e;
+          if (!C5.has(ka)) C5.set(ka, await h5(p.key, d)); if (!C5.has(kb)) C5.set(kb, await h5(p.key, e));
+          const en = C5.get(ka).find((z) => istMin(z[0]) === CF.entryMin)?.[4], ex = C5.get(kb).find((z) => istMin(z[0]) === 555)?.[1];
+          const t = tradeFut({ entry: en, lot: p.lot }, ex, CF); if (!t) { skips.push(p.s + ': future bhav nahi'); continue; } if (t.skip) { skips.push(p.s + ': ' + t.skip); continue; }
+          const co = opens[p.s], cp = co > 0 ? Math.round(p.lot * (co - p.entry) - 900) : null; if (cp != null) { cashNet += cp; rsum += co / p.entry - 1 - 0.0017; rn++; }
+          rows.push({ key: `${CF.id}|${p.s}|${d}`, strategy_id: CF.id, symbol: p.s, entry_at: d, exit_at: e, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
+            reason: `FUTURE ${p.lot} qty · long · 14:45-15:15 ${p.sig}% (cash) · entry ${d} 15:15 · exit ${e} 09:15 open · CASH ${p.entry} -> ${co ?? '?'} P&L ${cp ?? '?'}`, source: 'paper' });
+        } catch (er) { if (/401/.test(er.message)) throw er; skips.push(p.s + ': ' + er.message.slice(0, 40)); }
+      }
+      const hist = kv.vtHist || [...VT_SEED.r], size = vtSize(hist), r = rn ? rsum / 5 : 0;
+      const fnet = rows.reduce((a, x) => a + x.net, 0);
+      vtLog = { size: Math.round(size * 100) / 100, r: Math.round(r * 1e6) / 1e6, cashNet, sizedFutNet: Math.round(fnet * size) };
+      kv.vtHist = [...hist, r].slice(-40);
+    }
     // teeno rule milakar (SIRF LOG): DAX skip -> 0; warna IV skip wale picks hatao, 9:30 par kul -0.25% ho to baaki 9:30 par
     let combo = null;
     try {
@@ -204,7 +245,7 @@ async function run(CF, NAME, RULES, BT) {
     } catch (er) { console.log('combo log nahi bana:', er.message); }
     // cash records: wahi picks futures ke bhav par (15:25 candle close -> record ka exit rule), 1 lot, Rs 900 (SIRF LOG)
     let futNet = null;
-    if (!CF.fut) { try { futNet = 0; let n = 0;
+    if (!CF.fut && !CF.futMain) { try { futNet = 0; let n = 0;
       for (const r of rows) { const p = P.picks.find((q) => q.s === r.symbol); if (!p?.key || !(p.lot > 0)) continue;
         const ka = 'F|' + p.s + '|' + d, kb = 'F|' + p.s + '|' + e;
         if (!C5.has(ka)) C5.set(ka, await h5(p.key, d)); if (!C5.has(kb)) C5.set(kb, await h5(p.key, e));
@@ -216,7 +257,7 @@ async function run(CF, NAME, RULES, BT) {
     for (const r of rows) { const z = combo?.ivz?.[r.symbol]; if (z != null) r.reason += ` · IV ${z}x${z > IVZ_TH ? ' (rule: IV skip)' : ''}`; }
     if (combo) console.log(CF.id, d, 'combo log', JSON.stringify({ ...combo, ivz: undefined }));
     if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-    kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null, combo, futNet };
+    kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null, combo, futNet, vt: vtLog };
     if (kv.pend) delete kv.pend[d];
     console.log(d, '->', e, 'trades', rows.length, 'net', kv.done[d].net, skips.length ? 'skip ' + skips.join('; ') : '');
     await save();
@@ -244,6 +285,8 @@ export function daxLog(done) {
   return { note: 'Sirf likha jata hai: DAX 3:30 tak -0.94% ya kam ho to rule skip kehta. Trades nahi badle.', din: D.length, skipDin: sk.length, skipNet: Math.round(sum(sk)), tradeNet: Math.round(sum(kp)), ruleKeSaathNet: Math.round(sum(kp)),
     futuresBhav: (() => { const Fd = Object.values(done || {}).filter((x) => x?.futNet != null && x.net != null);
       return { note: 'Wahi picks futures bhav par (1 lot, Rs 900); cash P&L ke saath tulna', din: Fd.length, cashNet: Math.round(Fd.reduce((t, x) => t + x.net, 0)), futNet: Math.round(Fd.reduce((t, x) => t + x.futNet, 0)) }; })(),
+    vtSize: (() => { const V = Object.values(done || {}).filter((x) => x?.vt && x.net != null); if (!V.length) return null;
+      return { note: 'Futures P&L 1 lot par; sized = har din ka size (0.73 x vol-target) lagakar; cash = wahi picks cash bhav par (1 lot, Rs 900)', din: V.length, futNet: Math.round(V.reduce((t, x) => t + x.net, 0)), sizedFutNet: Math.round(V.reduce((t, x) => t + x.vt.sizedFutNet, 0)), cashNet: Math.round(V.reduce((t, x) => t + x.vt.cashNet, 0)), aajSize: V[V.length - 1].vt.size }; })(),
     teenoRule: { note: 'DAX skip + IV 40% upar wala pick hatao + 9:30 par kul -0.25% ho to baaki becho (sirf log)', din: CB.length, asliNet: Math.round(CB.reduce((t, x) => t + x.net, 0)), ruleNet: Math.round(CB.reduce((t, x) => t + x.combo.net, 0)), stopDin: CB.filter((x) => x.combo.stop930).length } };
 }
 async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
@@ -251,7 +294,7 @@ async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
   const sm = summary(T), today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
   await sb.upsert('lab_strategies', [{ id: CF.id, name: NAME, stage: 'paper', frozen_at: CF.start,
     hypothesis: 'Jo F&O stock din ke aakhri 30 min mein apne normal se bahut zyada girte hain, woh agle din khulte waqt us gir-awat ka hissa wapas le lete hain.',
-    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, fut: !!CF.fut, lotCost: CF.flatCost || null, mode: CF.mode || 'atr', secMax: CF.secMax || null, pdc: !!CF.pdc, entry: '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end, ...(kv ? { daxLog: daxLog(kv.done) } : {}) },
+    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, fut: !!CF.fut, lotCost: CF.flatCost || null, mode: CF.mode || 'atr', secMax: CF.secMax || null, pdc: !!CF.pdc, entry: CF.entryMin ? '15:15 (future)' : '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end, ...(kv ? { daxLog: daxLog(kv.done) } : {}) },
     verdict: `PAPER ONLY · 1 mahina trial ${CF.start} se ${CF.end}${today > CF.end ? ' (KHATAM)' : ''} · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
     ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),
@@ -295,5 +338,5 @@ async function showPicks(d) {
     console.log(`TOTAL ${nm} | ${tot}`);
   }
 }
-async function runAll() { await run(CF, CF_NAME, CF_RULES, CBT); await run(CF1, CF1_NAME, CF1_RULES, CBT1); await run(CF2, CF2_NAME, CF2_RULES, CBT2); await run(CF3, CF3_NAME, CF3_RULES, CBT3); }
+async function runAll() { await run(CF, CF_NAME, CF_RULES, CBT); await run(CF1, CF1_NAME, CF1_RULES, CBT1); await run(CF2, CF2_NAME, CF2_RULES, CBT2); await run(CF3, CF3_NAME, CF3_RULES, CBT3); await run(CF4, CF4_NAME, CF4_RULES, CBT4); }
 if (process.argv[1]?.split('/').pop() === 'cfpaper.js') { (process.argv[2] === 'picks' ? showPicks(process.argv[3]) : runAll()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
