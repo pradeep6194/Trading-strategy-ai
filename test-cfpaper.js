@@ -39,3 +39,11 @@ ok(F.exitPrice(nd, 99, F.CF, im).px === 100, 'CF: hamesha 09:15 open');
 ok(F.CF.id === 'cf_fade30' && F.CF.start === '2026-12-28' && F.CF.end === '2027-01-28' && F.CF.q === 0.05, 'trial dates / id');
 ok(M.MVP.id === 'mv_vwaprev' && V.FP.id === 'mv_fade5' && V.FP.start === '2026-12-26', 'purane trial nahi badle');
 console.log(`test-cfpaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);
+// DAX rule (sirf likha jata hai)
+{ const t0 = Date.parse('2026-12-15T07:00:00Z') / 1000, ts = [], cl = [];
+  for (let h = 0; h < 30; h++) { ts.push(t0 + h * 3600); cl.push(h < 26 ? 100 : 98); }   // 15 Dec 07:00 se 16 Dec 12:00 tak
+  const J = { chart: { result: [{ timestamp: ts, indicators: { quote: [{ close: cl }] } }] } };
+  ok(F.daxChange(J, '2026-12-16') === 0 && F.daxChange(J, '2026-12-20') === null, 'DAX: 10:00 UTC tak ka bhav, purana data -> null');
+  const L = F.daxLog({ a: { net: 100, daxSkip: true }, b: { net: -50, daxSkip: false }, h: { holiday: true } });
+  ok(L.din === 2 && L.skipDin === 1 && L.skipNet === 100 && L.tradeNet === -50, 'DAX log: skip aur trade din alag'); }
+console.log('test-cfpaper (DAX):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
