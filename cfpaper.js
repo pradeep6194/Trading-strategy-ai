@@ -173,7 +173,7 @@ async function run(CF, NAME, RULES, BT) {
         // futures record: chhutti tabhi maano jab cash ka data bhi na ho (futures data na milna chhutti nahi)
         const hol = items.length === 0 && d < today && (!CF.fut || !(await h5(uni[0].eq, d).catch(() => [1])).length);
         if (hol) { kv.done[d] = { holiday: true }; await save(); } continue; }
-      P = { ...picks(items, CF), miss, ...(await daxFor(d)) }; if (CF.fut) P.picks = P.picks.map((p) => ({ ...p, lot: by.get(p.s)?.lot, key: by.get(p.s)?.fut })); kv.pend = { ...(kv.pend || {}), [d]: P }; await save();
+      P = { ...picks(items, CF), miss, ...(await daxFor(d)) }; P.picks = P.picks.map((p) => ({ ...p, lot: by.get(p.s)?.lot, key: by.get(p.s)?.fut }));   // futures key/lot (cash records ke futures log ke liye bhi) kv.pend = { ...(kv.pend || {}), [d]: P }; await save();
       console.log(d, 'picks', P.picks.map((p) => p.s).join(','));
     }
     // 2) agla trading din ka 09:15 open
@@ -202,10 +202,21 @@ async function run(CF, NAME, RULES, BT) {
       let net = 0; for (const p of keep) { const z = o930[p.s]; const ex = stop && z && !(z.open < p.entry) ? z.c930 : opens[p.s]; const t = (CF.fut ? tradeFut(p, ex, CF) : trade(p, ex, CF)); if (t && !t.skip) net += t.net; }
       combo = { daxSkip: P.daxSkip ?? null, ivSkip: P.picks.filter((p) => ivz[p.s] > IVZ_TH).map((p) => p.s), ivz, stop930: !!stop, net: P.daxSkip ? 0 : Math.round(net) };
     } catch (er) { console.log('combo log nahi bana:', er.message); }
+    // cash records: wahi picks futures ke bhav par (15:25 candle close -> record ka exit rule), 1 lot, Rs 900 (SIRF LOG)
+    let futNet = null;
+    if (!CF.fut) { try { futNet = 0; let n = 0;
+      for (const r of rows) { const p = P.picks.find((q) => q.s === r.symbol); if (!p?.key || !(p.lot > 0)) continue;
+        const ka = 'F|' + p.s + '|' + d, kb = 'F|' + p.s + '|' + e;
+        if (!C5.has(ka)) C5.set(ka, await h5(p.key, d)); if (!C5.has(kb)) C5.set(kb, await h5(p.key, e));
+        const en = C5.get(ka).find((z) => istMin(z[0]) === 925)?.[4]; if (!(en > 0)) continue;
+        const k = exitPrice(C5.get(kb), en, CF, istMin); if (!k) continue;
+        const pnl = Math.round(p.lot * (k.px - en) - 900); futNet += pnl; n++;
+        r.reason += ` · FUT ${en} -> ${k.px} (${k.at}) lot ${p.lot} P&L ${pnl}`; }
+      if (!n) futNet = null; } catch (er) { if (/401/.test(er.message)) throw er; futNet = null; console.log('futures log nahi bana:', er.message); } }
     for (const r of rows) { const z = combo?.ivz?.[r.symbol]; if (z != null) r.reason += ` · IV ${z}x${z > IVZ_TH ? ' (rule: IV skip)' : ''}`; }
     if (combo) console.log(CF.id, d, 'combo log', JSON.stringify({ ...combo, ivz: undefined }));
     if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-    kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null, combo };
+    kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null, combo, futNet };
     if (kv.pend) delete kv.pend[d];
     console.log(d, '->', e, 'trades', rows.length, 'net', kv.done[d].net, skips.length ? 'skip ' + skips.join('; ') : '');
     await save();
@@ -231,6 +242,8 @@ export function daxLog(done) {
   const sk = D.filter((x) => x.daxSkip), kp = D.filter((x) => !x.daxSkip), sum = (a) => a.reduce((t, x) => t + x.net, 0);
   const CB = Object.values(done || {}).filter((x) => x?.combo && x.net != null);
   return { note: 'Sirf likha jata hai: DAX 3:30 tak -0.94% ya kam ho to rule skip kehta. Trades nahi badle.', din: D.length, skipDin: sk.length, skipNet: Math.round(sum(sk)), tradeNet: Math.round(sum(kp)), ruleKeSaathNet: Math.round(sum(kp)),
+    futuresBhav: (() => { const Fd = Object.values(done || {}).filter((x) => x?.futNet != null && x.net != null);
+      return { note: 'Wahi picks futures bhav par (1 lot, Rs 900); cash P&L ke saath tulna', din: Fd.length, cashNet: Math.round(Fd.reduce((t, x) => t + x.net, 0)), futNet: Math.round(Fd.reduce((t, x) => t + x.futNet, 0)) }; })(),
     teenoRule: { note: 'DAX skip + IV 40% upar wala pick hatao + 9:30 par kul -0.25% ho to baaki becho (sirf log)', din: CB.length, asliNet: Math.round(CB.reduce((t, x) => t + x.net, 0)), ruleNet: Math.round(CB.reduce((t, x) => t + x.combo.net, 0)), stopDin: CB.filter((x) => x.combo.stop930).length } };
 }
 async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
