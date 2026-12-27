@@ -35,6 +35,29 @@ export function daxChange(J, d) {
   if (!a.v || !b.v || a.at <= t - 20 * 3600e3) return null;
   return Math.round((a.v / b.v - 1) * 10000) / 100;
 }
+// IV log (27 Dec, Pradeep "Haan, likho"): pick ka ATM IV (bhavcopy straddle se) apne pichhle 20 din ke ausat se 40% upar -> rule 'IV skip'.
+// Sirf likha jata hai. Bhavcopy files ./edgedata/bhav/day (workflow edge-data branch padhta hai).
+import { existsSync as _ex, readdirSync as _rd } from 'fs';
+import { gunzipSync as _gz } from 'zlib';
+export function atmIv(x, s) {
+  const u = x?.fo?.[s]; if (!u) return null; const dd = Date.parse(x.d);
+  const fr = (u.f || []).filter((r) => (Date.parse(r[0]) - dd) / 864e5 >= 3); if (!fr.length) return null;
+  const [e, fc] = fr[0]; const o = u.o?.[e]; if (!o?.length) return null; const T = (Date.parse(e) - dd) / 864e5 / 365;
+  const k = o.reduce((a, r) => (Math.abs(r[0] - fc) < Math.abs(a[0] - fc) ? r : a)); const st = k[1] + k[5];
+  return st > 0 ? st / fc / Math.sqrt(T) / 0.8 : null;
+}
+const BH = {};
+function bhavDays(dir, d) {
+  if (!BH[dir]) { BH[dir] = []; if (_ex(dir)) for (const y of _rd(dir)) if (/^\d{4}$/.test(y) && y >= '2026') for (const f of _rd(dir + '/' + y)) BH[dir].push([f.slice(0, 4) + '-' + f.slice(4, 6) + '-' + f.slice(6, 8), dir + '/' + y + '/' + f]); BH[dir].sort(); }
+  return BH[dir].filter((z) => z[0] <= d).slice(-21);
+}
+const BJ = new Map(); const bj = (f) => { if (!BJ.has(f)) BJ.set(f, JSON.parse(_gz(readFileSync(f)))); return BJ.get(f); };
+export function ivzFor(s, d, dir = './edgedata/bhav/day') {
+  try { const L = bhavDays(dir, d); if (!L.length || L[L.length - 1][0] !== d) return null;
+    const v = L.map(([, f]) => atmIv(bj(f), s)); const now = v.pop(), past = v.filter((z) => z > 0);
+    return now > 0 && past.length >= 10 ? Math.round(now / (past.reduce((a, b) => a + b, 0) / past.length) * 100) / 100 : null; } catch { return null; }
+}
+export const IVZ_TH = 1.4, STOP930 = 0.25;
 let DAXJ;
 async function daxFor(d) {
   try { if (DAXJ === undefined) DAXJ = await (await fetch('https://query1.finance.yahoo.com/v8/finance/chart/%5EGDAXI?range=1mo&interval=60m', { headers: { 'User-Agent': 'Mozilla/5.0' } })).json(); }
@@ -133,11 +156,11 @@ async function run(CF, NAME, RULES, BT) {
       console.log(d, 'picks', P.picks.map((p) => p.s).join(','));
     }
     // 2) agla trading din ka 09:15 open
-    let e = null, opens = null, ats = {};
+    let e = null, opens = null, ats = {}, o930 = {};
     for (let x = nextDay(d); x <= today; x = nextDay(x)) {
       if (!wkday(x)) continue; if (x === today && nowMin < (CF.exitMin || 555) + 10) break;
-      const o = {}; let got = 0; ats = {};
-      for (const p of P.picks) { try { const ck = p.s + '|' + x; if (!C5.has(ck)) C5.set(ck, await h5(by.get(p.s)?.eq, x)); const c = C5.get(ck); const k = exitPrice(c, p.entry, CF, istMin); if (k) { o[p.s] = k.px; ats[p.s] = k.at; got++; } } catch (er) { if (/401/.test(er.message)) throw er; } }
+      const o = {}; let got = 0; ats = {}; o930 = {};
+      for (const p of P.picks) { try { const ck = p.s + '|' + x; if (!C5.has(ck)) C5.set(ck, await h5(by.get(p.s)?.eq, x)); const c = C5.get(ck); const k = exitPrice(c, p.entry, CF, istMin); if (k) { o[p.s] = k.px; ats[p.s] = k.at; got++; const op = c.find((z) => istMin(z[0]) === 555), h = c.find((z) => istMin(z[0]) === 565); if (op && h) o930[p.s] = { open: +op[1], c930: +h[4] }; } } catch (er) { if (/401/.test(er.message)) throw er; } }
       if (got) { e = x; opens = o; break; }
       if (x === today) break; // aaj ka data abhi nahi
     }
@@ -148,8 +171,20 @@ async function run(CF, NAME, RULES, BT) {
       rows.push({ key: `${CF.id}|${p.s}|${d}`, strategy_id: CF.id, symbol: p.s, entry_at: d, exit_at: e, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
         reason: `long · aakhri 30 min ${p.sig}${CF.mode === 'raw' ? '%' : ' ATR'} · entry ${d} 15:29 · exit ${e} ${ats[p.s] || '09:15 open'}${CF.pdc ? ' · PDC paas' : ''}${P.dax != null ? ` · DAX ${P.dax}% (rule: ${P.daxSkip ? 'skip' : 'trade'})` : ''}`, source: 'paper' });
     }
+    // teeno rule milakar (SIRF LOG): DAX skip -> 0; warna IV skip wale picks hatao, 9:30 par kul -0.25% ho to baaki 9:30 par
+    let combo = null;
+    try {
+      const ivz = {}; for (const p of P.picks) ivz[p.s] = ivzFor(p.s, d);
+      const keep = P.picks.filter((p) => !(ivz[p.s] > IVZ_TH) && opens[p.s] > 0);
+      const v930 = keep.map((p) => { const z = o930[p.s]; if (!z) return null; return ((z.open < p.entry ? z.open : z.c930) / p.entry - 1) * 100; });
+      const stop = v930.length && v930.every((z) => z != null) && v930.reduce((a, b) => a + b, 0) / v930.length < -STOP930;
+      let net = 0; for (const p of keep) { const z = o930[p.s]; const ex = stop && z && !(z.open < p.entry) ? z.c930 : opens[p.s]; const t = trade(p, ex, CF); if (t && !t.skip) net += t.net; }
+      combo = { daxSkip: P.daxSkip ?? null, ivSkip: P.picks.filter((p) => ivz[p.s] > IVZ_TH).map((p) => p.s), ivz, stop930: !!stop, net: P.daxSkip ? 0 : Math.round(net) };
+    } catch (er) { console.log('combo log nahi bana:', er.message); }
+    for (const r of rows) { const z = combo?.ivz?.[r.symbol]; if (z != null) r.reason += ` · IV ${z}x${z > IVZ_TH ? ' (rule: IV skip)' : ''}`; }
+    if (combo) console.log(CF.id, d, 'combo log', JSON.stringify({ ...combo, ivz: undefined }));
     if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-    kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null };
+    kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null, combo };
     if (kv.pend) delete kv.pend[d];
     console.log(d, '->', e, 'trades', rows.length, 'net', kv.done[d].net, skips.length ? 'skip ' + skips.join('; ') : '');
     await save();
@@ -173,7 +208,9 @@ export const CF1_RULES = [
 export function daxLog(done) {
   const D = Object.values(done || {}).filter((x) => x && x.daxSkip != null && x.net != null);
   const sk = D.filter((x) => x.daxSkip), kp = D.filter((x) => !x.daxSkip), sum = (a) => a.reduce((t, x) => t + x.net, 0);
-  return { note: 'Sirf likha jata hai: DAX 3:30 tak -0.94% ya kam ho to rule skip kehta. Trades nahi badle.', din: D.length, skipDin: sk.length, skipNet: Math.round(sum(sk)), tradeNet: Math.round(sum(kp)), ruleKeSaathNet: Math.round(sum(kp)) };
+  const CB = Object.values(done || {}).filter((x) => x?.combo && x.net != null);
+  return { note: 'Sirf likha jata hai: DAX 3:30 tak -0.94% ya kam ho to rule skip kehta. Trades nahi badle.', din: D.length, skipDin: sk.length, skipNet: Math.round(sum(sk)), tradeNet: Math.round(sum(kp)), ruleKeSaathNet: Math.round(sum(kp)),
+    teenoRule: { note: 'DAX skip + IV 40% upar wala pick hatao + 9:30 par kul -0.25% ho to baaki becho (sirf log)', din: CB.length, asliNet: Math.round(CB.reduce((t, x) => t + x.net, 0)), ruleNet: Math.round(CB.reduce((t, x) => t + x.combo.net, 0)), stopDin: CB.filter((x) => x.combo.stop930).length } };
 }
 async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
   const T = sync ? ((await sb.select('lab_trades', `strategy_id=eq.${CF.id}&source=eq.paper&select=entry_at,net&order=entry_at.asc`).catch(() => [])) || []).map((r) => ({ d: r.entry_at, net: +r.net })) : [];

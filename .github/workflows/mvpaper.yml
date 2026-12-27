@@ -36,6 +36,15 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      # Close-fade ke IV log ke liye (27 Dec): edge-data branch ki bhavcopy files sirf padhne ko (bhav.yml roz likhta hai)
+      - name: Checkout bhavcopy (sirf padhna)
+        if: always()
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: edge-data
+          path: edgedata
+          sparse-checkout: bhav/day
       # PAPER ONLY (Pradeep 26 Dec 2026 "Paper shuru karo"): "Close-fade · raat bhar" (cfpaper.js), 28 Dec 2026 - 28 Jan 2027
       - name: Run close-fade
         if: always()

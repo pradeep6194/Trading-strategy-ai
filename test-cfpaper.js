@@ -47,3 +47,8 @@ console.log(`test-cfpaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(
   const L = F.daxLog({ a: { net: 100, daxSkip: true }, b: { net: -50, daxSkip: false }, h: { holiday: true } });
   ok(L.din === 2 && L.skipDin === 1 && L.skipNet === 100 && L.tradeNet === -50, 'DAX log: skip aur trade din alag'); }
 console.log('test-cfpaper (DAX):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
+// IV log (sirf likha jata hai)
+{ const x = { d: '2026-12-16', fo: { R: { f: [['2026-12-29', 100, 100, 0, 0, 0]], o: { '2026-12-29': [[95, 6, 0, 0, 0, 1, 0, 0, 0], [100, 3, 0, 0, 0, 2.5, 0, 0, 0]] } } } };
+  const iv = F.atmIv(x, 'R'); ok(Math.abs(iv - 5.5 / 100 / Math.sqrt(13 / 365) / 0.8) < 1e-9, 'atmIv: ATM straddle se IV');
+  ok(F.ivzFor('R', '2026-12-16', '/nahi/hai') === null && F.IVZ_TH === 1.4 && F.STOP930 === 0.25, 'ivz: bhavcopy na ho to null'); }
+console.log('test-cfpaper (IV):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
