@@ -6,7 +6,7 @@
   const SS = sessionStorage, LS = localStorage, E = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const f = (x) => (x == null ? '–' : Number(x).toLocaleString('en-IN', { maximumFractionDigits: 2 }));
   const NAMES = { '/': 'Strategy Lab', '/flow': 'Market Flow', '/flow-opt': 'Market Flow', '/orderflow': 'Order Flow', '/movers': 'Aaj chalenge', '/setups': 'Breakout', '/sideways': 'Sideways', '/streak': 'Lagaatar candle',
-    '/research': 'Research agent', '/game': 'Game', '/ranks': 'Ranks', '/predict': 'Kal ka bhav', '/absorb': 'Absorption', '/ob': 'Live buying', '/after1030': '10:30 ke baad', '/churn': 'Churn' };
+    '/research': 'Research agent', '/game': 'Game', '/ranks': 'Ranks', '/predict': 'Kal ka bhav', '/absorb': 'Absorption', '/ob': 'Live buying', '/after1030': '10:30 ke baad', '/churn': 'Churn', '/yaad': 'Agent ki yaad' };
   // page par khula symbol / timeframe (sirf padhte hain, page ka kuch nahi badalte)
   function ctx() {
     const p = location.pathname, u = new URLSearchParams(location.search); let s = null, tf = null;

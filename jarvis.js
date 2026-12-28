@@ -29,7 +29,7 @@ const ALIAS = [[/\bBANK\s*NIFTY\b/g, 'BANKNIFTY'], [/\bNIFTY\s*BANK\b/g, 'BANKNI
 // page ke naam -> site ka path (sirf ye tay path; bahar ka koi link nahi)
 export const PAGES = { HOME: '/', LAB: '/', DASHBOARD: '/', FLOW: '/flow', ORDERFLOW: '/orderflow', MOVERS: '/movers', SETUPS: '/setups', SETUP: '/setups', BREAKOUT: '/setups', REVERSAL: '/setups',
   SIDEWAYS: '/sideways', STREAK: '/streak', LAGAATAR: '/streak', RESEARCH: '/research', GAME: '/game', JARVIS: '/jarvis', RANKS: '/ranks', RANK: '/ranks', PREDICT: '/predict', ABSORB: '/absorb',
-  ABSORPTION: '/absorb', OB: '/ob', AFTER1030: '/after1030', CHURN: '/churn' };
+  ABSORPTION: '/absorb', OB: '/ob', AFTER1030: '/after1030', CHURN: '/churn', YAAD: '/yaad', MEMORY: '/yaad' };
 const NAV = new Set(['OPEN', 'KHOLO', 'KHOL', 'JAO', 'CHALO', 'GO', 'TO', 'PAR', 'LE', 'LO', 'CHALIYE', 'DIKHAO']);
 export const HELP = ['BANKNIFTY 15m', 'NIFTY 5m', 'SENSEX 15m', 'RELIANCE 15m', 'HDFCBANK 1h', 'movers', 'setups', 'research', 'lab', 'orderflow kholo'];
 
