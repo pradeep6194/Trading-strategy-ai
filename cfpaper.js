@@ -317,7 +317,8 @@ async function showPicks(d) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js');
   const uni = (await sb.select('lab_kv', 'select=v&k=eq.flow_universe'))?.[0]?.v?.list || [];
   const istDay = (ms) => new Date(ms + 19800e3).toISOString().slice(0, 10), istMin = (ms) => { const t = new Date(ms + 19800e3); return t.getUTCHours() * 60 + t.getUTCMinutes(); };
-  const c5of = async (key, day) => ((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${day}/${day}`)).data?.candles || [])
+  const todayIst = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
+  const c5of = async (key, day) => ((await U.upstoxJson(day === todayIst ? `https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(key)}/minutes/5` : `https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${day}/${day}`)).data?.candles || [])
     .map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => istDay(k[0]) === day).sort((a, b) => a[0] - b[0]);
   const items = { eq: [], fut: [] }, DL = new Map();
   for (const x of uni) { try {
