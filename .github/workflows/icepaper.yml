@@ -1,0 +1,30 @@
+name: ice-paper
+
+# PAPER ONLY (Pradeep 28 Dec 2026: "Okey ye strategy banao or paper me chalu karo"). "Trapped iceberg return" volume andaza (icepaper.js),
+# 28 Dec 2026 - 28 Jan 2027. Din band hone ke baad Upstox se 15-min candles; lab_trades (strategy ice_return) + lab_strategies card (Stocks > Active).
+# Har run trial ki shuruaat se poora dobara chalta hai (sirf band candles), isliye chhoota din agli run mein khud aa jaata hai. Koi order nahi.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 10 * * 1-5'   # 15:50 IST
+    - cron: '35 13 * * 1-5'   # 19:05 IST backup
+
+concurrency:
+  group: icepaper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node icepaper.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
