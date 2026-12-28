@@ -171,7 +171,7 @@ async function main() {
     risk: t.riskPts, lot: t.lot, exit_at: t.xMs ? new Date(t.xMs).toISOString() : null, exit: t.exit ?? null, reason: t.why ?? null, r: t.R, gross: t.gross, cost: t.cost, net: t.net, status: t.status, replay: !!t.replay, ctx: t.ctx || null, updated_at: new Date().toISOString() });
   const prev = (await sb.select('lab_kv', 'select=v&k=eq.absorb_paper').catch(() => []))?.[0]?.v;
   const liveFrom = prev?.d === today && prev.liveFrom ? prev.liveFrom : Math.max(now(), at('09:15')); // handoff ke baad wahi; pehla run jab shuru hua tab se live
-  const old = ((await sb.select('absorb_trades', 'select=*&order=entry_at.asc').catch((e) => (log('absorb_trades', e.message), []))) || []);
+  const old = ((await sb.all('absorb_trades', 'select=*&order=entry_at.asc,id.asc').catch((e) => (log('absorb_trades', e.message), []))) || []);
   const stale = old.filter((t) => t.status === 'open' && t.d !== today); if (stale.length) await sb.upsert('absorb_trades', stale.map((t) => ({ ...t, status: 'void', reason: 'no_exit_data', updated_at: new Date().toISOString() })), 'id');
   const hist = old.filter((t) => t.d !== today && t.status === 'closed' && !t.replay).map((t) => ({ d: t.d, s: t.s, net: +t.net, gross: +t.gross, cost: +t.cost, R: +t.r }));
   const publish = (v) => sb.upsert('lab_kv', [{ k: 'absorb_paper', v, updated_at: new Date().toISOString() }], 'k').catch((e) => log('report fail', e.message));

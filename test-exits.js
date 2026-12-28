@@ -12,7 +12,7 @@ const walk = (p, vol, dr = 0) => cal.map(d => { const o = p, c = p * (1 + dr + (
 const S = {}; for (let i = 0; i < 20; i++) S['S' + i] = walk(300, 0.04, 0.0004);
 const D = prep({ cal, S, N: walk(18000, 0.012), V: walk(15, 0.08) });
 const sp = { atoms: [{ k: 'up', v: 0 }], exit: { stopATR: 2, targetATR: 3, hold: 10 } }, sig = signals(D, sp);
-const old = await import('/tmp/engine_old.mjs');
+const old = await import('./engine_ref.js');
 t('parity: purana vs naya sim, saare EX', () => {
   for (const e of [{ stopATR: 1.5, targetATR: 2, hold: 5 }, { stopATR: 3, targetATR: 5, hold: 20 }, sp.exit]) assert.deepEqual(sim(D, sig, e, 260, N), old.sim(D, sig, e, 260, N));
 });

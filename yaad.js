@@ -1,5 +1,6 @@
 // yaad.js — /yaad page ka server hissa: paper trade (PICK, churn, absorption) -> chhota record + entry ke waqt ki haalatein.
 // Haalatein memory.js ki CONDS hi hain (research agent wali; alag paribhasha nahi). Sirf padhta hai: na trade badalta, na niyam, koi order nahi.
+import { pageAll } from './sb.js';
 import { normTrade, CONDS } from './memory.js';
 import { ist } from './ob_lib.js';
 
@@ -24,8 +25,7 @@ export function compact(src, x, SECTOR = {}) {
 }
 // saari rows, 500-500 karke (Supabase ek baar mein seemit rows hi deta hai). void / bina entry wale chhode.
 export async function loadBook(sb, k, SECTOR = {}) {
-  const B = BOOKS[k], out = [], N = 500;
-  for (let i = 0; i < 40; i++) { const r = (await sb.select(B.tb, `select=${B.sel}&status=in.(open,closed)&order=entry_at.asc,id.asc&limit=${N}&offset=${i * N}`)) || []; out.push(...r); if (r.length < N) break; }
+  const B = BOOKS[k], out = await pageAll((t, q) => sb.select(t, q), B.tb, `select=${B.sel}&status=in.(open,closed)&order=entry_at.asc,id.asc`);
   return out.map((x) => compact(k, x, SECTOR)).filter((t) => t.a && t.e > 0);
 }
 // research agent ke saabit sabak (kai jaanch ki bar paar wale), jaise abhi save hain

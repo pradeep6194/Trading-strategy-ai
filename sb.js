@@ -5,7 +5,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function call(p,o={},tries=1){for(let i=1;;i++){try{const r=await fetch(U+'/rest/v1/'+p,{...o,headers:{apikey:K,Authorization:'Bearer '+K,'Content-Type':'application/json',...o.headers}});
  if(!r.ok){const e=new Error(p+' '+r.status+' '+await r.text());e.status=r.status;throw e}const t=await r.text();return t?JSON.parse(t):null}
  catch(e){if(i>=tries||(e.status&&e.status<500))throw e;console.warn('sb retry',i,String(e.message).slice(0,120));await wait(1000*2**(i-1))}}}
-export const sb={select:(t,q='')=>call(t+'?'+q,{},4),
+// Supabase ek request mein zyada se zyada 1000 rows deta hai, bina bataye (limit=2000 likhne par bhi). Poora record chahiye to pageAll / sb.all:
+// 500-500 karke. order= mein aakhir mein unique column (id) zaroori, warna do panno ke beech row chhoot sakti hai.
+export const MAXROWS=1000,PAGE=500;
+export async function pageAll(select,t,q,max=1e5){if(!/(^|&)order=/.test(q)||/(^|&)(limit|offset)=/.test(q))throw new Error('pageAll '+t+': order= chahiye, limit/offset nahi');const out=[];
+ while(out.length<max){const n=Math.min(PAGE,max-out.length),r=(await select(t,q+'&limit='+n+'&offset='+out.length))||[];out.push(...r);if(r.length<n)break}return out}
+const sel=async(t,q='')=>{const r=await call(t+'?'+q,{},4);if(Array.isArray(r)&&r.length===MAXROWS&&!/(^|&)limit=1000(&|$)/.test(q))console.warn('sb: '+t+' se theek '+MAXROWS+' rows — shayad kat gaya, sb.all use karo');return r};
+export const sb={select:sel,all:(t,q,max)=>pageAll(sel,t,q,max),
  async upsert(t,rows,on){for(let i=0;i<rows.length;i+=500)await call(t+(on?'?on_conflict='+on:''),{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(rows.slice(i,i+500))},4)},
  del:(t,q)=>call(t+'?'+q,{method:'DELETE',headers:{Prefer:'return=minimal'}}),
  patch:(t,q,row)=>call(t+'?'+q,{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify(row)}),

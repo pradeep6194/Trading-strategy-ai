@@ -3,6 +3,7 @@
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import { normCandles, ok, ist, mean } from './ob_lib.js';
+import { pageAll } from './sb.js';
 
 const gunzip = promisify(zlib.gunzip);
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
@@ -33,6 +34,7 @@ const sbH = (extra = {}) => ({ apikey: SK, Authorization: `Bearer ${SK}`, 'Conte
 export const db = {
   enabled: !!(SU && SK),
   async select(table, qs = '') { if (!this.enabled) return []; return http(`${SU}/rest/v1/${table}?${qs}`, { headers: sbH() }); },
+  all(table, qs, max) { return pageAll((t, q) => this.select(t, q), table, qs, max); }, // 1000 se zyada rows bhi (sb.js)
   async upsert(table, rows, onConflict) {
     if (!this.enabled || !rows.length) return; const q = onConflict ? `?on_conflict=${onConflict}` : '';
     await http(`${SU}/rest/v1/${table}${q}`, { method: 'POST', headers: sbH({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows), raw: true });

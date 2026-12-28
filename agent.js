@@ -428,10 +428,10 @@ async function saveLessons(patch) { const cur = (await kvGet('agent_lessons')) |
 // Memory: saare band paper trades (order flow, churn, absorption, Stocks > Active) + entry ke waqt ka context. Har round se pehle.
 // Daily context (VIX, Nifty, stock ke FEAT) entry se PEHLE wale din ke close par — entry ke waqt jo maaloom tha wahi.
 const TRADE_SRC = [
-  ['flow', 'flow_trades', 'status=eq.closed&select=id,d,sym,side,rule,rk,build,entry,entry_at,net_r,extra&order=d.desc&limit=2000'],
-  ['churn', 'flow_churn_trades', 'status=eq.closed&select=id,d,sym,side,rule,rk,build,entry,entry_at,net_r,extra&order=d.desc&limit=2000'],
-  ['absorb', 'absorb_trades', 'status=eq.closed&select=id,d,s,side,entry,entry_at,risk,lot,r,net,ctx&order=d.desc&limit=1000'],
-  ['lab', 'lab_trades', 'source=eq.paper&select=key,strategy_id,symbol,entry_at,entry,qty,net,reason&order=entry_at.desc&limit=2000']];
+  ['flow', 'flow_trades', 'status=eq.closed&select=id,d,sym,side,rule,rk,build,entry,entry_at,net_r,extra&order=d.desc,id.asc'],
+  ['churn', 'flow_churn_trades', 'status=eq.closed&select=id,d,sym,side,rule,rk,build,entry,entry_at,net_r,extra&order=d.desc,id.asc'],
+  ['absorb', 'absorb_trades', 'status=eq.closed&select=id,d,s,side,entry,entry_at,risk,lot,r,net,ctx&order=d.desc,id.asc'],
+  ['lab', 'lab_trades', 'source=eq.paper&select=key,strategy_id,symbol,entry_at,entry,qty,net,reason&order=entry_at.desc,key.asc']];
 const IDXSYM = { NIFTY: 'N', 'NIFTY 50': 'N' };
 export function tradeFeatures(D, t) {
   let i = D.cal.findIndex(d => d >= t.d); if (i < 0) i = D.cal.length; i -= 1; // entry wale din se pichhla band din
@@ -443,7 +443,7 @@ export function tradeFeatures(D, t) {
 async function memory() {
   const all = [];
   for (const [src, tb, q] of TRADE_SRC) {
-    try { const rows = await sb.select(tb, q); for (const r of rows) all.push(normTrade(src, r)); console.log('memory:', tb, rows.length); }
+    try { const rows = await sb.all(tb, q, 2000); for (const r of rows) all.push(normTrade(src, r)); console.log('memory:', tb, rows.length); }
     catch (e) { console.log('memory:', tb, 'nahi padh paaye:', String(e.message).slice(0, 120)); }
   }
   const D = await load({ years: DISC_YEARS }), { lb } = span(D), lbFrom = D.cal[lb];

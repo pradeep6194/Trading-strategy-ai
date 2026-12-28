@@ -156,7 +156,7 @@ async function handoff() { // 6 ghante ki job limit: naya run dispatch karke ban
 }
 async function main() {
   const { sb } = await import('./sb.js'), F = await import('./flow.js'), T0 = Date.now(), MAX = +process.env.FLOW_MAX_MIN || 345;
-  const all = ((await sb.select('flow_trades', 'select=*&order=entry_at.asc')) || []).map((t) => ({ ...t, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, risk: +t.risk, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 }));
+  const all = ((await sb.all('flow_trades', 'select=*&order=entry_at.asc,id.asc')) || []).map((t) => ({ ...t, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, risk: +t.risk, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 }));
   const today = ist(Date.now()).date, taken = new Set(all.filter((t) => t.d === today).map((t) => keyOf(t.sym, t.side)));
   const stale = all.filter((t) => t.status === 'open' && t.d !== today); // pichhle din ka khula = us din run 15:15 se pehle toota; exit ka bhav nahi -> void (hisaab se bahar)
   for (const t of stale) Object.assign(t, { status: 'void', reason: 'no_exit_data' }); if (stale.length) await sb.upsert('flow_trades', stale.map(toRow), 'id');
@@ -165,7 +165,7 @@ async function main() {
   await publish(); log(`flow_trades: ${all.length} (aaj ${taken.size}, khule ${open.length})`);
   // options book (/flow-opt): wahi PICK, ATM option kharid
   const OPT = await import('./flow_opt.js'), num = (t) => ({ ...t, entry: +t.entry, stop: +t.stop, t1: +t.t1, t2: +t.t2, risk: +t.risk, qty: +t.qty, mfe_r: +t.mfe_r || 0, mae_r: +t.mae_r || 0 });
-  const oall = ((await sb.select('flow_opt_trades', 'select=*&order=entry_at.asc').catch((e) => (log('flow_opt_trades', e.message), []))) || []).map(num);
+  const oall = ((await sb.all('flow_opt_trades', 'select=*&order=entry_at.asc,id.asc').catch((e) => (log('flow_opt_trades', e.message), []))) || []).map(num);
   const otaken = new Set(oall.filter((t) => t.d === today).map((t) => OPT.optKeyOf(t.sym, t.side))), otry = new Map();
   const ostale = oall.filter((t) => t.status === 'open' && t.d !== today); for (const t of ostale) Object.assign(t, { status: 'void', reason: 'no_exit_data' }); if (ostale.length) await sb.upsert('flow_opt_trades', ostale.map(OPT.optRow), 'id');
   let oopen = oall.filter((t) => t.status === 'open'), oq = new Map(), lastOq = 0;
@@ -173,7 +173,7 @@ async function main() {
   await opublish(); log(`flow_opt_trades: ${oall.length} (khule ${oopen.length})`);
   // churn book (/flow-churn): rank #3 ke badlav ka record + us par mode (dono / sirf short / sirf long / kuch nahi), trade 10:15 se
   const CHM = await import('./flow_churn.js');
-  const call = ((await sb.select('flow_churn_trades', 'select=*&order=entry_at.asc').catch((e) => (log('flow_churn_trades', e.message), []))) || []).map(num);
+  const call = ((await sb.all('flow_churn_trades', 'select=*&order=entry_at.asc,id.asc').catch((e) => (log('flow_churn_trades', e.message), []))) || []).map(num);
   const ctaken = new Set(call.filter((t) => t.d === today).map((t) => keyOf(t.sym, t.side)));
   const cstale = call.filter((t) => t.status === 'open' && t.d !== today); for (const t of cstale) Object.assign(t, { status: 'void', reason: 'no_exit_data' }); if (cstale.length) await sb.upsert('flow_churn_trades', cstale.map(toRow), 'id');
   let copen = call.filter((t) => t.status === 'open');
@@ -182,7 +182,7 @@ async function main() {
   const cpublish = () => sb.upsert('lab_kv', [{ k: 'flow_churn_paper', v: { ...reportOf(call, Date.now(), { rules: CHM.CH_RULES }), churn: CHM.churnView(CL) }, updated_at: new Date().toISOString() }], 'k').catch((e) => log('churn report fail', e.message));
   await cpublish(); log(`flow_churn_trades: ${call.length} (khule ${copen.length}), mode ${CL.S.mode}`);
   // churn options book (/churn-opt): wahi churn mode, ATM option kharid (LONG = CE, SHORT = PE), 10:15-14:00, 14:00 par sab band
-  const coall = ((await sb.select('flow_churn_opt_trades', 'select=*&order=entry_at.asc').catch((e) => (log('flow_churn_opt_trades', e.message), []))) || []).map(num);
+  const coall = ((await sb.all('flow_churn_opt_trades', 'select=*&order=entry_at.asc,id.asc').catch((e) => (log('flow_churn_opt_trades', e.message), []))) || []).map(num);
   const cotaken = new Set(coall.filter((t) => t.d === today).map((t) => OPT.optKeyOf(t.sym, t.side))), cotry = new Map();
   const costale = coall.filter((t) => t.status === 'open' && t.d !== today); for (const t of costale) Object.assign(t, { status: 'void', reason: 'no_exit_data' }); if (costale.length) await sb.upsert('flow_churn_opt_trades', costale.map(OPT.optRow), 'id');
   let coopen = coall.filter((t) => t.status === 'open');
