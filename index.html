@@ -52,7 +52,7 @@ svg polyline{stroke:var(--ac)}
 <script>
 const E=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),f=x=>x==null?'–':Math.round(x).toLocaleString('en-IN');
 const L={paper:['g','PAPER'],testing:['y','TESTING'],rejected:['r','REJECTED'],paused:['r','PAUSED']},tabOf=s=>s==='paper'?'paper':s==='testing'?'testing':'rej';
-let tab=null,C,sec=localStorage.sec||'opt';const isOpt=x=>x.id.startsWith('opt_'),secOf=x=>x.id.startsWith('opt_')?'opt':x.id.startsWith('fac_')?'fac':'stk';const J=u=>fetch(u).then(r=>r.json());
+let tab=null,C,sec=localStorage.sec||'opt';const isOpt=x=>x.id.startsWith('opt_'),secOf=x=>x.id.startsWith('opt_')||x.id.startsWith('btst_')?'opt':x.id.startsWith('fac_')?'fac':'stk';const J=u=>fetch(u).then(r=>r.json());
 function curve(a){if(!a||a.length<2)return'<p class="m">Abhi curve nahi (trades chahiye)</p>';const mn=Math.min(0,...a),mx=Math.max(0,...a),w=300,h=90;
  return`<svg viewBox="0 0 ${w} ${h}" width="100%" height="90"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${a.map((v,i)=>(i/(a.length-1)*w).toFixed(1)+','+(h-(v-mn)/(mx-mn||1)*h).toFixed(1)).join(' ')}"/></svg>`}
 async function home(){C=C||await J('/api/summary').then(c=>{c.d=c.s.find(x=>x.id==='_discovery');c.od=c.s.find(x=>x.id==='_opt_discovery');c.fd=c.s.find(x=>x.id==='_fac_discovery');c.mx=c.s.find(x=>x.id==='_mix');c.all=c.s.filter(x=>!x.id.startsWith('_'));return c});C.s=C.all.filter(x=>secOf(x)===sec);const{s,hb,today}=C,O=sec==='opt',FB=sec==='fac';if(!tab)tab=['paper','testing','rej'].find(k=>s.some(x=>tabOf(x.stage)===k))||'paper';const fresh=hb&&Date.now()-Date.parse(hb.at)<36*36e5,open=s.reduce((a,x)=>a+(x.paper?.open||0),0);

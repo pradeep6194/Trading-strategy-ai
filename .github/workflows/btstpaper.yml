@@ -1,0 +1,30 @@
+name: btst-paper
+
+# PAPER ONLY (Pradeep 28 Dec 2026: "Original strategy ko chala do paper pr"). Overnight Edge BTST, Nifty weekly options (btstpaper.js),
+# 28 Dec 2026 - 31 Mar 2027. Din band hone ke baad Upstox se 5-min option candles; lab_trades (strategy btst_overnight) + lab_strategies card (Options > Active).
+# lab_kv btst_paper: aakhri ho chuka din + raat bhar khuli positions. Chhoota din agli run mein khud aa jaata hai. Koi order nahi.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 10 * * 1-5'   # 15:45 IST
+    - cron: '40 13 * * 1-5'   # 19:10 IST backup
+
+concurrency:
+  group: btstpaper
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node btstpaper.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}

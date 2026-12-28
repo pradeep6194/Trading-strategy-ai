@@ -1,0 +1,29 @@
+// test-btstpaper.js — btstpaper.js ke niyam vs research engine (edge-research/idxopt/btst_v2.py) asli 5-min Nifty option bars par.
+import fs from 'node:fs'; import zlib from 'node:zlib'; import assert from 'node:assert/strict';
+import { pickSide, entryOf, sameDayStop, morningExit, expiryFor, money, summary, BTST } from './btstpaper.js';
+const S = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('./test-btstpaper.json.gz', import.meta.url))).toString());
+const B = (rr) => rr.map(([m, o, h, l, c]) => ({ m, o, h, l, c }));
+let ok = 0, trades = 0;
+for (const s of S) {
+  const best = pickSide(s.cands.map((c) => ({ key: c.key, bars: B(c.bars), next: B(c.next) })));
+  let got = null;
+  if (best) {
+    const ent = entryOf(best.bars, best.mark);
+    if (ent) { const x = sameDayStop(best.bars, ent) || morningExit(best.next, BTST.stopFrac * ent.px); if (x) got = { key: best.key, entry: Math.round(ent.px * 100) / 100, exit: Math.round(x.px * 100) / 100, why: x.why === '9:25 exit' ? '9:25 exit' : x.why }; }
+  }
+  if (!s.want) assert.equal(got, null, `${s.d} ${s.type}: backtest mein trade nahi, yahan ${JSON.stringify(got)}`);
+  else { trades++; assert.ok(got, `${s.d} ${s.type}: trade chahiye`); assert.equal(got.key, s.want.key, s.d); assert.ok(Math.abs(got.entry - s.want.entry) < 0.011, `${s.d} entry ${got.entry} vs ${s.want.entry}`);
+    assert.ok(Math.abs(got.exit - s.want.exit) < 0.011, `${s.d} exit ${got.exit} vs ${s.want.exit}`); assert.equal(got.why, s.want.why, s.d); }
+  ok++;
+}
+// expiry: expiry ke din agle hafte wali
+assert.equal(expiryFor('2026-12-28', ['2027-01-05', '2026-12-29']), '2026-12-29');
+assert.equal(expiryFor('2026-12-29', ['2027-01-05', '2026-12-29']), '2027-01-05');
+// gap stop aur 9:25
+assert.deepEqual(morningExit([{ m: 555, o: 30, h: 35, l: 28, c: 33 }], 40), { px: 30, why: 'gap stop', m: 555 });
+assert.equal(morningExit([{ m: 555, o: 50, h: 55, l: 48, c: 52 }, { m: 560, o: 52, h: 60, l: 51, c: 58 }], 40).px, 58);
+assert.equal(morningExit([{ m: 555, o: 50, h: 55, l: 48, c: 52 }], 40), null);
+// paisa: 1 lot 65, Rs60
+assert.deepEqual(money(90, 120, 65), { gross: 1950, cost: 60, net: 1890 });
+const sm = summary([{ net: 1000 }, { net: -3000 }, { net: 500 }]); assert.equal(sm.net, -1500); assert.equal(sm.ddRs, 3000); assert.equal(sm.dd, 6);
+console.log(`btstpaper: ${ok} din-side backtest jaise (${trades} trades), baaki checks ok`);

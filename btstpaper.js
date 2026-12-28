@@ -1,0 +1,146 @@
+// btstpaper.js — PAPER ONLY (Pradeep 28 Dec 2026: "Original strategy ko chala do paper pr"). Koi order nahi.
+// Strategy "Overnight Edge BTST" (Sanket Thakar ki PDF ke niyam, bina trailing ya re-entry; research: edge-research/idxopt/btst_v2.py):
+//   - 9:20 par (9:15 wali 5-min candle ka close) Nifty weekly options mein ek CE aur ek PE chuno jiska bhav 50-75 ke beech ho aur 62.5 ke sabse paas.
+//     Expiry: sabse nazdeek weekly; expiry ke din agle hafte wali (taaki raat bhar rakh sakein).
+//   - Har side alag: 9:20 se din ke ant tak buy-stop us bhav ka 1.5 guna. Fill = trigger, ya candle trigger ke upar khule to us candle ka open.
+//   - Stop loss entry ka 50% (entry wali candle ke baad ki candles se; agli subah gap bhi). Exit agle trading din 9:25 (9:20 wali candle ka close).
+//   - Dono side ek saath ho sakti hain. Har side din mein ek baar. 1 lot, kharcha flat Rs 60 per trade (Pradeep: buy + sell dono milakar), slippage nahi.
+// Backtest (Oct 2024 - Dec 2026, 5-min data, Rs60): 352 trades, slippage ke saath +Rs85,157 (max gira daur -Rs82,935), bina slippage +Rs1,43,371 (-Rs54,213).
+// Chalna: btstpaper.yml (15:45 IST + 19:10 IST backup, weekdays). lab_kv btst_paper = kaunsa din ho chuka + khuli positions. Chhoota din agli run mein.
+import zlib from 'node:zlib';
+export const BTST = { id: 'btst_overnight', start: '2026-12-28', end: '2027-03-31', lo: 50, hi: 75, mid: 62.5, mult: 1.5, stopFrac: 0.5, cost: 60, capital: 50000, lot: 65 };
+export const BTST_NAME = 'Overnight Edge BTST · Nifty weekly options · 9:20 mark, 1.5x buy-stop, agli subah 9:25 exit';
+export const BTST_RULES = [
+  '9:20 par Nifty weekly option chain se ek call aur ek put chuno jiska bhav 50-75 ke beech ho aur 62.5 ke sabse paas. Expiry ke din agle hafte ki expiry.',
+  'Har side par buy-stop us bhav ka 1.5 guna (jaise 60 ho to 90). 9:20 se din ke ant tak jo side us bhav tak pahunche, wo kharido.',
+  'Stop loss entry se 50% neeche. Koi target nahi, din mein munafa book nahi.',
+  'Exit agle trading din 9:25 par, bhav jo bhi ho (raat ka gap stop ke neeche khule to open par stop).',
+  'Dono side trigger ho sakti hain, dono rakhni hain. 1 lot, kharcha Rs 60 har trade. PAPER ONLY, 28 Dec 2026 - 31 Mar 2027, koi asli order nahi.'];
+export const BTST_BT = { n: 352, net: 85157, ddRs: 82935, win: 36, note: 'Backtest Oct 2024 - Dec 2026 (5-min Nifty options, sirf 100 point wale strikes, Rs60 kharcha): slippage (1% + 0.3 point har taraf) ke saath +Rs85,157, max gira daur -Rs82,935; bina slippage +Rs1,43,371, gira daur -Rs54,213. 2026 Jul-Dec slippage ke saath -Rs9,155. t-stat ~0.7: pakka edge sabit nahi.' };
+
+const r2 = (x) => Math.round(x * 100) / 100;
+const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+
+// bars: [{ m, o, h, l, c }] ek din ki 5-min candles (m = minute of day IST, 555 = 9:15), sorted
+export const markOf = (bars) => { const b = bars.find((x) => x.m === 555); return b ? +b.c : null; };
+// cands: [{ key, bars, ... }] ek type (CE ya PE) ke -> sabse paas 62.5 wala (50-75 ke andar), ya null
+export function pickSide(cands, P = BTST) {
+  let best = null;
+  for (const c of cands) { const p = markOf(c.bars); if (p == null || p < P.lo || p > P.hi) continue; if (!best || Math.abs(p - P.mid) < Math.abs(best.mark - P.mid)) best = { ...c, mark: p }; }
+  return best;
+}
+// buy-stop: pehli candle (9:20 se) jiska high >= 1.5x mark
+export function entryOf(bars, mark, P = BTST) {
+  const trig = P.mult * mark;
+  for (const b of bars) if (b.m >= 560 && b.h >= trig) return { m: b.m, px: Math.max(trig, b.o) };
+  return null;
+}
+// usi din stop (entry candle ke baad) -> { px, why, m } ya null
+export function sameDayStop(bars, ent, P = BTST) {
+  const stop = P.stopFrac * ent.px;
+  for (const b of bars) { if (b.m <= ent.m) continue; if (b.l <= stop) return { px: Math.min(stop, b.o), why: 'stop same day', m: b.m }; }
+  return null;
+}
+// agli subah: stop ya 9:25 exit -> { px, why, m } ya null (9:20 candle abhi nahi)
+export function morningExit(bars, stop) {
+  for (const b of bars) {
+    if (b.l <= stop) return { px: Math.min(stop, b.o), why: b.m === 555 && b.o <= stop ? 'gap stop' : 'stop next morning', m: b.m };
+    if (b.m === 560) return { px: +b.c, why: '9:25 exit', m: b.m };
+  }
+  return null;
+}
+// expiry: sabse nazdeek >= din; agar wahi din hai to agli
+export function expiryFor(d, exps) { const e = [...new Set(exps)].sort().filter((x) => x >= d); return e[0] === d ? e[1] || null : e[0] || null; }
+export function money(entry, exit, lot, P = BTST) { const gross = (exit - entry) * lot; return { gross: r2(gross), cost: P.cost, net: r2(gross - P.cost) }; }
+export function summary(T, P = BTST) {
+  let eq = 0, pk = 0, dd = 0, gw = 0, gl = 0; const curve = [];
+  for (const t of T) { eq += t.net; pk = Math.max(pk, eq); dd = Math.max(dd, pk - eq); curve.push(Math.round(eq)); if (t.net > 0) gw += t.net; else gl -= t.net; }
+  return { n: T.length, net: Math.round(eq), win: T.length ? Math.round((T.filter((t) => t.net > 0).length / T.length) * 1000) / 10 : null, pf: gl > 0 ? r2(gw / gl) : null, ddRs: Math.round(dd), dd: Math.round((dd / P.capital) * 1000) / 10, curve };
+}
+
+// ───────── runner (GitHub Actions btstpaper.yml): node btstpaper.js ─────────
+const NIFTY = 'NSE_INDEX|Nifty 50', enc = encodeURIComponent;
+const parse = (c) => ({ d: c[0].slice(0, 10), m: +c[0].slice(11, 13) * 60 + +c[0].slice(14, 16), o: +c[1], h: +c[2], l: +c[3], c: +c[4] });
+const istNow = () => { const t = new Date(Date.now() + 19800e3); return { d: t.toISOString().slice(0, 10), m: t.getUTCHours() * 60 + t.getUTCMinutes() }; };
+async function run(P = BTST) {
+  const { sb } = await import('./sb.js'), U = await import('./upstox.js'), now = istNow();
+  const st = (await sb.select('lab_kv', 'select=v&k=eq.btst_paper'))?.[0]?.v || { lastDone: null, open: [] };
+  const card = () => ensureCard(sb, P, st.open || []);
+  if (now.d < P.start || (now.d === P.start && now.m < 935)) { await card(); console.log('trial ' + P.start + ' se'); return; }
+  const lastFull = now.m >= 935 ? now.d : new Date(Date.now() + 19800e3 - 864e5).toISOString().slice(0, 10);
+  // contracts: abhi chal rahe (instruments file) + zaroorat ho to expired
+  const r = await fetch('https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz');
+  const C = JSON.parse(zlib.gunzipSync(Buffer.from(await r.arrayBuffer())).toString())
+    .filter((x) => x.segment === 'NSE_FO' && (x.asset_symbol || x.underlying_symbol || x.name) === 'NIFTY' && (x.instrument_type === 'CE' || x.instrument_type === 'PE'))
+    .map((x) => ({ key: x.instrument_key, sym: x.trading_symbol, K: +x.strike_price, type: x.instrument_type, exp: new Date(+x.expiry + 19800e3).toISOString().slice(0, 10), lot: +x.lot_size }));
+  let expL = null; const expiredC = new Map();
+  const contractsFor = async (exp) => {
+    const live = C.filter((c) => c.exp === exp); if (live.length) return live;
+    if (!expiredC.has(exp)) expiredC.set(exp, ((await U.upstoxJson(`https://api.upstox.com/v2/expired-instruments/option/contract?instrument_key=${enc(NIFTY)}&expiry_date=${exp}`)).data || [])
+      .map((x) => ({ key: x.instrument_key, sym: x.trading_symbol, K: +x.strike_price, type: x.instrument_type, exp, lot: +x.lot_size, expired: true })));
+    return expiredC.get(exp);
+  };
+  const bars5 = async (key, d, expired) => {
+    let raw;
+    if (expired) raw = (await U.upstoxJson(`https://api.upstox.com/v2/expired-instruments/historical-candle/${enc(key)}/5minute/${d}/${d}`)).data?.candles || [];
+    else if (d === now.d) raw = (await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${enc(key)}/minutes/5`)).data?.candles || [];
+    else raw = (await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${enc(key)}/minutes/5/${d}/${d}`)).data?.candles || [];
+    return raw.map(parse).filter((b) => b.d === d && b.m >= 555 && b.m <= 925).sort((a, b) => a.m - b.m);
+  };
+  // trading din (Nifty index candles) lastDone ke baad, lastFull tak
+  const from = st.lastDone ? new Date(Date.parse(st.lastDone + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10) : P.start;
+  if (from > lastFull) { await card(); console.log('kuch naya nahi, lastDone', st.lastDone); return; }
+  const idx = [];
+  if (from < now.d) idx.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${enc(NIFTY)}/minutes/5/${lastFull < now.d ? lastFull : new Date(Date.parse(now.d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10)}/${from}`)).data?.candles || []).map(parse));
+  if (lastFull === now.d) idx.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${enc(NIFTY)}/minutes/5`)).data?.candles || []).map(parse));
+  const days = [...new Set(idx.filter((b) => b.d >= from && b.d <= lastFull).map((b) => b.d))].sort();
+  if (!expL) expL = await U.upstoxJson(`https://api.upstox.com/v2/expired-instruments/expiries?instrument_key=${enc(NIFTY)}`).then((j) => j.data || []).catch(() => []);
+  const allExp = [...new Set([...C.map((c) => c.exp), ...expL])];
+  for (const D of days) {
+    const rows = [], keep = [];
+    // 1) kal ki khuli positions: aaj subah stop ya 9:25
+    for (const p of st.open || []) {
+      const bars = await bars5(p.key, D, p.exp < now.d);
+      const x = morningExit(bars, p.stop);
+      if (!x) throw new Error(`${D}: ${p.sym} ki 9:20 candle nahi mili, agli run mein dobara`);
+      rows.push(tradeRow(P, p, D, x));
+    }
+    // 2) aaj ki nayi entries
+    if (D >= P.start && D <= P.end) {
+      const spot = markOf(idx.filter((b) => b.d === D)); if (spot == null) throw new Error(D + ': Nifty 9:15 candle nahi');
+      const E = expiryFor(D, allExp); if (!E) throw new Error(D + ': expiry nahi mili');
+      const CC = await contractsFor(E);
+      for (const type of ['CE', 'PE']) {
+        const near = CC.filter((c) => c.type === type && (type === 'CE' ? c.K >= spot - 300 && c.K <= spot + 2000 : c.K <= spot + 300 && c.K >= spot - 2000));
+        const cands = []; for (const c of near) { try { cands.push({ ...c, bars: await bars5(c.key, D, !!c.expired) }); } catch (e) { if (/401/.test(e.message)) throw e; } }
+        const s = pickSide(cands, P); if (!s) { console.log(D, type, '50-75 mein koi strike nahi'); continue; }
+        const ent = entryOf(s.bars, s.mark, P); if (!ent) { console.log(D, type, s.sym, 'mark', s.mark, '1.5x tak nahi gaya'); continue; }
+        const pos = { key: s.key, sym: s.sym, type, exp: s.exp, lot: s.lot || P.lot, d: D, mark: s.mark, entry: r2(ent.px), at: hm(ent.m), stop: r2(P.stopFrac * ent.px) };
+        const x = sameDayStop(s.bars, ent, P);
+        if (x) rows.push(tradeRow(P, pos, D, x)); else keep.push(pos);
+      }
+    }
+    if (rows.length) await sb.upsert('lab_trades', rows, 'key');
+    st.open = keep; st.lastDone = D; st.at = new Date().toISOString();
+    await sb.upsert('lab_kv', [{ k: 'btst_paper', v: st, updated_at: st.at }], 'k');
+    console.log(D, 'band', rows.map((r) => r.symbol + ' ' + r.net).join(', ') || '-', '| khuli', keep.map((p) => p.sym + ' @' + p.entry).join(', ') || '-');
+  }
+  await card();
+}
+function tradeRow(P, p, D, x) {
+  const m = money(p.entry, x.px, p.lot, P);
+  return { key: `${P.id}|${p.d}|${p.type}`, strategy_id: P.id, symbol: p.sym, entry_at: p.d, exit_at: D, entry: p.entry, exit: r2(x.px), qty: p.lot, gross: m.gross, cost: m.cost, net: m.net,
+    reason: `${p.type} · 9:20 bhav ${r2(p.mark)} · buy ${p.entry} (${p.d} ${p.at}) · stop ${p.stop} · exit ${D} ${hm(x.m)} ${x.why}`, source: 'paper' };
+}
+async function ensureCard(sb, P, open) {
+  const T = ((await sb.select('lab_trades', `strategy_id=eq.${P.id}&source=eq.paper&select=entry_at,net&order=entry_at.asc`).catch(() => [])) || []).map((r) => ({ d: r.entry_at, net: +r.net }));
+  const sm = summary(T, P), today = istNow().d;
+  await sb.upsert('lab_strategies', [{ id: P.id, name: BTST_NAME, stage: 'paper', frozen_at: P.start,
+    hypothesis: 'Nifty ka zyadatar munafa raat ke gap mein banta hai. Jo option din mein 50% uchhle, use raat bhar rakhne se agli subah ka gap pakadne ki koshish.',
+    params: { manual: true, rules: BTST_RULES, start: P.start, end: P.end, cost: P.cost, open },
+    verdict: `PAPER ONLY · trial ${P.start} se ${P.end}${today > P.end ? ' (nayi entry band)' : ''} · PDF ke niyam aapke kehne par seedhe daale, discovery tests paas NAHI kiye · ${BTST_BT.note}`,
+    wf: { n: BTST_BT.n, net: BTST_BT.net, win: BTST_BT.win },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: sm.dd, ddRs: sm.ddRs, open: open.length, curve: sm.curve },
+    updated_at: new Date().toISOString() }], 'id');
+}
+if (process.argv[1]?.split('/').pop() === 'btstpaper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
