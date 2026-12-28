@@ -1,6 +1,7 @@
 // test-sideways.js — /sideways (sideways.js): 09:30-12:30 ki range, VWAP se doori, VWAP cross, 12:30 ke baad todna, live din,
 // CUB 18 Dec 2026 ki asli candles (12:30 tak 1.66% range, 13:20 par upar toda), aur /api/sideways + /sideways (FLOW_MOCK).
 process.env.FLOW_MOCK = '1'; delete process.env.SUPABASE_URL;
+await import('./test-clock.js');
 const K = await import('./sideways.js');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };

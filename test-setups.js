@@ -1,6 +1,7 @@
 // test-setups.js — /setups (setups.js): breakout / breakdown / reversal ke niyam band 5-min candle par, pending -> triggered -> fail,
 // CUB 18 Dec 2026 ki asli candles (13:25 wali candle ne 197 ke upar close diya), index delta, aur /api/setups + /setups (FLOW_MOCK).
 process.env.FLOW_MOCK = '1'; delete process.env.SUPABASE_URL;
+await import('./test-clock.js');
 const M = await import('./setups.js');
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
