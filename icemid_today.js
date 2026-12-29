@@ -13,6 +13,7 @@ const chunks = [[add(DAY, -55), add(DAY, -28)], [add(DAY, -27), DAY]];
 const raw = []; let miss = 0; const why = [];
 for (const x of uni) {
   try { let bars = []; for (const [a, b] of chunks) bars.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(x.eq)}/minutes/15/${b}/${a}`)).data?.candles || []));
+    if (!bars.some((k) => istDay(Date.parse(k[0])) === DAY)) { try { bars.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(x.eq)}/minutes/15`)).data?.candles || []).filter((k) => istDay(Date.parse(k[0])) === DAY)); } catch (e) { if (/401/.test(e.message)) throw e; } }
     const seen = new Set(); bars = bars.map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => !seen.has(k[0]) && seen.add(k[0])).sort((a, b) => a[0] - b[0]);
     if (bars.some((b) => istDay(b[0]) === DAY)) raw.push({ s: x.s, lot: x.lot, bars }); else { miss++; why.push(x.s + ': aaj ki candle nahi (' + bars.length + ')'); } } catch (e) { if (/401/.test(e.message)) throw e; miss++; why.push(x.s + ': ' + e.message.slice(0, 60)); }
 }
