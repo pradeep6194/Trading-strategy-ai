@@ -1,0 +1,20 @@
+name: icemid-today
+# ONE-OFF TEST on branch claude/ice-midline-today only: iceberg + middle line on one day's data, prints to log, saves nothing.
+on:
+  push:
+    branches: [claude/ice-midline-today]
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node icemid_today.js
+        env:
+          DAY: '2026-12-29'
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
