@@ -76,13 +76,14 @@ export function exitPrice(c, entry, P, istMin) {
 // Chautha record (27 Dec, Pradeep "Haan, jodo"): FUTURES ke apne bhav. Rank = near-month future ki aakhri 30 min % girawat (15:00 open -> 15:25 close),
 // entry 15:25 candle close, exit agle din future ka 09:15 open, 1 lot har stock, kharcha flat Rs 900 har trade (aana-jaana).
 // Research (edge-data fut5, 2 Nov - 18 Dec 2026, 32 raat): +2.51L @ Rs 900/trade, 62% din plus; cash rank wale picks futures par sirf +0.28L.
-export const CF3 = { ...CF, id: 'cf_fade30_fut', fut: true, mode: 'raw', secMax: 2, flatCost: 900 };
-export const CF3_NAME = 'Close-fade · FUTURES bhav · future ki apni aakhri 30 min girawat · 1 lot · Rs 900/trade';
+export const LOT_COST = 950;   // Pradeep 29 Dec: asli kharcha Rs 950 har trade (pehle 900)
+export const CF3 = { ...CF, id: 'cf_fade30_fut', fut: true, mode: 'raw', secMax: 2, flatCost: LOT_COST };
+export const CF3_NAME = 'Close-fade · FUTURES bhav · future ki apni aakhri 30 min girawat · 1 lot · Rs 950/trade';
 export const CF3_RULES = [
   'Roz 15:25 par: har F&O stock ke near-month FUTURE ki aakhri 30 min (15:00 se) ki % chaal.',
   'Sabse zyada % gire 5% (~10) futures LONG, ek sector se max 2, 15:25 candle ke close par.',
   'Agle trading din future ke 09:15 open par band. Koi stop nahi.',
-  'Har stock 1 lot (us din ka lot size). Kharcha flat Rs 900 har trade. PAPER ONLY, 28 Dec - 28 Jan.'];
+  'Har stock 1 lot (us din ka lot size). Kharcha flat Rs 950 har trade. PAPER ONLY, 28 Dec - 28 Jan.'];
 export const CBT3 = { n: 302, netBps: null, win: 62, note: 'Research sirf 32 raat (2 Nov - 18 Dec 2026, futures 5-min): 1 lot, Rs 900/trade -> +2.51 lakh, 62% din plus, gira daur -75k. Chhota sample; lambe daur ka futures data nahi.' };
 export function tradeFut(p, ex, P = CF3) {
   if (!(ex > 0) || !(p.entry > 0) || !(p.lot > 0)) return null;
@@ -93,13 +94,13 @@ export function tradeFut(p, ex, P = CF3) {
 // Paanchva record (Pradeep 27 Dec 'Haan, daalo'): swing/rally cf15 ka pick. 14:45->15:15 sabse zyada gire 5 (cash se rank, sector cap nahi),
 // FUTURES par 15:15 (15:10 candle close) kharid, agle din future 09:15 open par bech, 1 lot, Rs 900. Cash bhav ka P&L saath mein.
 // Vol-target sirf likha jata hai: size = 0.73 x min(2, t / pichhle 20 din ke strategy return ki std) (research ki tarah, cash return se).
-export const CF4 = { ...CF, id: 'cf_fade1515_vt', k: 5, sigI: 66, inI: 71, mode: 'raw', secMax: 0, futMain: true, entryMin: 910, flatCost: 900 };
+export const CF4 = { ...CF, id: 'cf_fade1515_vt', k: 5, sigI: 66, inI: 71, mode: 'raw', secMax: 0, futMain: true, entryMin: 910, flatCost: LOT_COST };
 export const CF4_NAME = 'Close-fade 3:15 · 5 stock · 2:45-3:15 girawat · FUTURES bhav · vol-target size';
 export const CF4_RULES = [
   'Roz 15:15 par: har F&O stock ki 14:45 se 15:15 tak ki % chaal (cash bhav).',
   'Sabse zyada gire 5 stock ka near-month FUTURE LONG, 15:15 ke bhav par (15:10-15:15 candle ka close). Sector ki koi had nahi.',
   'Agle trading din future ke 09:15 open par band. Koi stop nahi.',
-  'Har stock 1 lot, kharcha Rs 900 har trade. Cash bhav ka P&L bhi saath mein likha jata hai.',
+  'Har stock 1 lot, kharcha Rs 950 har trade. Cash bhav ka P&L bhi saath mein likha jata hai.',
   'Size ka hisaab (sirf likha jata hai): 0.73 x min(2, purane daur ki uthal-puthal / pichhle 20 din ki uthal-puthal). Shant bazaar mein zyada, tez mein kam. PAPER ONLY, 28 Dec - 28 Jan.'];
 export const CBT4 = { n: null, netBps: null, win: null, note: 'Research (swing/rally cf15, cash 15-min, 0.17% kharcha, 32 tareeke mein se chuna): 2025 +23.1% DD -10%; 2026 Jan-Jun 9.7%/saal DD -9.1%; 2026 Jul-Dec 13.5%/saal DD -5.4%; 2026 poora +11.1%. Cash bhav par hai, futures par kam ho sakta hai; Jul-Dec poori tarah nayi jaanch nahi.' };
 // Chhatha record (Pradeep 29 Dec 2026 "Haan, jodo"): close-fade ke 10 picks (CF wale niyam, 10 fix) mein se gap-up score (cfscore.js) ke top 3.
@@ -188,6 +189,18 @@ async function run(CF, NAME, RULES, BT) {
   if (uni.length < 100) throw new Error('flow_universe nahi mila (' + uni.length + ')');
   const kv = (await sb.select('lab_kv', `select=v&k=eq.${CF.id}`).catch(() => []))?.[0]?.v || { done: {} };
   const save = () => sb.upsert('lab_kv', [{ k: CF.id, v: { ...kv, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], 'k');
+  // kharcha Rs 900 -> LOT_COST (29 Dec): pehle likhe paper trades / logs ek baar naye kharche se (sirf paper record)
+  if (kv.lotCost !== LOT_COST && Object.keys(kv.done || {}).length) {
+    const old = kv.lotCost || 900, dd = LOT_COST - old, T = (await sb.select('lab_trades', `strategy_id=eq.${CF.id}&source=eq.paper&select=key,entry_at,gross,cost,net,reason`).catch(() => null)) || null;
+    if (T) {
+      if (CF.flatCost) { const up = T.filter((r) => +r.cost === old).map((r) => ({ key: r.key, cost: LOT_COST, net: Math.round((+r.gross - LOT_COST) * 100) / 100 }));
+        for (const u of up) await sb.patch('lab_trades', 'key=eq.' + encodeURIComponent(u.key), { cost: u.cost, net: u.net });
+        for (const [d, x] of Object.entries(kv.done)) { if (!x || x.holiday) continue; const R = T.filter((r) => r.entry_at === d); if (!R.length) continue;
+          x.net = Math.round(R.reduce((a, r) => a + (+r.cost === old ? +r.gross - LOT_COST : +r.net), 0));
+          if (x.vt) { const nc = R.filter((r) => / CASH [\d.]+ -> [\d.]+ P&L -?\d/.test(r.reason || '')).length; x.vt.cashNet -= dd * nc; x.vt.sizedFutNet = Math.round(x.net * x.vt.size); } } }
+      for (const [d, x] of Object.entries(kv.done)) { if (x?.futNet == null) continue; const nf = T.filter((r) => r.entry_at === d && / FUT [\d.]+ -> /.test(r.reason || '')).length; x.futNet -= dd * nf; }
+      kv.lotCost = LOT_COST; await save(); console.log(CF.id, 'kharcha', old, '->', LOT_COST, 'purane trades/log badle'); }
+  } else if (kv.lotCost !== LOT_COST) kv.lotCost = LOT_COST;
   const last = today < CF.end ? today : CF.end;
   const want = []; for (let d = CF.start; d <= last; d = nextDay(d)) { if (!wkday(d) || kv.done[d]) continue; if (d === today && nowMin < 935) continue; want.push(d); }
   console.log('baaki din:', want.join(',') || 'koi nahi');
@@ -248,7 +261,7 @@ async function run(CF, NAME, RULES, BT) {
           if (!C5.has(ka)) C5.set(ka, await h5(p.key, d)); if (!C5.has(kb)) C5.set(kb, await h5(p.key, e));
           const en = C5.get(ka).find((z) => istMin(z[0]) === CF.entryMin)?.[4], ex = C5.get(kb).find((z) => istMin(z[0]) === 555)?.[1];
           const t = tradeFut({ entry: en, lot: p.lot }, ex, CF); if (!t) { skips.push(p.s + ': future bhav nahi'); continue; } if (t.skip) { skips.push(p.s + ': ' + t.skip); continue; }
-          const co = opens[p.s], cp = co > 0 ? Math.round(p.lot * (co - p.entry) - 900) : null; if (cp != null) { cashNet += cp; rsum += co / p.entry - 1 - 0.0017; rn++; }
+          const co = opens[p.s], cp = co > 0 ? Math.round(p.lot * (co - p.entry) - LOT_COST) : null; if (cp != null) { cashNet += cp; rsum += co / p.entry - 1 - 0.0017; rn++; }
           rows.push({ key: `${CF.id}|${p.s}|${d}`, strategy_id: CF.id, symbol: p.s, entry_at: d, exit_at: e, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
             reason: `FUTURE ${p.lot} qty · long · 14:45-15:15 ${p.sig}% (cash) · entry ${d} 15:15 · exit ${e} 09:15 open · CASH ${p.entry} -> ${co ?? '?'} P&L ${cp ?? '?'}`, source: 'paper' });
         } catch (er) { if (/401/.test(er.message)) throw er; skips.push(p.s + ': ' + er.message.slice(0, 40)); }
@@ -276,7 +289,7 @@ async function run(CF, NAME, RULES, BT) {
         if (!C5.has(ka)) C5.set(ka, await h5(p.key, d)); if (!C5.has(kb)) C5.set(kb, await h5(p.key, e));
         const en = C5.get(ka).find((z) => istMin(z[0]) === 925)?.[4]; if (!(en > 0)) continue;
         const k = exitPrice(C5.get(kb), en, CF, istMin); if (!k) continue;
-        const pnl = Math.round(p.lot * (k.px - en) - (CF.flatCost || 900)); futNet += pnl; n++;
+        const pnl = Math.round(p.lot * (k.px - en) - (CF.flatCost || LOT_COST)); futNet += pnl; n++;
         r.reason += ` · FUT ${en} -> ${k.px} (${k.at}) lot ${p.lot} P&L ${pnl}`; }
       if (!n) futNet = null; } catch (er) { if (/401/.test(er.message)) throw er; futNet = null; console.log('futures log nahi bana:', er.message); } }
     for (const r of rows) { const z = combo?.ivz?.[r.symbol]; if (z != null) r.reason += ` · IV ${z}x${z > IVZ_TH ? ' (rule: IV skip)' : ''}`; }
@@ -309,9 +322,9 @@ export function daxLog(done) {
   const CB = Object.values(done || {}).filter((x) => x?.combo && x.net != null);
   return { note: 'Sirf likha jata hai: DAX 3:30 tak -0.94% ya kam ho to rule skip kehta. Trades nahi badle.', din: D.length, skipDin: sk.length, skipNet: Math.round(sum(sk)), tradeNet: Math.round(sum(kp)), ruleKeSaathNet: Math.round(sum(kp)),
     futuresBhav: (() => { const Fd = Object.values(done || {}).filter((x) => x?.futNet != null && x.net != null);
-      return { note: 'Wahi picks futures bhav par (1 lot, Rs 900); cash P&L ke saath tulna', din: Fd.length, cashNet: Math.round(Fd.reduce((t, x) => t + x.net, 0)), futNet: Math.round(Fd.reduce((t, x) => t + x.futNet, 0)) }; })(),
+      return { note: 'Wahi picks futures bhav par (1 lot, Rs 950); cash P&L ke saath tulna', din: Fd.length, cashNet: Math.round(Fd.reduce((t, x) => t + x.net, 0)), futNet: Math.round(Fd.reduce((t, x) => t + x.futNet, 0)) }; })(),
     vtSize: (() => { const V = Object.values(done || {}).filter((x) => x?.vt && x.net != null); if (!V.length) return null;
-      return { note: 'Futures P&L 1 lot par; sized = har din ka size (0.73 x vol-target) lagakar; cash = wahi picks cash bhav par (1 lot, Rs 900)', din: V.length, futNet: Math.round(V.reduce((t, x) => t + x.net, 0)), sizedFutNet: Math.round(V.reduce((t, x) => t + x.vt.sizedFutNet, 0)), cashNet: Math.round(V.reduce((t, x) => t + x.vt.cashNet, 0)), aajSize: V[V.length - 1].vt.size }; })(),
+      return { note: 'Futures P&L 1 lot par; sized = har din ka size (0.73 x vol-target) lagakar; cash = wahi picks cash bhav par (1 lot, Rs 950)', din: V.length, futNet: Math.round(V.reduce((t, x) => t + x.net, 0)), sizedFutNet: Math.round(V.reduce((t, x) => t + x.vt.sizedFutNet, 0)), cashNet: Math.round(V.reduce((t, x) => t + x.vt.cashNet, 0)), aajSize: V[V.length - 1].vt.size }; })(),
     teenoRule: { note: 'DAX skip + IV 40% upar wala pick hatao + 9:30 par kul -0.25% ho to baaki becho (sirf log)', din: CB.length, asliNet: Math.round(CB.reduce((t, x) => t + x.net, 0)), ruleNet: Math.round(CB.reduce((t, x) => t + x.combo.net, 0)), stopDin: CB.filter((x) => x.combo.stop930).length } };
 }
 async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
@@ -358,7 +371,7 @@ async function showPicks(d) {
     let tot = 0;
     for (const p of picks(it, P).picks) { const u = by.get(p.s), lot = u?.lot; let ex = null, at = '';
       try { if (nx) { const c = await c5of(P.fut ? u.fut : u.eq, nx); const k = exitPrice(c, p.entry, P, istMin); if (k) { ex = k.px; at = k.at; } } } catch {}
-      const pnl = ex && lot ? Math.round(lot * (ex - p.entry) - 900) : null; if (pnl != null) tot += pnl;
+      const pnl = ex && lot ? Math.round(lot * (ex - p.entry) - LOT_COST) : null; if (pnl != null) tot += pnl;
       console.log(`PICK ${nm} | ${p.s} | girawat ${p.sig}${P.mode === 'raw' ? '%' : ' ATR'} | kharid ${d} 15:29 @ ${p.entry} | bech ${nx} ${at} @ ${ex ?? '?'} | lot ${lot ?? '?'} | P&L ${pnl ?? '?'}`); }
     console.log(`TOTAL ${nm} | ${tot}`);
   }
