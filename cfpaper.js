@@ -333,7 +333,7 @@ async function showPicks(d) {
     const it = P.fut ? items.fut : items.eq; if (it.length < 100) { console.log('PICK', nm, '| data nahi'); continue; }
     let tot = 0;
     const k0 = picks(it, P).picks.length; for (const p of picks(it, { ...P, k: k0 + 1 }).picks) { const u = by.get(p.s), lot = u?.lot; let ex = null, at = '';
-      try { if (nx) { const c = await c5of(P.fut ? u.fut : u.eq, nx); const k = exitPrice(c, p.entry, P, istMin); if (k) { ex = k.px; at = k.at; } } } catch {}
+      try { if (nx) { const c = await c5of(P.fut ? u.fut : u.eq, nx); const k = exitPrice(c, p.entry, P, istMin); if (k) { ex = k.px; at = k.at; } const h = c.find((z) => istMin(z[0]) === 570); if (h) at += ' | 935 ' + h[4]; } } catch {}
       const pnl = ex && lot ? Math.round(lot * (ex - p.entry) - 900) : null; if (pnl != null) tot += pnl;
       console.log(`PICK ${nm} | ${p.s} | girawat ${p.sig}${P.mode === 'raw' ? '%' : ' ATR'} | kharid ${d} 15:29 @ ${p.entry} | bech ${nx} ${at} @ ${ex ?? '?'} | lot ${lot ?? '?'} | P&L ${pnl ?? '?'}`); }
     console.log(`TOTAL ${nm} | ${tot}`);
