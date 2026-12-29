@@ -6,7 +6,7 @@
 //   - Stop loss entry ka 50% (entry wali candle ke baad ki candles se; agli subah gap bhi). Exit agle trading din 9:25 (9:20 wali candle ka close).
 //   - Dono side ek saath ho sakti hain. Har side din mein ek baar. 1 lot, kharcha flat Rs 60 per trade (Pradeep: buy + sell dono milakar), slippage nahi.
 // Backtest (Oct 2024 - Dec 2026, 5-min data, Rs60): 352 trades, slippage ke saath +Rs85,157 (max gira daur -Rs82,935), bina slippage +Rs1,43,371 (-Rs54,213).
-// Chalna: btstpaper.yml (15:45 IST + 19:10 IST backup, weekdays). lab_kv btst_paper = kaunsa din ho chuka + khuli positions. Chhoota din agli run mein.
+// Chalna: btstpaper.yml (15:45 IST + 19:10 IST backup + 12:30 IST agle din ka catch-up, weekdays). lab_kv btst_paper = kaunsa din ho chuka + khuli positions. Chhoota din agli run mein.
 import zlib from 'node:zlib';
 export const BTST = { id: 'btst_overnight', start: '2026-12-28', end: '2027-03-31', lo: 50, hi: 75, mid: 62.5, mult: 1.5, stopFrac: 0.5, cost: 60, capital: 50000, lot: 65 };
 export const BTST_NAME = 'Overnight Edge BTST · Nifty weekly options · 9:20 mark, 1.5x buy-stop, agli subah 9:25 exit';
@@ -50,6 +50,12 @@ export function morningExit(bars, stop) {
   return null;
 }
 // expiry: sabse nazdeek >= din; agar wahi din hai to agli
+// Nifty ki candles mein from..lastFull ke trading din. Upstox historical endpoint pichhle din ki candles agli subah tak nahi deta,
+// isliye raat 12 ke baad (aur subah tak) chali run mein lastFull khaali aata hai. wait = jo din abhi nahi mila (chhutti bhi ho sakti hai).
+export function tradingDays(bars, from, lastFull) {
+  const days = [...new Set(bars.filter((b) => b.d >= from && b.d <= lastFull).map((b) => b.d))].sort();
+  return { days, wait: days.length && days[days.length - 1] >= lastFull ? null : (days.length ? days[days.length - 1] + ' ke baad' : from + ' se') + ' ' + lastFull + ' tak' };
+}
 export function expiryFor(d, exps) { const e = [...new Set(exps)].sort().filter((x) => x >= d); return e[0] === d ? e[1] || null : e[0] || null; }
 export function money(entry, exit, lot, P = BTST) { const gross = (exit - entry) * lot; return { gross: r2(gross), cost: P.cost, net: r2(gross - P.cost) }; }
 export function summary(T, P = BTST) {
@@ -93,7 +99,8 @@ async function run(P = BTST) {
   const idx = [];
   if (from < now.d) idx.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${enc(NIFTY)}/minutes/5/${lastFull < now.d ? lastFull : new Date(Date.parse(now.d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10)}/${from}`)).data?.candles || []).map(parse));
   if (lastFull === now.d) idx.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${enc(NIFTY)}/minutes/5`)).data?.candles || []).map(parse));
-  const days = [...new Set(idx.filter((b) => b.d >= from && b.d <= lastFull).map((b) => b.d))].sort();
+  const { days, wait } = tradingDays(idx, from, lastFull);
+  if (wait) console.log('Nifty ki 5-min candles nahi mili:', wait, '(Upstox pichhla din agli subah deta hai, ya chhutti). Ye din agli run mein.');
   if (!expL) expL = await U.upstoxJson(`https://api.upstox.com/v2/expired-instruments/expiries?instrument_key=${enc(NIFTY)}`).then((j) => j.data || []).catch(() => []);
   const allExp = [...new Set([...C.map((c) => c.exp), ...expL])];
   for (const D of days) {

@@ -1,6 +1,6 @@
 // test-btstpaper.js — btstpaper.js ke niyam vs research engine (edge-research/idxopt/btst_v2.py) asli 5-min Nifty option bars par.
 import fs from 'node:fs'; import zlib from 'node:zlib'; import assert from 'node:assert/strict';
-import { pickSide, entryOf, sameDayStop, morningExit, expiryFor, money, summary, BTST } from './btstpaper.js';
+import { pickSide, entryOf, sameDayStop, morningExit, expiryFor, money, summary, tradingDays, BTST } from './btstpaper.js';
 const S = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('./test-btstpaper.json.gz', import.meta.url))).toString());
 const B = (rr) => rr.map(([m, o, h, l, c]) => ({ m, o, h, l, c }));
 let ok = 0, trades = 0;
@@ -23,6 +23,11 @@ assert.equal(expiryFor('2026-12-29', ['2027-01-05', '2026-12-29']), '2027-01-05'
 assert.deepEqual(morningExit([{ m: 555, o: 30, h: 35, l: 28, c: 33 }], 40), { px: 30, why: 'gap stop', m: 555 });
 assert.equal(morningExit([{ m: 555, o: 50, h: 55, l: 48, c: 52 }, { m: 560, o: 52, h: 60, l: 51, c: 58 }], 40).px, 58);
 assert.equal(morningExit([{ m: 555, o: 50, h: 55, l: 48, c: 52 }], 40), null);
+// din: raat 2 baje ki run (lastFull = 28 Dec) jab Upstox ne 28 Dec abhi nahi diya -> koi din nahi, wait batao; subah wali run mein mil jaata hai
+const bar = (d) => ({ d, m: 555, o: 1, h: 1, l: 1, c: 1 });
+assert.deepEqual(tradingDays([], '2026-12-28', '2026-12-28'), { days: [], wait: '2026-12-28 se 2026-12-28 tak' });
+assert.deepEqual(tradingDays([bar('2026-12-28'), bar('2026-12-28')], '2026-12-28', '2026-12-28'), { days: ['2026-12-28'], wait: null });
+assert.deepEqual(tradingDays([bar('2026-12-24'), bar('2026-12-28')], '2026-12-28', '2026-12-29'), { days: ['2026-12-28'], wait: '2026-12-28 ke baad 2026-12-29 tak' });
 // paisa: 1 lot 65, Rs60
 assert.deepEqual(money(90, 120, 65), { gross: 1950, cost: 60, net: 1890 });
 const sm = summary([{ net: 1000 }, { net: -3000 }, { net: 500 }]); assert.equal(sm.net, -1500); assert.equal(sm.ddRs, 3000); assert.equal(sm.dd, 6);
