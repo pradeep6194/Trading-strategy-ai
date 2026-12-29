@@ -9,6 +9,7 @@
 // Chalna: mvpaper.yml (15:45 IST) — din d ka trade tab likha jaata hai jab agle trading din ki 09:15 candle aa jaye (yaani agle din ki run mein).
 // Data galti / corporate action: agar exit/entry ka farak 20% se zyada ho to trade nahi gina jaata (reason ke saath kv mein).
 import { slots, summary } from './mvpaper.js';
+import { features as scoreFeatures, scoreRank, SCORE_K } from './cfscore.js';
 import { readFileSync } from 'fs';
 // stock -> sector (241 F&O stocks; jo list mein nahi unpar sector had nahi)
 export const SECTOR = JSON.parse(readFileSync(new URL('./cfsector.json', import.meta.url), 'utf8'));
@@ -101,6 +102,16 @@ export const CF4_RULES = [
   'Har stock 1 lot, kharcha Rs 900 har trade. Cash bhav ka P&L bhi saath mein likha jata hai.',
   'Size ka hisaab (sirf likha jata hai): 0.73 x min(2, purane daur ki uthal-puthal / pichhle 20 din ki uthal-puthal). Shant bazaar mein zyada, tez mein kam. PAPER ONLY, 28 Dec - 28 Jan.'];
 export const CBT4 = { n: null, netBps: null, win: null, note: 'Research (swing/rally cf15, cash 15-min, 0.17% kharcha, 32 tareeke mein se chuna): 2025 +23.1% DD -10%; 2026 Jan-Jun 9.7%/saal DD -9.1%; 2026 Jul-Dec 13.5%/saal DD -5.4%; 2026 poora +11.1%. Cash bhav par hai, futures par kam ho sakta hai; Jul-Dec poori tarah nayi jaanch nahi.' };
+// Chhatha record (Pradeep 29 Dec 2026 "Haan, jodo"): close-fade ke 10 picks (CF wale niyam, 10 fix) mein se gap-up score (cfscore.js) ke top 3.
+// Cash bhav, 1 lot har stock, kharcha flat Rs 950 (Pradeep 28 Dec: asli kharcha 950). Entry 15:25 candle close, exit agle din 09:15 open.
+export const CF5 = { ...CF, id: 'cf_fade30_score3', start: '2026-12-29', end: '2027-01-29', k: 10, score: SCORE_K, lotCash: true, flatCost: 950 };
+export const CF5_NAME = 'Close-fade · gap-up score top 3 (10 mein se) · 1 lot cash · Rs 950 · raat bhar';
+export const CF5_RULES = [
+  'Roz 15:25 par: close-fade ke 10 stock (aakhri 30 min mein sabse zyada % gire, ek sector se max 2).',
+  'In 10 mein se gap-up score ke top 3 LONG, din ke aakhri bhav par. Score: aakhri 15 min ki girawat sabse bada hissa, phir stock ka pichhle 20 din ka gap record, aaj ka gap aur volume.',
+  'Agle trading din 09:15 open par band. Koi stop nahi.',
+  'Har stock 1 lot, kharcha Rs 950 har trade. PAPER ONLY, 29 Dec - 29 Jan.'];
+export const CBT5 = { n: 711, netBps: null, win: 73, note: 'Research (edge-research/closefade_gap, cash 15-min, 1 lot, Rs 950): score 2022-25 par bana; 2026 ek baar: score top 3 72.7% gap up, avg 0.42%, +12.9L vs rank top 3 67.4%, 0.33%, +8.3L. Futures par sirf 32 raat ka check (score top 3 +52k, rank top 3 -11k); futures munafa cash se kam rehta hai.' };
 export const VT_T = 0.00888686592633006, VT_SIZE = 0.73;
 export const VT_SEED = { till: '2026-12-17', r: [-0.004719, 0.005083, -0.007391, 0.005549, -0.001707, 0.012852, -0.00385, -0.003057, 0.006074, 0.00181, -0.000971, -0.000815, -0.001702, 0.003255, -0.003126, 0.00305, 0.006605, -0.007455, 0.001129, 0.004838] };
 export function vtSize(hist) {
@@ -143,7 +154,19 @@ export function picks(items, P = CF) {
   let E = S;
   if (P.secMax) { const c = {}; E = E.filter((x) => { const g = SECTOR[x.s]; if (!g) return true; c[g] = (c[g] || 0) + 1; return c[g] <= P.secMax; }); }
   if (P.pdc) E = E.filter((x) => x.pdcOk);   // PDC: ginti (k) sab stocks se, chunav sirf shart paas karne walon mein
+  if (P.score) { // chhatha record: top 10 mein se gap-up score ke top 3 (cfscore.js)
+    const by = new Map(items.map((it) => [it.s, it]));
+    const R = scoreRank(E.slice(0, k).map((x, i) => { const it = by.get(x.s);
+      return { x, rk: i + 1, f: scoreFeatures(it.c5, x.entry, (it.dl || []).map((z) => [z[0], z[4], z[1], z[2], z[3], z[5]]), it.dp ?? null) }; }));
+    return { n: S.length, top10: R.map((z) => ({ s: z.x.s, rk: z.rk, srk: z.srk, score: z.score })),
+      picks: R.slice(0, P.score).map((z) => ({ s: z.x.s, sig: r2(z.x.sig), entry: z.x.entry, atr: r2(z.x.atr), rk: z.rk, score: z.score })) };
+  }
   return { n: S.length, picks: E.slice(0, k).map((x) => ({ s: x.s, sig: r2(x.sig), entry: x.entry, atr: r2(x.atr) })) };
+}
+// kal ki delivery (bhavcopy eq: [close, qty, delivQty]) -> hissa 0-1 ya null
+export function delivPrev(s, d, dir = './edgedata/bhav/day') {
+  try { const L = bhavDays(dir, d).filter((z) => z[0] < d); if (!L.length) return null; const e = bj(L[L.length - 1][1])?.eq?.[s];
+    return e && e[1] > 0 ? e[2] / e[1] : null; } catch { return null; }
 }
 // pick + agle din ka 09:15 open -> trade (rupees) ya null
 export function trade(p, exitOpen, P = CF) {
@@ -183,9 +206,9 @@ async function run(CF, NAME, RULES, BT) {
       const items = []; let miss = 0;
       for (const x of uni) {
         try {
-          if (!dcache.has(x.s)) dcache.set(x.s, (await U.daily(x.eq, new Date(Date.parse(CF.start) - 60 * 864e5).toISOString().slice(0, 10), last)).map((k) => [k.d, k.h, k.l, k.c]));
+          if (!dcache.has(x.s)) dcache.set(x.s, (await U.daily(x.eq, new Date(Date.parse(CF.start) - 130 * 864e5).toISOString().slice(0, 10), last)).map((k) => [k.d, k.h, k.l, k.c, k.o, k.v]));
           const KEY = CF.fut ? x.fut : x.eq; if (!KEY) { miss++; continue; } const ck = (CF.fut ? 'F|' : '') + x.s + '|' + d; if (!C5.has(ck)) C5.set(ck, await h5(KEY, d)); const c5 = C5.get(ck); if (!c5.length) { miss++; continue; }
-          items.push({ s: x.s, c5, dl: dcache.get(x.s).filter((k) => k[0] < d) });
+          items.push({ s: x.s, c5, dl: dcache.get(x.s).filter((k) => k[0] < d), dp: CF.score ? delivPrev(x.s, d) : null });
         } catch (e) { if (/401/.test(e.message)) throw e; miss++; }
       }
       if (items.length < 100) { console.log(d, 'chhutti / data nahi (' + items.length + ' stocks)');
@@ -208,9 +231,9 @@ async function run(CF, NAME, RULES, BT) {
     if (!e) { console.log(CF.id, d, 'exit ka din abhi nahi'); continue; }
     const rows = [], skips = [];
     for (const p of P.picks) {
-      const t = (CF.fut ? tradeFut(p, opens[p.s], CF) : trade(p, opens[p.s], CF)); if (!t) { skips.push(p.s + ': open nahi'); continue; } if (t.skip) { skips.push(p.s + ': ' + t.skip); continue; }
+      const t = (CF.fut || CF.lotCash ? tradeFut(p, opens[p.s], CF) : trade(p, opens[p.s], CF)); if (!t) { skips.push(p.s + ': open nahi'); continue; } if (t.skip) { skips.push(p.s + ': ' + t.skip); continue; }
       rows.push({ key: `${CF.id}|${p.s}|${d}`, strategy_id: CF.id, symbol: p.s, entry_at: d, exit_at: e, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
-        reason: `${CF.fut ? 'FUTURE ' + (p.lot || '') + ' qty · ' : ''}long · aakhri 30 min ${p.sig}${CF.mode === 'raw' ? '%' : ' ATR'} · entry ${d} 15:29 · exit ${e} ${ats[p.s] || '09:15 open'}${CF.pdc ? ' · PDC paas' : ''}${P.dax != null ? ` · DAX ${P.dax}% (rule: ${P.daxSkip ? 'skip' : 'trade'})` : ''}`, source: 'paper' });
+        reason: `${CF.fut ? 'FUTURE ' + (p.lot || '') + ' qty · ' : ''}${CF.score ? `CASH 1 lot · rank ${p.rk} -> score #${P.picks.indexOf(p) + 1} (${p.score} bps) · ` : ''}long · aakhri 30 min ${p.sig}${CF.mode === 'raw' ? '%' : ' ATR'} · entry ${d} 15:29 · exit ${e} ${ats[p.s] || '09:15 open'}${CF.pdc ? ' · PDC paas' : ''}${P.dax != null ? ` · DAX ${P.dax}% (rule: ${P.daxSkip ? 'skip' : 'trade'})` : ''}`, source: 'paper' });
     }
     // paanchva record: asli P&L futures par (15:15 kharid -> 09:15 open), cash P&L reason mein; vol-target size log
     let vtLog = null;
@@ -240,7 +263,7 @@ async function run(CF, NAME, RULES, BT) {
       const keep = P.picks.filter((p) => !(ivz[p.s] > IVZ_TH) && opens[p.s] > 0);
       const v930 = keep.map((p) => { const z = o930[p.s]; if (!z) return null; return ((z.open < p.entry ? z.open : z.c930) / p.entry - 1) * 100; });
       const stop = !!CF.exitMin && v930.length && v930.every((z) => z != null) && v930.reduce((a, b) => a + b, 0) / v930.length < -STOP930;   // 9:15 exit wale record mein 9:30 stop ka matlab nahi
-      let net = 0; for (const p of keep) { const z = o930[p.s]; const ex = stop && z && !(z.open < p.entry) ? z.c930 : opens[p.s]; const t = (CF.fut ? tradeFut(p, ex, CF) : trade(p, ex, CF)); if (t && !t.skip) net += t.net; }
+      let net = 0; for (const p of keep) { const z = o930[p.s]; const ex = stop && z && !(z.open < p.entry) ? z.c930 : opens[p.s]; const t = (CF.fut || CF.lotCash ? tradeFut(p, ex, CF) : trade(p, ex, CF)); if (t && !t.skip) net += t.net; }
       combo = { daxSkip: P.daxSkip ?? null, ivSkip: P.picks.filter((p) => ivz[p.s] > IVZ_TH).map((p) => p.s), ivz, stop930: !!stop, net: P.daxSkip ? 0 : Math.round(net) };
     } catch (er) { console.log('combo log nahi bana:', er.message); }
     // cash records: wahi picks futures ke bhav par (15:25 candle close -> record ka exit rule), 1 lot, Rs 900 (SIRF LOG)
@@ -251,13 +274,13 @@ async function run(CF, NAME, RULES, BT) {
         if (!C5.has(ka)) C5.set(ka, await h5(p.key, d)); if (!C5.has(kb)) C5.set(kb, await h5(p.key, e));
         const en = C5.get(ka).find((z) => istMin(z[0]) === 925)?.[4]; if (!(en > 0)) continue;
         const k = exitPrice(C5.get(kb), en, CF, istMin); if (!k) continue;
-        const pnl = Math.round(p.lot * (k.px - en) - 900); futNet += pnl; n++;
+        const pnl = Math.round(p.lot * (k.px - en) - (CF.flatCost || 900)); futNet += pnl; n++;
         r.reason += ` · FUT ${en} -> ${k.px} (${k.at}) lot ${p.lot} P&L ${pnl}`; }
       if (!n) futNet = null; } catch (er) { if (/401/.test(er.message)) throw er; futNet = null; console.log('futures log nahi bana:', er.message); } }
     for (const r of rows) { const z = combo?.ivz?.[r.symbol]; if (z != null) r.reason += ` · IV ${z}x${z > IVZ_TH ? ' (rule: IV skip)' : ''}`; }
     if (combo) console.log(CF.id, d, 'combo log', JSON.stringify({ ...combo, ivz: undefined }));
     if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-    kv.done[d] = { exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null, combo, futNet, vt: vtLog };
+    kv.done[d] = { ...(P.top10 ? { top10: P.top10 } : {}), exit: e, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), picks: P.picks.map((p) => p.s), skips, nUni: P.n, miss: P.miss, dax: P.dax ?? null, daxSkip: P.daxSkip ?? null, combo, futNet, vt: vtLog };
     if (kv.pend) delete kv.pend[d];
     console.log(d, '->', e, 'trades', rows.length, 'net', kv.done[d].net, skips.length ? 'skip ' + skips.join('; ') : '');
     await save();
@@ -294,7 +317,7 @@ async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
   const sm = summary(T), today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
   await sb.upsert('lab_strategies', [{ id: CF.id, name: NAME, stage: 'paper', frozen_at: CF.start,
     hypothesis: 'Jo F&O stock din ke aakhri 30 min mein apne normal se bahut zyada girte hain, woh agle din khulte waqt us gir-awat ka hissa wapas le lete hain.',
-    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, fut: !!CF.fut, lotCost: CF.flatCost || null, mode: CF.mode || 'atr', secMax: CF.secMax || null, pdc: !!CF.pdc, entry: CF.entryMin ? '15:15 (future)' : '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end, ...(kv ? { daxLog: daxLog(kv.done) } : {}) },
+    params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, fut: !!CF.fut, lotCost: CF.flatCost || null, score: CF.score || null, mode: CF.mode || 'atr', secMax: CF.secMax || null, pdc: !!CF.pdc, entry: CF.entryMin ? '15:15 (future)' : '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end, ...(kv ? { daxLog: daxLog(kv.done) } : {}) },
     verdict: `PAPER ONLY · 1 mahina trial ${CF.start} se ${CF.end}${today > CF.end ? ' (KHATAM)' : ''} · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
     ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),
@@ -338,5 +361,5 @@ async function showPicks(d) {
     console.log(`TOTAL ${nm} | ${tot}`);
   }
 }
-async function runAll() { await run(CF, CF_NAME, CF_RULES, CBT); await run(CF1, CF1_NAME, CF1_RULES, CBT1); await run(CF2, CF2_NAME, CF2_RULES, CBT2); await run(CF3, CF3_NAME, CF3_RULES, CBT3); await run(CF4, CF4_NAME, CF4_RULES, CBT4); }
+async function runAll() { await run(CF, CF_NAME, CF_RULES, CBT); await run(CF1, CF1_NAME, CF1_RULES, CBT1); await run(CF2, CF2_NAME, CF2_RULES, CBT2); await run(CF3, CF3_NAME, CF3_RULES, CBT3); await run(CF4, CF4_NAME, CF4_RULES, CBT4); await run(CF5, CF5_NAME, CF5_RULES, CBT5); }
 if (process.argv[1]?.split('/').pop() === 'cfpaper.js') { (process.argv[2] === 'picks' ? showPicks(process.argv[3]) : runAll()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
