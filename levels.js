@@ -12,6 +12,7 @@
 //  Entry 09:30-14:45, ek index ka ek waqt ek trade, din mein max 7 (reel: 7 trades). 1 lot, slippage 0.005% (stop/EOD), kharcha futCost.
 import zlib from 'node:zlib';
 import { futCost } from './flow_paper.js';
+export const LVL_COST = 950;   // har trade (aana-jaana) flat kharcha, Pradeep 29 Dec ('saari strategy ka kharcha 950'); pehle futCost (~Rs 1,000-2,000)
 import { profileOf, hm, dt } from './absorb.js';
 
 export const LV_ID = 'lvl_levels';
@@ -52,7 +53,7 @@ export function simDay(bars, L, z, lot, { live = false, gate = null, vr = null, 
   const R = rules ? { ...LV_RULES, ...rules } : LV_RULES; // rules: sirf variant search ke liye niyam badalna
   // vr (sirf backtest variant): { longOnly, side: 1|-1 (sirf us taraf), skip: [level types jin par entry nahi], minRiskPts: stop kam se kam itne point door, bufX: stop buffer guna }
   const out = [], ev = []; let open = null, nDay = 0, hod = -Infinity, lod = Infinity, orh = -Infinity, orl = Infinity; const pend = [];
-  const pack = (o, b, px) => { const dir = o.dir, pts = dir * (px - o.entry), gross = pts * lot, cost = futCost((dir > 0 ? o.entry : px) * lot, (dir > 0 ? px : o.entry) * lot);
+  const pack = (o, b, px) => { const dir = o.dir, pts = dir * (px - o.entry), gross = pts * lot, cost = LVL_COST;   // Pradeep 29 Dec: kharcha flat Rs 950 har trade
     return { side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop), tgt: r2(o.tgt), tgtT: o.tgtT, lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
       pts: r2(pts), R: r2(pts / o.risk), riskPts: r1(o.risk), lot, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost), cv: o.cv || null }; };
   const close = (o, px, why, b) => out.push({ ...pack(o, b, px), x: hm(b[0]), xMs: b[0], exit: r2(px), why });
@@ -115,7 +116,7 @@ export function fiveMin(bars, z, { live = false } = {}) {
 export function simDay2(bars, L, z, lot, { live = false, gate = null, vr = null, rules = null, c5 = null } = {}) {
   const U = rules ? { ...U_RULES, ...rules } : U_RULES, C5 = c5 || fiveMin(bars, z, { live }), out = [], ev = []; let open = null, nDay = 0, setups = [], hod = -Infinity, lod = Infinity, bi = 0;
   const qty = U.lots * lot, half = qty / 2;
-  const fin = (o, b, why) => { const dir = o.dir, legs = o.legs, gross = legs.reduce((s, x) => s + dir * (x.px - o.entry) * x.q, 0), buy = legs.reduce((s, x) => s + (dir > 0 ? o.entry : x.px) * x.q, 0), sell = legs.reduce((s, x) => s + (dir > 0 ? x.px : o.entry) * x.q, 0), cost = futCost(buy, sell), ex = legs.reduce((s, x) => s + x.px * x.q, 0) / qty;
+  const fin = (o, b, why) => { const dir = o.dir, legs = o.legs, gross = legs.reduce((s, x) => s + dir * (x.px - o.entry) * x.q, 0), buy = legs.reduce((s, x) => s + (dir > 0 ? o.entry : x.px) * x.q, 0), sell = legs.reduce((s, x) => s + (dir > 0 ? x.px : o.entry) * x.q, 0), cost = LVL_COST, ex = legs.reduce((s, x) => s + x.px * x.q, 0) / qty;
     out.push({ side: dir > 0 ? 'long' : 'short', at: hm(o.at), atMs: o.at, entry: r2(o.entry), stop: r2(o.stop0), tgt: r2(o.t2), tgtT: o.t2T, t1: r2(o.t1), lvl: o.lvl.t, lvlP: r1(o.lvl.p), ext: o.ext, hv: r1(o.hv), hvAt: hm(o.hvAt),
       x: hm(b[0]), xMs: b[0], exit: r2(ex), why, cv: o.cv || null, pts: r2(gross / qty), R: r2(gross / qty / o.risk), riskPts: r1(o.risk), lot: qty, gross: Math.round(gross), cost: Math.round(cost), net: Math.round(gross - cost) }); };
   const manage = (b) => { const o = open, dir = o.dir, t = hm(b[0]); const hitS = dir > 0 ? b[3] <= o.stop : b[2] >= o.stop;

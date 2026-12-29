@@ -468,7 +468,7 @@ async function spreads() {
             const bid = v.depth?.buy?.[0]?.price, ask = v.depth?.sell?.[0]?.price;
             if (bid > 0 && ask > bid) { const mid = (bid + ask) / 2; add.push({ t: new Date().toISOString().slice(0, 16), mid: r1(mid), h: Math.round((ask - bid) / 2 / mid * 1e4) / 100, dte: tradingDaysTo(today, exp) }); }
           }
-          if (add.length) { const old = (await sb.select('lab_kv', 'k=eq.opt_spreads'))[0]?.v?.s || [], all = [...old, ...add].slice(-5000); await sb.upsert('lab_kv', [{ k: 'opt_spreads', v: { s: all } }], 'k'); console.log(new Date().toISOString().slice(11, 16), 'spread samples', add.map(a => a.h + '%').join(' '), 'total', all.length); }
+          if (add.length) { const old = (await sb.select('lab_kv', 'k=eq.opt_spreads'))[0]?.v?.s || [], all = [...old, ...add].slice(-5000); await sb.upsert('lab_kv', [{ k: 'opt_spreads', v: { s: all } }], 'k'); await sb.upsert('lab_kv', [{ k: 'health_opt_spreads', v: { ok: true, at: new Date().toISOString() } }], 'k'); /* watch.yml 6 ghante par kat jaata hai (bazaar band hone se pehle), isliye aakhri sample par hi health */ console.log(new Date().toISOString().slice(11, 16), 'spread samples', add.map(a => a.h + '%').join(' '), 'total', all.length); }
         }
       } catch (e) { console.log('spread error', e.message); if (/401/.test(e.message)) throw e; }
     }

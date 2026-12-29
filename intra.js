@@ -472,6 +472,10 @@ async function selpaper() {
   console.log('selpaper:', rows.length, 'base trades,', keep.length, 'filter ne rakhe, net', sm.net);
 }
 if (process.argv[1]?.split('/').pop() === 'intra.js') {
-  const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { fetch: fetchAll, replay: replayAll, lessons, selpaper }[cmd];
-  if (!F) console.log('usage: node intra.js fetch|replay|lessons|selpaper'); else { await tracked('intra_' + cmd, F); process.exit(0); }
+  // Top-level await nahi: selpaper/lessons agent.js import karte hain, agent.js intra.js ko — top-level await par dono ek doosre ka
+  // intezaar karte (exit 13, 26 Dec se selpaper roz turant band). Module pehle poora load ho, phir kaam.
+  (async () => {
+    const { tracked } = await import('./health.js'), cmd = process.argv[2], F = { fetch: fetchAll, replay: replayAll, lessons, selpaper }[cmd];
+    if (!F) console.log('usage: node intra.js fetch|replay|lessons|selpaper'); else { await tracked('intra_' + cmd, F); process.exit(0); }
+  })().catch((e) => { console.error(e); process.exit(1); });
 }

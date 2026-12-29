@@ -26,3 +26,21 @@ export function cfLists(stocks, nowMin, top = CF_TOP) {
   for (const L of lists) { L.n = L.rows.length; L.rows.sort((a, b) => a.pct - b.pct); L.rows = L.rows.slice(0, top).map((r, i) => ({ rk: i + 1, ...r })); }
   return lists;
 }
+// Gap-up score (Pradeep 29 Dec 2026 "Score top 3 ko page pr jode do"): 3:00 wali list, ek sector se max 2, top 10 -> cfscore.js score, top 3.
+// Paper record cf_fade30_score3 (cfpaper.js) yahi score use karta hai. Page par kal ki delivery nahi (uska wazan bahut chhota), baaki sab wahi.
+import { features as scoreFeatures, scoreRank, SCORE_K } from './cfscore.js';
+import { readFileSync } from 'fs';
+const SECTOR = JSON.parse(readFileSync(new URL('./cfsector.json', import.meta.url), 'utf8'));
+export const CF_SCORE_NOTE = 'Gap-up score: 3:00 wali list ke top 10 (ek sector se max 2) mein se jinka agle din gap up ka chance zyada. Sabse bada hissa: aakhri 15 min (3:15 se) ki girawat, phir stock ka pichhle 20 din ka gap record, aaj ka gap aur volume. Research 2026 (ek baar): score top 3 72.7% din gap up vs rank top 3 67.4%. 3:29 tak badal sakta hai.';
+// close-fade ke 10 (sector max 2)
+export function cfTop10(stocks, nowMin) {
+  const L = cfLists(stocks, nowMin, 1e9).find((x) => x.k === '1500'); if (!L?.started) return [];
+  const c = {}; return L.rows.filter((r) => { const g = SECTOR[r.s]; if (!g) return true; c[g] = (c[g] || 0) + 1; return c[g] <= 2; }).slice(0, 10).map((r, i) => ({ ...r, rk: i + 1 }));
+}
+// dmap: s -> pichhle din [[d,o,h,l,c,v]] (aaj shamil nahi)
+export function cfScore(stocks, nowMin, dmap) {
+  const T = cfTop10(stocks, nowMin); if (!T.length) return null;
+  const by = new Map(stocks.map((x) => [x.s, x]));
+  const R = scoreRank(T.map((r) => ({ r, f: scoreFeatures((by.get(r.s)?.c || []).filter((k) => k && +k[1] > 0), r.cur, dmap.get(r.s) || [], null) })));
+  return { k: SCORE_K, note: CF_SCORE_NOTE, rows: R.map((z) => ({ ...z.r, score: z.score, srk: z.srk, top: z.srk <= SCORE_K, gotDaily: (dmap.get(z.r.s) || []).length > 0 })) };
+}
