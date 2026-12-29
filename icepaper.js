@@ -5,18 +5,18 @@
 //   - Absorption: phir ek candle jiska volume >= 2x ausat, heavy candle ke baad ka sabse neecha low banaye, apni range ke upar wale aadhe mein
 //     band ho, aur close abhi bhi L se 1% ya zyada neeche ho.
 //   - LONG agli candle ke open par. Target L, stop absorption candle ka low - 0.1%. Max 3 din (75 candle), phir us candle ke close par.
-//   - Ek saath max 5 trade (kai signal ek saath: zyada volume wala pehle). 1 lot (cash bhav, futures lot size), kharcha flat Rs 900.
+//   - Ek saath max 5 trade (kai signal ek saath: zyada volume wala pehle). 1 lot (cash bhav, futures lot size), kharcha flat Rs 950.
 // Backtest (edge-research/iceberg/bt.py, 218 F&O stocks 15-min cash, PIT, 0.17%/trade, max 5; 8 tarike aazmaaye, sab ghaate mein):
 //   ye wala (2%, 3 din, sirf long): 2022-24 -7.7%/saal, 2025 -22.2%, 2026 Jan-Jun -1.7%, 2026 Jul-Dec -39.9%. Kharche se pehle ~0 (koi edge nahi).
 // Chalna: icepaper.yml (15:50 IST + 19:05 backup). Har run start se aaj tak poora dobara chalta hai (wahi niyam, sirf band candles) -> idempotent.
-export const ICE = { id: 'ice_return', start: '2026-12-28', end: '2027-01-28', K: 3, K2: 2, W: 50, D: 2, hold: 75, maxPos: 5, flatCost: 900, look: 20, minLook: 15 };
+export const ICE = { id: 'ice_return', start: '2026-12-28', end: '2027-01-28', K: 3, K2: 2, W: 50, D: 2, hold: 75, maxPos: 5, flatCost: 950, look: 20, minLook: 15 };
 export const ICE_NAME = 'Trapped iceberg return · volume andaza · 15-min · F&O stocks · sirf long';
 export const ICE_RULES = [
   'Bhaari 15-min candle (volume pichhle 20 din ki usi samay ki candle ke ausat ka 3 guna ya zyada) = trapped buyer ka level, (H+L+C)/3.',
   '2 din (50 candle) ke andar bhav us level se 2% ya zyada neeche band ho. Beech mein level ke upar band hua to level khatam.',
   'Absorption: phir 2 guna volume wali candle jo naya low banaye, apni range ke upar wale aadhe mein band ho, aur level se 1%+ neeche ho.',
   'LONG agli candle ke open par. Target wahi trapped level, stop absorption candle ka low - 0.1%. Max 3 din, phir band.',
-  'Ek saath max 5 trade. 1 lot (cash bhav), kharcha Rs 900 har trade. PAPER ONLY, 28 Dec - 28 Jan. Backtest is niyam ko support NAHI karta.'];
+  'Ek saath max 5 trade. 1 lot (cash bhav), kharcha Rs 950 har trade. PAPER ONLY, 28 Dec - 28 Jan. Backtest is niyam ko support NAHI karta.'];
 export const BT = { n: 2386, netBps: -13, win: 24, note: 'Backtest (15-min cash, 218 F&O stocks, 0.17%/trade, max 5; 8 tarike, sab ghaate mein). Ye wala: 2022-24 -7.7%/saal, 2025 -22.2%, 2026 Jan-Jun -1.7%, 2026 Jul-Dec -39.9%. Kharche se pehle ~0: koi edge nahi mila.' };
 
 const r2 = (x) => Math.round(x * 100) / 100;
