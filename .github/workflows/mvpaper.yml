@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: '15 10 * * 1-5'   # 15:45 IST (GitHub late chal sakta hai)
     - cron: '30 13 * * 1-5'   # 19:00 IST backup
+    - cron: '45 11 * * 1-5'   # 17:15 IST backup (29 Dec ko GitHub ne dono schedule chhod diye the)
+    - cron: '30 3 * * 2-6'    # 09:00 IST agli subah: chhoota din pakadne ke liye
 
 concurrency:
   group: mvpaper

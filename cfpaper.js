@@ -215,7 +215,7 @@ async function run(CF, NAME, RULES, BT) {
         // futures record: chhutti tabhi maano jab cash ka data bhi na ho (futures data na milna chhutti nahi)
         const hol = items.length === 0 && d < today && (!CF.fut || !(await h5(uni[0].eq, d).catch(() => [1])).length);
         if (hol) { kv.done[d] = { holiday: true }; await save(); } continue; }
-      P = { ...picks(items, CF), miss, ...(await daxFor(d)) }; P.picks = P.picks.map((p) => ({ ...p, lot: by.get(p.s)?.lot, key: by.get(p.s)?.fut }));
+      P = { ...picks(items, CF), miss, ...(await daxFor(d)) }; P.picks = P.picks.map((p) => ({ ...p, lot: by.get(p.s)?.lot, key: by.get(p.s)?.fut, eq: by.get(p.s)?.eq }));   // eq bhi: stock F&O list se nikal jaaye to bhi exit mile
       kv.pend = { ...(kv.pend || {}), [d]: P }; await save();   // futures key/lot upar (cash records ke futures log ke liye bhi)
       console.log(d, 'picks', P.picks.map((p) => p.s).join(','));
     }
@@ -224,8 +224,10 @@ async function run(CF, NAME, RULES, BT) {
     for (let x = nextDay(d); x <= today; x = nextDay(x)) {
       if (!wkday(x)) continue; if (x === today && nowMin < (CF.exitMin || 555) + 10) break;
       const o = {}; let got = 0; ats = {}; o930 = {};
-      for (const p of P.picks) { try { const ck = (CF.fut ? 'F|' : '') + p.s + '|' + x; if (!C5.has(ck)) C5.set(ck, await h5(CF.fut ? p.key : by.get(p.s)?.eq, x)); const c = C5.get(ck); const k = exitPrice(c, p.entry, CF, istMin); if (k) { o[p.s] = k.px; ats[p.s] = k.at; got++; const op = c.find((z) => istMin(z[0]) === 555), h = c.find((z) => istMin(z[0]) === 565); if (op && h) o930[p.s] = { open: +op[1], c930: +h[4] }; } } catch (er) { if (/401/.test(er.message)) throw er; } }
+      for (const p of P.picks) { try { const ck = (CF.fut ? 'F|' : '') + p.s + '|' + x, KY = CF.fut ? p.key : p.eq || by.get(p.s)?.eq; if (!KY) continue; if (!C5.has(ck)) C5.set(ck, await h5(KY, x)); const c = C5.get(ck); const k = exitPrice(c, p.entry, CF, istMin); if (k) { o[p.s] = k.px; ats[p.s] = k.at; got++; const op = c.find((z) => istMin(z[0]) === 555), h = c.find((z) => istMin(z[0]) === 565); if (op && h) o930[p.s] = { open: +op[1], c930: +h[4] }; } } catch (er) { if (/401/.test(er.message)) throw er; } }
       if (got) { e = x; opens = o; break; }
+      // kisi pick ka bhav nahi (jaise stock F&O list se bahar ho gaya) par bazaar khula tha: din band karo, us pick ko skip likho (warna record wahin atka rehta)
+      { const rk = 'REF|' + x; if (!C5.has(rk)) C5.set(rk, await h5(uni[0].eq, x).catch(() => [])); if (C5.get(rk).length && (x < today || nowMin >= (CF.exitMin || 555) + 10)) { e = x; opens = o; break; } }
       if (x === today) break; // aaj ka data abhi nahi
     }
     if (!e) { console.log(CF.id, d, 'exit ka din abhi nahi'); continue; }
