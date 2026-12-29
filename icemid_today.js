@@ -10,14 +10,14 @@ const { sb } = await import('./sb.js'), U = await import('./upstox.js');
 const uni = (await sb.select('lab_kv', 'select=v&k=eq.flow_universe'))?.[0]?.v?.list || [];
 const add = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const chunks = [[add(DAY, -55), add(DAY, -28)], [add(DAY, -27), DAY]];
-const raw = []; let miss = 0;
+const raw = []; let miss = 0; const why = [];
 for (const x of uni) {
   try { let bars = []; for (const [a, b] of chunks) bars.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(x.eq)}/minutes/15/${b}/${a}`)).data?.candles || []));
     const seen = new Set(); bars = bars.map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => !seen.has(k[0]) && seen.add(k[0])).sort((a, b) => a[0] - b[0]);
-    if (bars.some((b) => istDay(b[0]) === DAY)) raw.push({ s: x.s, lot: x.lot, bars }); else miss++; } catch (e) { if (/401/.test(e.message)) throw e; miss++; }
+    if (bars.some((b) => istDay(b[0]) === DAY)) raw.push({ s: x.s, lot: x.lot, bars }); else { miss++; why.push(x.s + ': aaj ki candle nahi (' + bars.length + ')'); } } catch (e) { if (/401/.test(e.message)) throw e; miss++; why.push(x.s + ': ' + e.message.slice(0, 60)); }
 }
 const days = [...new Set(raw.flatMap((x) => x.bars.map((b) => istDay(b[0]))))].sort();
-console.log('stocks', raw.length, 'miss', miss, 'days', days[0], '..', days[days.length - 1]);
+console.log('uni', uni.length, 'MISS ' + why.join(' | ')); console.log('stocks', raw.length, 'miss', miss, 'days', days[0], '..', days[days.length - 1]);
 const ST = raw.map((x) => { const rows = prep(x.bars, days, ICE); let s = 0; const q = [];
   for (const r of rows) { q.push(r.c); s += r.c; if (q.length > 20) s -= q.shift(); r.mid = q.length === 20 ? s / 20 : NaN; } return { s: x.s, lot: x.lot, rows }; });
 function cands(ver) {
