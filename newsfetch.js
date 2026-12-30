@@ -7,7 +7,10 @@ import { nseCookie, annFetch } from './newsnse.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const [cmd, ...a] = process.argv.slice(2);
-if (cmd === 'probe') {
+if (cmd === 'probe' && a[0] === 'ALL') { // closefade page / paper wala call (cfnews.js fetchNews)
+  const { fetchNews } = await import('./cfnews.js'); const d = a[1], v = await fetchNews(d, a[2]);
+  console.log('ann', v.ann.length, 'stocks', new Set(v.ann.map((r) => r[3])).size, JSON.stringify(v.ann.slice(0, 2)), 'results meetings', v.bm.length, JSON.stringify(v.bm.slice(0, 5)));
+} else if (cmd === 'probe') {
   const ck = await nseCookie(); const R = await annFetch(a[0] || 'DIXON', '01-12-2026', '31-12-2026', ck);
   console.log('rows', R.length, JSON.stringify(R.slice(0, 3)));
 } else if (cmd === 'hist') {

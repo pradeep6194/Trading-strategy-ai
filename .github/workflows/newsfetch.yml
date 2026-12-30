@@ -27,7 +27,7 @@ jobs:
           FROM: ${{ inputs.from }}
         run: |
           set -u
-          if [ "$MODE" = probe ]; then node newsfetch.js probe DIXON; exit 0; fi
+          if [ "$MODE" = probe ]; then node newsfetch.js probe DIXON; node newsfetch.js probe ALL 2026-12-29 2026-12-26; exit 0; fi
           git clone -q --depth 1 --filter=blob:none --sparse -b edge-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/d
           cd /tmp/d && git sparse-checkout set news && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && mkdir -p news/ann && cd -
           save() { (cd /tmp/d && git add news && git commit -qm "news $(ls news/ann | wc -l) stocks" && (git push -q origin edge-data || (git pull -q --rebase origin edge-data && git push -q origin edge-data))) || true; }
