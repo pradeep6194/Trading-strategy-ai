@@ -5,6 +5,7 @@
 //   /api/deck/mkt    F&O stocks ka breadth (flow state se, jo /flow page bhi padhta hai): badhe/gire, build-up, sector, top movers, saare stocks ka chhota bhav
 //   /api/deck/news   NSE corporate filings (pichhle trading din 3:30 se ab tak, routine chhod kar) + bazaar ki headlines (RSS); 5 min cache
 //   /api/deck/c?s=   aaj (ya pichhle session) ke 5-min candle: index Upstox se, stock flow state se; 60 s cache
+//   /api/deck/d?s= / /api/deck/h?s=  2 saal ke daily / 5 din ke 15-min candle (stock ya index), chart ke samay aur tulna ke liye
 //   /api/deck/s/SYM  ek stock ka poora page (Pradeep 30 Dec: "stock par click karu to poora khule"): 1 saal ke daily candle, 52 hafte ki range,
 //                    future (bhav, OI, basis, lot), option chain ka saar (PCR, max pain, OI ki deewarein, ATM IV), sector ke saathi, paper trades, khabrein
 import fs from 'node:fs';
@@ -182,6 +183,26 @@ async function stockTrades(sym) {
     return { rows, n: pp.length, net: Math.round(pp.reduce((a, z) => a + Number(z.net || 0), 0)), win: pp.filter((z) => z.net > 0).length };
   });
 }
+// Daily (2 saal+) aur 15-min (pichhle ~7 din) candle: stock (NSE share) ya index. Chart ke samay (1D..2Y) aur tulna (compare) ke liye.
+const keyOf = (sym) => IDX_BY[sym]?.key || flowState.st.get(sym)?.eq || null;
+function mockBars(seed, n, stepMs, endMs, base) { const R = []; let p = base; for (let i = n; i > 0; i--) { const o = p, c = o * (1 + Math.sin((i + seed) / 9) * 0.006 + ((((i + seed) * 7919) % 13) - 6) / 900); R.push([endMs - i * stepMs, rd(o), rd(Math.max(o, c) * 1.004), rd(Math.min(o, c) * 0.996), rd(c), 1e5 + (((i + seed) * 104729) % 9e5)]); p = c; } return R; }
+async function dailyOf(sym, key, now, base) {
+  return memo(sym + '|d', 6 * 36e5, async () => {
+    if (MOCK) return mockBars(sym.length * 7, 560, 864e5, Date.parse(ist(now).date + 'T03:45:00Z'), base || (IDX_BY[sym] ? 25000 : 1000));
+    if (!key) throw new Error(sym + ' nahi mila');
+    const to = ist(now).date; return candles((await upstoxGet(`/v3/historical-candle/${enc(key)}/days/1/${to}/${addDays(to, -800)}`)).data?.candles).sort((a, b) => a[0] - b[0]).map((k) => k.slice(0, 6));
+  });
+}
+async function min15Of(sym, key, now) {
+  return memo(sym + '|m15', mktOpen(now) ? 300e3 : 1800e3, async () => {
+    if (MOCK) return mockBars(sym.length * 5, 125, 9e5, now, IDX_BY[sym] ? 25000 : 1000);
+    if (!key) throw new Error(sym + ' nahi mila');
+    const to = ist(now).date, past = candles((await upstoxGet(`/v3/historical-candle/${enc(key)}/minutes/15/${to}/${addDays(to, -10)}`)).data?.candles);
+    let today = []; try { today = candles((await upstoxGet(`/v3/historical-candle/intraday/${enc(key)}/minutes/15`)).data?.candles); } catch { /* aaj ka na mile to pichhle din hi */ }
+    const m = new Map([...past, ...today].map((k) => [k[0], k.slice(0, 6)])), all = [...m.values()].sort((a, b) => a[0] - b[0]);
+    const days = [...new Set(all.map((k) => ist(k[0]).date))].slice(-5); return all.filter((k) => days.includes(ist(k[0]).date));
+  });
+}
 export async function stockView(sym, now = Date.now()) {
   await refresh(now); const S = flowState, x = S.st.get(sym);
   if (!x) { const e = new Error(S.phase === 'ready' ? `${sym} F&O list mein nahi mila` : 'Market data abhi load ho raha hai, thodi der mein dobara kholo'); e.code = 404; throw e; }
@@ -189,10 +210,7 @@ export async function stockView(sym, now = Date.now()) {
   const me = S.snap.st.find((r) => r.s === sym) || null, sec = SECTOR[sym] || '';
   const peers = S.snap.st.filter((r) => r.s !== sym && sec && r.sec === sec).sort((a, b) => Math.abs(b.pct || 0) - Math.abs(a.pct || 0)).slice(0, 10).map((r) => ({ s: r.s, ltp: r.ltp, pct: r.pct, b: r.b || null }));
   const [daily, quote, oc, trades, news] = await Promise.all([
-    part(() => memo(sym + '|d', 6 * 36e5, async () => {
-      if (MOCK) { const R = []; let p = x.prev || 1000; for (let i = 300; i > 0; i--) { const o = p, c = o * (1 + Math.sin(i / 9) * 0.01 + (((i * 7919) % 13) - 6) / 600); R.push([Date.parse(addDays(ist(now).date, -i)), rd(o), rd(Math.max(o, c) * 1.01), rd(Math.min(o, c) * 0.99), rd(c), 1e6 + ((i * 104729) % 9e5)]); p = c; } return R; }
-      const to = ist(now).date; return candles((await upstoxGet(`/v3/historical-candle/${enc(x.eq)}/days/1/${to}/${addDays(to, -400)}`)).data?.candles).sort((a, b) => a[0] - b[0]).map((k) => k.slice(0, 6));
-    })),
+    part(() => dailyOf(sym, x.eq, now, x.prev)),
     part(() => memo(sym + '|q', mktOpen(now) ? 15e3 : 300e3, async () => {
       if (MOCK) { const L = x.ltp; return { eq: { ltp: L, vol: 1234567, vwap: rd(L * 0.998), o: x.c?.[0]?.[1], h: Math.max(...x.c.map((k) => k[2])), l: Math.min(...x.c.map((k) => k[3])), prev: x.prev }, fut: { ltp: rd(L * 1.004), oi: x.oi, poi: x.poi, vol: 45678 } }; }
       const m = await quoteMap([x.eq, x.fut].filter(Boolean)), q = m.get(x.eq), f = m.get(x.fut), o = q?.ohlc || {};
@@ -206,7 +224,7 @@ export async function stockView(sym, now = Date.now()) {
   const D = Array.isArray(daily) ? daily : [];
   return { s: sym, nm: x.nm || sym, sec, lot: x.lot ?? null, date: S.date, live: !!S.live && mktOpen(now), at: new Date(now).toISOString(),
     flow: me ? { ltp: me.ltp, pct: me.pct, chg: me.chg, vw: me.vw, oiP: me.oiP, b: me.b || null, rk: me.rk, sd: me.sd, lo: me.lo, hi: me.hi, rule: me.rule || null } : null,
-    quote, stats: D.length ? dailyStats(D, quote?.eq?.ltp ?? me?.ltp) : null, daily: D.length ? D.slice(-260) : { error: daily?.error || 'daily candle nahi mile' },
+    quote, stats: D.length ? dailyStats(D, quote?.eq?.ltp ?? me?.ltp) : null, daily: D.length ? D.slice(-520) : { error: daily?.error || 'daily candle nahi mile' },
     oc, peers, trades, news };
 }
 
@@ -225,6 +243,9 @@ export async function handleDeck(req, res) {
     if (p === '/api/deck/mkt') { await refresh(now); const S = flowState; if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, breadth(S.snap)); return true; }
     const sm = p.match(/^\/api\/deck\/s\/([A-Za-z0-9&%-]{1,30})$/);
     if (sm) { send(req, res, await stockView(decodeURIComponent(sm[1]).toUpperCase(), now)); return true; }
+    if (p === '/api/deck/d' || p === '/api/deck/h') { const s = String(q.get('s') || '').toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20); await refresh(now);
+      const key = keyOf(s); if (!key && !MOCK) { send(req, res, { error: s + ' nahi mila' }, 404); return true; }
+      send(req, res, { s, c: p === '/api/deck/d' ? (await dailyOf(s, key, now, flowState.st.get(s)?.prev)).slice(-520) : await min15Of(s, key, now) }); return true; }
     if (p === '/api/deck/news') { send(req, res, await news(now)); return true; }
     if (p === '/api/deck/c') { const s = String(q.get('s') || 'NIFTY').toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20) || 'NIFTY'; send(req, res, await chart(s, now)); return true; }
     send(req, res, { error: 'nahi mila' }, 404); return true;
