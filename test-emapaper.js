@@ -16,6 +16,13 @@ for (let i = 0; i < Math.min(sim.trades.length, FX.ref.length); i++) {
 }
 ok(same === FX.ref.length, `same trades ${same}/${FX.ref.length}`);
 ok(Math.abs(netJ - netP) < 50, `net js ${Math.round(netJ)} vs python ${Math.round(netP)}`);
+// live: chalti candle ka sirf open (H=L=C=open) -> signal ke turant baad entry dikhe, wahi bhav/samay jo baad mein band candle se aata hai
+{ const r = FX.ref[5], j = FX.bars.findIndex((b) => b[0] === r[1]), b = FX.bars[j];
+  const lv = E.simulate([...FX.bars.slice(0, j), [b[0], b[1], b[1], b[1], b[1]]]);
+  ok(lv.open && lv.open.et === r[1] && Math.abs(lv.open.ep - r[3]) < 0.01 && lv.open.dr === r[0], 'live: chalti candle ke open par entry turant');
+  const x = FX.bars.findIndex((q) => q[0] === r[2]);
+  if (r[5] === 'TRAIL') { const b2 = FX.bars[x], lx = E.simulate([...FX.bars.slice(0, x), [b2[0], b2[1], b2[1], b2[1], b2[1]]]);
+    const t = lx.trades.find((q) => q.et === r[1]); ok(t && t.xt === r[2] && Math.abs(t.exit - r[4]) < 0.02, 'live: crossover exit chalti candle ke open par turant'); } }
 // unit: money — long, short, rollover
 const ms = (d, h) => Date.parse(`${d}T${h}:00+05:30`);
 let m = E.money({ dr: 1, et: ms('2027-01-05', '10:00'), xt: ms('2027-01-06', '11:00'), ep: 100, exit: 110 }); ok(m.gross === 650 && m.cost === 950 && m.net === -300, 'money long');

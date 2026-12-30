@@ -1,6 +1,6 @@
 name: ema-paper
 
-# PAPER ONLY (Pradeep 30 Dec 2026: "Original ko paper pr chalao"). "EMA 8/9 x 20/21 · 15-min Nifty" (emapaper.js), 31 Dec 2026 - 31 Mar 2027.
+# PAPER ONLY (Pradeep 30 Dec 2026: "Original ko paper pr chalao"). Ab ye shaam ka backup hai; din mein emalive.yml har candle par chalta hai. "EMA 8/9 x 20/21 · 15-min Nifty" (emapaper.js), 31 Dec 2026 - 31 Mar 2027.
 # Din band hone ke baad Upstox se Nifty 15-min candles; lab_trades (strategy ema_nifty15) + lab_strategies card (Stocks > Active), lab_kv ema_nifty15_paper.
 # Har run poora dobara chalta hai (sirf band din), isliye chhoota din agli run mein khud aa jaata hai. Koi order nahi.
 on:

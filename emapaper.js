@@ -8,7 +8,7 @@
 //   - 1 lot (65), Nifty index ke bhav par (futures ka premium nahi), kharcha Rs 950 har trade + Rs 950 har mahine ke rollover par.
 // Backtest (edge-research/ema_bb_rsi_15m/bt.py, 1m se 15-min, 2022-01-17 se 2026-12-16): 629 trades, net Rs 6,65,487, 37.5% jeet, PF 1.26,
 //   max DD Rs 1,16,813, har saal plus (2022 1.41L, 2023 1.25L, 2024 1.13L, 2025 2.11L, 2026 75k). Original version (VIX filter NAHI).
-// Chalna: emapaper.yml (15:55 IST + 19:15 backup). Har run trial se 120 din pehle se aaj tak poora dobara chalta hai (sirf band din) -> idempotent.
+// Chalna: emalive.yml (market ke dauran har 15-min candle band hote hi, 30 Dec 2026 Pradeep: "Jb trade exacute hua tabhi update hana chahiye") + emapaper.yml (16:05 + 19:15 IST backup). Har run trial se 120 din pehle se aaj tak poora dobara chalta hai (sirf band din) -> idempotent.
 export const EMA = { id: 'ema_nifty15', kv: 'ema_nifty15_paper', start: '2026-12-31', end: '2027-03-31', lot: 65, flatCost: 950, rr: 6, rsiHi: 60, rsiLo: 40, warmDays: 120, warmBars: 250 };
 export const EMA_NAME = 'EMA 8/9 x 20/21 · 200 EMA + RSI 60/40 · BB stop · 15-min Nifty · long + short';
 export const EMA_RULES = [
@@ -17,7 +17,7 @@ export const EMA_RULES = [
   'Ek alignment mein ek trade. Entry agli candle ke open par.',
   'Stop: signal candle par ulti Bollinger band. Target: stop ki doori ka 6 guna (1:6).',
   'Exit: 8/9 ka ausat wapas 20/21 ke ausat ke paar band ho to agli candle ke open par. Raat bhar hold.',
-  '1 lot (65), Nifty bhav par, kharcha Rs 950 har trade (+950 har rollover). PAPER ONLY, 31 Dec 2026 se 31 Mar 2027.'];
+  '1 lot (65), Nifty bhav par, kharcha Rs 950 har trade (+950 har rollover). Market ke dauran har 15-min candle par check. PAPER ONLY, 31 Dec 2026 se 31 Mar 2027.'];
 export const BT = { n: 629, win: 37.5, note: 'Backtest 2022-01-17 se 2026-12-16 (1 lot, Rs 950): 629 trades, net Rs 6,65,487, 37.5% jeet, PF 1.26, max DD Rs 1,16,813, har saal plus. Niyam video ke stills se padhe (audio nahi).' };
 
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -87,11 +87,11 @@ export function inTrial(sim, P = EMA) {
 }
 
 // ───────── runner (GitHub Actions emapaper.yml): node emapaper.js ─────────
-async function run(P = EMA) {
+async function run(P = EMA, live = false) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js');
   const now = Date.now(), today = istDay(now), nowMin = istMin(now);
-  if (today < P.start || (today === P.start && nowMin < 935)) { await ensureCard(sb, P, null); console.log('trial ' + P.start + ' se'); return; }
-  const lastDay = nowMin >= 935 ? today : new Date(now + 19800e3 - 864e5).toISOString().slice(0, 10);   // sirf poore din
+  if (today < P.start || (!live && today === P.start && nowMin < 935)) { await ensureCard(sb, P, null); console.log('trial ' + P.start + ' se'); return; }
+  const lastDay = live || nowMin >= 935 ? today : new Date(now + 19800e3 - 864e5).toISOString().slice(0, 10);   // sirf poore din
   const from = new Date(Date.parse(P.start + 'T12:00:00Z') - P.warmDays * 864e5).toISOString().slice(0, 10);
   const endPlus = new Date(Date.parse(P.end + 'T12:00:00Z') + 40 * 864e5).toISOString().slice(0, 10), to = lastDay < endPlus ? lastDay : endPlus;
   const chunks = []; for (let a = from; a <= to;) { const b0 = new Date(Date.parse(a + 'T12:00:00Z') + 27 * 864e5).toISOString().slice(0, 10), b = b0 < to ? b0 : to; chunks.push([a, b]); a = new Date(Date.parse(b + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10); }
@@ -102,6 +102,9 @@ async function run(P = EMA) {
   const bars = raw.map((k) => [Date.parse(k[0]), +k[1], +k[2], +k[3], +k[4]])
     .filter((k) => { const m = istMin(k[0]); if (istDay(k[0]) > lastDay || seen.has(k[0]) || m < 555 || m > 915 || !(k[1] > 0)) return false; seen.add(k[0]); return true; })
     .sort((a, b) => a[0] - b[0]);
+  // live: sirf band candles; chalti candle ka sirf OPEN (agli candle ke open par entry/exit turant likhne ke liye). H=L=C=open, is par koi signal nahi banta.
+  if (live) { const done = bars.filter((k) => k[0] + 900e3 <= now - 5e3), run_ = bars.find((k) => k[0] <= now && now < k[0] + 900e3);
+    bars.length = 0; bars.push(...done); if (run_) bars.push([run_[0], run_[1], run_[1], run_[1], run_[1]]); }
   if (bars.length < 1000) throw new Error('Nifty 15-min data kam (' + bars.length + ')');
   const sim = inTrial(simulate(bars, P), P);
   const rows = sim.trades.map((t) => { const m = money(t, P), side = t.dr > 0 ? 'long' : 'short';
@@ -124,4 +127,16 @@ async function ensureCard(sb, P, open) {
     paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, curve: sm.curve },
     updated_at: new Date().toISOString() }], 'id');
 }
-if (process.argv[1]?.split('/').pop() === 'emapaper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
+// live loop (emalive.yml): node emapaper.js live 1235 -> har 15-min candle band hone ke ~40 sec baad (9:30 ... 15:30 IST) ek run, stop time tak.
+async function liveLoop(stopHHMM) {
+  const stop = Math.floor(+stopHHMM / 100) * 60 + (+stopHHMM % 100), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (;;) {
+    const now = Date.now(), m = istMin(now); if (m > stop || m > 15 * 60 + 35) break;
+    const nextQ = Math.max(9 * 60 + 30, Math.floor(m / 15) * 15 + 15), at = now - ((istMin(now) * 60 + new Date(now).getUTCSeconds()) * 1000) + nextQ * 60e3 + 40e3;
+    if (nextQ > 15 * 60 + 30 || nextQ > stop) break;
+    await wait(Math.max(0, at - now));
+    try { await run(EMA, true); } catch (e) { console.error(new Date().toISOString(), e.message); if (/401/.test(e.message)) throw e; }
+  }
+}
+if (process.argv[1]?.split('/').pop() === 'emapaper.js') {
+  (process.argv[2] === 'live' ? liveLoop(process.argv[3] || '1535') : run()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }

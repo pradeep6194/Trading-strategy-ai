@@ -1,0 +1,33 @@
+name: ema-live
+
+# PAPER ONLY. "EMA 8/9 x 20/21 · 15-min Nifty" (emapaper.js) market ke dauran: har 15-min candle band hone ke ~40 sec baad (9:30 ... 15:30 IST)
+# check, entry/exit usi waqt lab_trades + card mein (30 Dec 2026 Pradeep: "Jb trade exacute hua tabhi update hana chahiye").
+# GitHub ki ek job max 6 ghante -> do hisse: subah 9:00 se 12:15 tak, dopahar 12:15 se 15:30 tak. emapaper.yml shaam ko backup. Koi order nahi.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 3 * * 1-5'    # 09:00 IST
+    - cron: '45 6 * * 1-5'    # 12:15 IST
+
+concurrency:
+  group: emalive
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Live loop
+        run: |
+          H=$(TZ=Asia/Kolkata date +%H%M)
+          if [ "$H" -lt 1200 ]; then STOP=1220; else STOP=1535; fi
+          node emapaper.js live $STOP
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
