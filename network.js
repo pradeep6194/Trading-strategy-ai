@@ -41,6 +41,19 @@ async function wdRel(q) {
     SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 250`));
 }
 
+// NSE claim na ho to naam se khojo: pehla nateeja jo India ki company ho (P17 = India). 7 din cache.
+async function wdSearch(sym, nm) {
+  return memo('ws|' + sym, 7 * 864e5, async () => {
+    const names = [...new Set([core(nm), SHORT_OF[sym]].filter((x) => x && x.length >= 3))];
+    for (const n of names) {
+      const r = await fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=7&search=${encodeURIComponent(n)}`, { headers: { 'User-Agent': 'strategy-lab-deck/1.0 (stock research page)' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) continue; const S = ((await r.json()).search || []).map((x) => x.id).filter((x) => /^Q\d+$/.test(x)); if (!S.length) continue;
+      const ok = new Set((await wd(`SELECT ?c WHERE { VALUES ?c { ${S.map((x) => 'wd:' + x).join(' ')} } ?c wdt:P17 wd:Q668 . ?c wdt:P31 ?ty . FILTER(?ty != wd:Q5) }`)).map((x) => qid(x.c)));
+      const q = S.find((x) => ok.has(x)); if (q) return q;
+    }
+    return null;
+  });
+}
 // ── Khabron se (headline) ──
 const CAPW = "(?:[A-Z][A-Za-z0-9&.'’-]*|of|and|&|de)";
 const CAP = `(${"[A-Z][A-Za-z0-9&.'’-]*"}(?:\\s+${CAPW}){0,5})`;
@@ -116,7 +129,7 @@ export function nameGroup(sym, nm, uni) {
 }
 
 // uni: [{ s, nm }] saare F&O stock. Jawab: { nodes: [{ n, t, k, s, via, src: { title, url, date, pub } , cnt }], wd: {...}, news: {...} }
-export async function stockNet(sym, nm, uni, { parseRss, mock = false } = {}) {
+export async function stockNet(sym, nm, uni, { parseRss, mock = false, dbg = false } = {}) {
   const foN = new Map(), foS = new Set(uni.map((u) => u.s)); for (const u of uni) { foN.set(norm(u.nm), u.s); foN.set(norm(core(u.nm)), u.s); }
   const toFo = (name, ticker) => { const T = String(ticker || '').toUpperCase(); if (T && foS.has(T)) return T; const n = norm(name); if (foN.has(n)) return foN.get(n); const U = String(name || '').toUpperCase().trim(); if (foS.has(U) && U.length >= 3) return U;
     for (const [k, v] of Object.entries(SHORT_OF)) if (v.toUpperCase() === U && foS.has(k)) return k; return null; };
@@ -128,7 +141,7 @@ export async function stockNet(sym, nm, uni, { parseRss, mock = false } = {}) {
     return { s: sym, nodes, wd: { ok: true, q: null, note: 'mock' }, news: { ok: true, n: 1 } };
   }
   const [W, NW] = await Promise.allSettled([
-    (async () => { const I = await nseItems(); const q = I.byT.get(sym) || I.byN.get(norm(nm)) || I.byN.get(norm(core(nm))); if (!q) return { q: null, rows: [], items: I.n };
+    (async () => { const I = await nseItems(); const q = I.byT.get(sym) || I.byN.get(norm(nm)) || I.byN.get(norm(core(nm))) || await wdSearch(sym, nm); if (!q) return { q: null, rows: [], items: I.n };
       return { q, rows: await wdRel(q), items: I.n, byQ: new Map([...I.byT].map(([t, qq]) => [qq, t])) }; })(),
     newsRel(sym, nm, parseRss)
   ]);
@@ -147,5 +160,5 @@ export async function stockNet(sym, nm, uni, { parseRss, mock = false } = {}) {
   const newsOut = NW.status === 'fulfilled' ? { ok: true, n: NW.value.length, used: nN } : { ok: false, error: NW.reason?.message || 'fail' };
   const RANK = { group: 0, customer: 1, supplier: 2, deal: 3 };
   nodes.sort((a, b) => (b.s ? 1 : 0) - (a.s ? 1 : 0) || RANK[a.t] - RANK[b.t] || b.cnt - a.cnt || String(b.src?.date || '').localeCompare(String(a.src?.date || '')));
-  return { s: sym, nm, nodes: nodes.slice(0, 60), wd: wdOut, news: newsOut };
+  return { s: sym, nm, nodes: nodes.slice(0, 60), wd: wdOut, news: newsOut, ...(dbg && NW.status === 'fulfilled' ? { heads: NW.value.map((r) => r.title) } : {}) };
 }

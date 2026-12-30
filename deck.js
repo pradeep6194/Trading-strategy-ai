@@ -252,7 +252,7 @@ export async function handleDeck(req, res) {
     if (nm2) { const s = decodeURIComponent(nm2[1]).toUpperCase(); await refresh(now); const S = flowState, x = S.st.get(s);
       if (!x) { send(req, res, { error: S.phase === 'ready' ? `${s} F&O list mein nahi mila` : 'Market data abhi load ho raha hai, thodi der mein dobara kholo' }, 404); return true; }
       const uni = [...S.st.values()].map((z) => ({ s: z.s, nm: z.nm || z.s }));
-      send(req, res, await stockNet(s, x.nm || s, uni, { parseRss, mock: MOCK })); return true; }
+      send(req, res, await stockNet(s, x.nm || s, uni, { parseRss, mock: MOCK, dbg: q.get('dbg') === '1' })); return true; }
     if (p === '/api/deck/news') { send(req, res, await news(now)); return true; }
     if (p === '/api/deck/c') { const s = String(q.get('s') || 'NIFTY').toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20) || 'NIFTY'; send(req, res, await chart(s, now)); return true; }
     send(req, res, { error: 'nahi mila' }, 404); return true;
