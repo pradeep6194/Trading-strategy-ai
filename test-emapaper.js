@@ -23,6 +23,14 @@ ok(Math.abs(netJ - netP) < 50, `net js ${Math.round(netJ)} vs python ${Math.roun
   const x = FX.bars.findIndex((q) => q[0] === r[2]);
   if (r[5] === 'TRAIL') { const b2 = FX.bars[x], lx = E.simulate([...FX.bars.slice(0, x), [b2[0], b2[1], b2[1], b2[1], b2[1]]]);
     const t = lx.trades.find((q) => q.et === r[1]); ok(t && t.xt === r[2] && Math.abs(t.exit - r[4]) < 0.02, 'live: crossover exit chalti candle ke open par turant'); } }
+// intra-candle (har minute) parity: bt_intra.py
+{ const FI = JSON.parse(gunzipSync(readFileSync(new URL('./test-emapaper-intra.json.gz', import.meta.url))));
+  const si = E.simulateIntra(FI.bars); let sameI = 0, nj = 0, np_ = 0;
+  for (let i = 0; i < Math.min(si.trades.length, FI.ref.length); i++) { const t = si.trades[i], r = FI.ref[i]; nj += E.money(t).net; np_ += r[6];
+    if (t.dr === r[0] && t.et === r[1] && t.xt === r[2] && Math.abs(t.ep - r[3]) < 0.01 && Math.abs(t.exit - r[4]) < 0.02 && t.why === r[5]) sameI++;
+    else if (sameI === i) console.log('intra pehla farak', i, JSON.stringify([t.dr, t.et, t.xt, t.ep, t.exit, t.why]), JSON.stringify(r)); }
+  ok(si.trades.length === FI.ref.length && sameI === FI.ref.length, `intra trades ${sameI}/${FI.ref.length} (js ${si.trades.length})`);
+  ok(Math.abs(nj - np_) < 50, `intra net js ${Math.round(nj)} vs python ${Math.round(np_)}`); }
 // unit: money — long, short, rollover
 const ms = (d, h) => Date.parse(`${d}T${h}:00+05:30`);
 let m = E.money({ dr: 1, et: ms('2027-01-05', '10:00'), xt: ms('2027-01-06', '11:00'), ep: 100, exit: 110 }); ok(m.gross === 650 && m.cost === 950 && m.net === -300, 'money long');
