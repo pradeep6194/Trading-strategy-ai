@@ -1,6 +1,7 @@
 // test-deck.js — NABZ deck (deck.js): index quote, breadth, news filter, aakhri din ke candle
 process.env.FLOW_MOCK = '1';
 import assert from 'node:assert/strict';
+import { parseHead, makeIsUs, mentions, nameGroup } from './network.js';
 const { idxRow, breadth, newsRows, lastDay, DECK_IDX, mktOpen, parseRss, dailyStats, chainSummary } = await import('./deck.js');
 const { parseChain } = await import('./ob_lib.js'); const { mockChain } = await import('./gamma.js');
 let n = 0; const t = (name, f) => { f(); n++; console.log('  ok  ', name); };
@@ -23,5 +24,13 @@ t('dailyStats: 52 hafte, avg volume, badlav, SMA', () => { const D = Array.from(
   const s = dailyStats(D, 400); assert.equal(s.hi52, 400); assert.equal(s.lo52, 149); assert.equal(s.pos52, 100); assert.equal(s.avgVol20, 2900); assert.equal(s.ch5, rnd((400 / 394 - 1) * 100)); assert.equal(s.sma200, 299.5); assert.equal(dailyStats([], 1), null); });
 t('chainSummary: ATM, PCR, max pain, 9 strike', () => { const ch = parseChain(mockChain(1000, '2027-01-07', { step: 10 }), Date.parse('2026-12-30T05:00:00Z')); const o = chainSummary(ch);
   assert.equal(o.atm, 1000); assert.ok(o.pcr > 0); assert.ok(Number.isFinite(o.maxPain)); assert.equal(o.near.length, 9); assert.equal(o.callWalls.length, 2); assert.equal(chainSummary(null), null); });
+t('network: headline se customer, supplier, deal; naam ka group', () => {
+  const P = (s, nm, h) => parseHead(h, makeIsUs(s, nm));
+  assert.deepEqual(P('BEL', 'BHARAT ELECTRONICS LTD', 'BEL bags orders worth Rs 572 crore from Indian Army'), [{ n: 'Indian Army', t: 'customer', k: 'order diya' }]);
+  assert.deepEqual(P('COCHINSHIP', 'COCHIN SHIPYARD LTD', 'Bharat Electronics secures Rs 1,640 crore order from Cochin Shipyard'), [{ n: 'Bharat Electronics', t: 'supplier', k: 'isse order mila' }]);
+  assert.deepEqual(P('TATAMOTORS', 'TATA MOTORS LTD', 'Tata Motors partners with Bosch for EV components'), [{ n: 'Bosch', t: 'deal', k: 'partnership' }]);
+  assert.deepEqual(P('INFY', 'INFOSYS LTD', 'Infosys Q3 results: revenue up 5%'), []);
+  assert.equal(mentions('LATAM Airlines Eyes Higher Margins: Is LTM Stock Worth Holding?', 'LTM', 'LTM LIMITED'), false);
+  assert.deepEqual(nameGroup('HDFCBANK', 'HDFC BANK LTD', [{ s: 'HDFCBANK', nm: 'HDFC BANK LTD' }, { s: 'HDFCLIFE', nm: 'HDFC LIFE INS CO LTD' }, { s: 'SBIN', nm: 'STATE BANK OF INDIA' }]), ['HDFCLIFE']); });
 function rnd(x) { return Math.round(x * 100) / 100; }
 console.log(`deck: ${n} checks pass`);

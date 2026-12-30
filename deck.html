@@ -76,11 +76,12 @@ th.r,td.r{text-align:right}
 .svt .sy{font-size:16px;font-weight:800;letter-spacing:.08em}.svt .nm{color:var(--mut);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .svn{display:flex;gap:4px;overflow-x:auto;padding:6px 12px;border-bottom:1px solid var(--ln);scrollbar-width:none}.svn::-webkit-scrollbar{display:none}
 .svn button{font-size:10px;letter-spacing:.08em;padding:3px 8px;border:1px solid var(--ln);border-radius:3px;color:var(--mut);white-space:nowrap}.svn button:hover{color:var(--tx)}
-.svb{flex:1;overflow:auto;padding:8px;display:grid;gap:8px;grid-template-columns:repeat(12,1fr);align-content:start;max-width:1700px;width:100%;margin:0 auto}
+.svb{flex:1;overflow:auto;padding:8px;display:grid;gap:8px;grid-template-columns:repeat(12,1fr);align-content:start;grid-auto-flow:row dense;max-width:1700px;width:100%;margin:0 auto}
 .svb .pn{scroll-margin-top:8px}
+#v9{grid-column:span 12}.njr{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:10px}@media(max-width:900px){.njr{grid-template-columns:1fr}}.nf{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}.nf button{font:inherit;font-size:10px;padding:3px 7px;border:1px solid var(--ln);background:none;color:var(--mut);border-radius:3px;cursor:pointer}.nf button.on{color:#0b0f15;background:var(--ac);border-color:var(--ac)}.nl{max-height:440px;overflow:auto}.nl h4{margin:8px 0 3px;font-size:10px;letter-spacing:.12em}.nr{display:grid;grid-template-columns:minmax(0,1fr);padding:5px 0;border-bottom:1px dashed var(--ln);font-size:11.5px}.nr.hi{background:rgba(76,201,240,.12)}.nr .x{color:var(--mut);font-size:10.5px}.nr a{color:inherit}.nr b.fo{color:var(--ac);cursor:pointer}
 #v1{grid-column:span 12}#v2{grid-column:span 8}#v3{grid-column:span 4;grid-row:span 1}#v4{grid-column:span 5}#v5{grid-column:span 3}#v6{grid-column:span 4}#v7{grid-column:span 6}#v8{grid-column:span 6}
-@media(max-width:1100px){.svb{grid-template-columns:1fr 1fr}#v1,#v2{grid-column:span 2}#v3,#v4,#v5,#v6,#v7,#v8{grid-column:span 1}}
-@media(max-width:700px){.svb{grid-template-columns:1fr;padding:6px}#v1,#v2,#v3,#v4,#v5,#v6,#v7,#v8{grid-column:auto}}
+@media(max-width:1100px){.svb{grid-template-columns:1fr 1fr}#v1,#v2,#v9{grid-column:span 2}#v3,#v4,#v5,#v6,#v7,#v8{grid-column:span 1}}
+@media(max-width:700px){.svb{grid-template-columns:1fr;padding:6px}#v1,#v2,#v3,#v4,#v5,#v6,#v7,#v8,#v9{grid-column:auto}}
 .hero{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}.hero .px{font-size:26px;font-weight:800}.hero .ch{font-size:14px;font-weight:700}
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.tag{font-size:10px;padding:1px 6px;border-radius:3px;border:1px solid var(--ln);color:var(--mut)}
 .st{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:8px}.st div{background:var(--pn2);border:1px solid var(--ln);border-radius:3px;padding:4px 6px;min-width:0}
@@ -118,7 +119,7 @@ th.r,td.r{text-align:right}
 </main>
 <nav class="fkeys" aria-label="Panels"><button data-p="1"><b>1</b>CHART</button><button data-p="2"><b>2</b>WATCH</button><button data-p="3"><b>3</b>PICKS</button><button data-p="4"><b>4</b>BREADTH</button><button data-p="5"><b>5</b>PAPER</button><button data-p="6"><b>6</b>MOVERS</button><button data-p="7"><b>7</b>NEWS</button><button data-h="1"><b>/</b>COMMAND</button><button data-h="2"><b>?</b>HELP</button></nav>
 <div class="sv" id="sv" role="dialog" aria-label="Stock page"><div class="svt"><button class="bk" id="svx" aria-label="Wapas">‹</button><div style="min-width:0"><div class="sy" id="svs"></div><div class="nm" id="svm"></div></div><span class="x mut" style="margin-left:auto;font-size:10px" id="svu"></span></div>
-<div class="svn" id="svn"><button data-v="1">BHAV</button><button data-v="2">CHART</button><button data-v="3">OPTIONS</button><button data-v="4">LEVELS</button><button data-v="5">SAATHI</button><button data-v="6">MERI STRATEGIES</button><button data-v="7">PAPER TRADES</button><button data-v="8">KHABAR</button></div>
+<div class="svn" id="svn"><button data-v="1">BHAV</button><button data-v="2">CHART</button><button data-v="3">OPTIONS</button><button data-v="4">LEVELS</button><button data-v="5">SAATHI</button><button data-v="9">KAAROBAAR</button><button data-v="6">MERI STRATEGIES</button><button data-v="7">PAPER TRADES</button><button data-v="8">KHABAR</button></div>
 <div class="svb" id="svb"></div></div>
 <div class="help" id="help"><div><h3>NABZ · KEYS</h3><table>
 <tr><td>/</td><td>Command box par jao</td></tr><tr><td>TCS ⏎</td><td>TCS ka poora stock page (koi bhi F&amp;O stock). NIFTY, BANKNIFTY, SENSEX, FINNIFTY, VIX = chart</td></tr><tr><td>Tap</td><td>Kisi bhi stock par tap = uska poora page. Wapas = ‹ ya phone ka back</td></tr>
@@ -297,8 +298,9 @@ function renderStock(){const d=SVS.d,f=SVS.f,el=$('#svb');if(!d)return;if(d.erro
  const v2=`<div class="cvt" id="cvt"></div><div id="svlg" class="lg"></div><div id="svc"></div><div class="note" id="svcn"></div>`;
  el.innerHTML=pn('v1','1','BHAV','',v1)+pn('v2','2','CHART','',v2)
   +pn('v3','3','OPTION CHAIN',d.oc&&d.oc.expiry?E(d.oc.expiry):'',ocHtml(d.oc))+pn('v4','4','KEY LEVELS','',lvHtml2(f,L))+pn('v5','5','SECTOR KE SAATHI',E(d.sec||''),peersHtml(d,chp))
+  +pn('v9','5b','KAAROBAAR KA JAAL','<span id="njx"></span>','<div id="njb" class="mut">Group, deal, customer aur supplier dhoondh raha hoon…</div>')
   +pn('v6','6','MERI STRATEGIES MEIN','',myHtml(d))+pn('v7','7','PAPER TRADES',d.trades&&d.trades.n!=null?`${d.trades.n} trade`:'',trHtml(d.trades))+pn('v8','8','KHABAR','',nwHtml(d.news));
- svChart()}
+ svChart();netLoad(d.s)}
 function cfOf(s){const o=[],c=D.cf;if(!c||c.error)return o;const SC=c.score;if(SC&&SC.rows){const r=SC.rows.find(x=>x.s===s);if(r){const NW=SC.news&&SC.news.ok,k=NW?r.nrk:r.srk,top=NW?r.ntop:r.top;o.push(`Close fade score #${k}${top?' (top '+SC.k+')':''}`)}}
  const RA=c.rally;if(RA&&RA.rows){const r=RA.rows.find(x=>x.s===s);if(r)o.push(`Rally cf15 #${r.rk}`);if(RA.paper&&RA.paper.cur&&(RA.paper.cur.picks||[]).some(x=>x.s===s))o.push('Paper ne aaj chuna')}return o}
 function ocHtml(o){if(!o)return'<div class="mut">Option chain nahi aaya.</div>';if(o.error)return`<div class="err">${E(o.error)}</div>`;
@@ -325,6 +327,29 @@ function myHtml(d){const cf=cfOf(d.s),fl=d.flow||{},t=d.trades||{},o=[];
  return o.join('<div style="height:6px"></div>')||'<div class="mut">Koi jaankari nahi.</div>'}
 function trHtml(t){if(!t)return'';if(t.error)return`<div class="err">${E(t.error)}</div>`;const R=t.rows||[];if(!R.length)return`<div class="mut">${E(t.note||'Is stock mein koi paper trade nahi.')}</div>`;
  return `<table><thead><tr><th>DIN</th><th>STRATEGY</th><th class="r">ENTRY → EXIT</th><th class="r">NET</th></tr></thead><tbody>${R.map(x=>`<tr title="${E(x.reason)}"><td class="num">${E(String(x.exit_at||x.entry_at||'').slice(5))}</td><td><span style="display:inline-block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom">${E(x.name)}</span>${x.source!=='paper'?' <span class="mut">('+E(x.source)+')</span>':''}</td><td class="r num">${nf(x.entry)} → ${nf(x.exit)}</td><td class="r num ${sg(x.net)}">${rs(x.net)}</td></tr>`).join('')}</tbody></table>`}
+// kaarobaar ka jaal: group (Wikidata / naam), deal, customer, supplier (khabron ki headline se), har naam ke saath source
+const NT={group:['GROUP','#a78bfa'],customer:['GRAHAK','#2fe39a'],supplier:['SUPPLIER','#f7b84b'],deal:['DEAL','#4cc9f0']};
+SVS.net={};SVS.nf='';
+async function netLoad(s){const c=SVS.net[s];if(c&&!c.error&&Date.now()-c._t<6e5){netRender();return}
+ try{const r=await J('/api/deck/net/'+encodeURIComponent(s));r._t=Date.now();SVS.net[s]=r}catch(e){SVS.net[s]={error:e.message,_t:Date.now()}}
+ if(SVS.s===s)netRender()}
+function netRender(){const el=$('#njb');if(!el||!SVS.s)return;const n=SVS.net[SVS.s];if(!n){el.innerHTML='<div class="mut">Dhoondh raha hoon…</div>';return}
+ if(n.error){el.innerHTML=`<div class="err">${E(n.error)}</div><div class="note">Thodi der mein dobara khulega.</div>`;setTimeout(()=>{if(SVS.s&&SVS.net[SVS.s]===n){delete SVS.net[SVS.s];netLoad(SVS.s)}},15e3);return}
+ const A=n.nodes||[],cnt=t=>A.filter(x=>x.t===t).length,F=SVS.nf&&cnt(SVS.nf)?SVS.nf:'',V=F?A.filter(x=>x.t===F):A;
+ $('#njx').textContent=A.length?A.length+' rishte':'';
+ const chips=`<div class="nf"><button data-nf="" class="${F?'':'on'}">SAB ${A.length}</button>${Object.entries(NT).map(([t,[l]])=>`<button data-nf="${t}" class="${F===t?'on':''}" style="${F===t?'':'color:'+NT[t][1]}">${l} ${cnt(t)}</button>`).join('')}</div>`;
+ if(!A.length){el.innerHTML=chips+`<div class="mut">Data nahi mila. ${netCov(n)}</div>`;return}
+ const G=V.slice(0,14),w=340,h=260,cx=w/2,cy=h/2,R=Math.min(w,h)/2-30;let g='';
+ G.forEach((x,i)=>{const a=-Math.PI/2+i*2*Math.PI/G.length,X=cx+R*Math.cos(a),Y=cy+R*Math.sin(a);g+=`<line x1="${cx}" y1="${cy}" x2="${X}" y2="${Y}" stroke="${NT[x.t][1]}" stroke-opacity=".45"${x.via==='Google News'?' stroke-dasharray="3 3"':''}/>`});
+ G.forEach((x,i)=>{const a=-Math.PI/2+i*2*Math.PI/G.length,X=cx+R*Math.cos(a),Y=cy+R*Math.sin(a),c=NT[x.t][1],lab=(x.s||x.n).slice(0,13);
+  g+=`<g ${x.s?`data-s="${E(x.s)}"`:`data-nn="${A.indexOf(x)}"`} style="cursor:pointer"><rect x="${X-40}" y="${Y-13}" width="80" height="26" rx="4" fill="${x.s?c:'#0c1118'}" fill-opacity="${x.s?.85:1}" stroke="${c}"/><text x="${X}" y="${Y-1}" text-anchor="middle" font-size="9" fill="${x.s?'#0b0f15':'#e6edf5'}" font-weight="700">${E(lab)}</text><text x="${X}" y="${Y+9}" text-anchor="middle" font-size="7.5" fill="${x.s?'#0b0f15':c}">${NT[x.t][0]}${x.s?' ▸':''}</text></g>`});
+ g+=`<rect x="${cx-40}" y="${cy-14}" width="80" height="28" rx="5" fill="#101722" stroke="#e6edf5"/><text x="${cx}" y="${cy+4}" text-anchor="middle" font-size="11" fill="#e6edf5" font-weight="800">${E(SVS.s.slice(0,11))}</text>`;
+ const list=Object.keys(NT).filter(t=>!F||t===F).map(t=>{const L=A.map((x,i)=>[x,i]).filter(([x])=>x.t===t);
+  return `<h4 style="color:${NT[t][1]}">${NT[t][0]} · ${netWhat(t)}</h4>`+(L.length?L.map(([x,i])=>{const sr=x.src||{},dt=sr.date?new Date(sr.date).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'2-digit'}):'';
+   return `<div class="nr" id="nn${i}"><div>${x.s?`<b class="fo" data-s="${E(x.s)}">${E(x.n)} (${E(x.s)}) ▸</b>`:`<b>${E(x.n)}</b>`} <span class="x">· ${E(x.k||'')}${x.cnt>1?' · '+x.cnt+' baar':''}</span></div><div class="x">${E(x.via)}${sr.pub?' · '+E(sr.pub):''}${dt?' · '+dt:''}: ${sr.url?`<a href="${E(sr.url)}" target="_blank" rel="noopener noreferrer">${E(sr.title||'source')}</a>`:E(sr.title||'')}</div></div>`}).join(''):'<div class="mut" style="font-size:11px">Data nahi mila.</div>')}).join('');
+ el.innerHTML=chips+`<div class="njr"><div><svg viewBox="0 0 ${w} ${h}" style="width:100%;max-height:330px;display:block">${g}</svg><div class="note">Bhara dabba = F&amp;O stock, tap karo to uska page. Khaali dabba = list mein source. Dotted line = khabar se nikla.</div></div><div class="nl">${list}</div></div><div class="note">${netCov(n)} Khabron se naam machine nikalti hai, galat ho sakta hai: isliye har naam ke saath wahi headline hai. Sirf jaankari.</div>`}
+const netWhat=t=>({group:'parent, subsidiary, hissedar, ek hi group',customer:'jisne is company ko order diya / maal liya',supplier:'jisko is company se order mila (maal bechne wala)',deal:'partnership, MoU, JV, agreement, kharid'})[t];
+function netCov(n){const w=n.wd||{},k=n.news||{};return `Source: ${w.ok?(w.q?'Wikidata (<a href="https://www.wikidata.org/wiki/'+E(w.q)+'" target="_blank" rel="noopener noreferrer">'+E(w.q)+'</a>)':'Wikidata mein ye company nahi mili'):'Wikidata nahi khula'}; Google News pichhle 1 saal: ${k.ok?`${k.n} headline padhi, ${k.used} se rishta nikla`:'nahi khula'}.`}
 function nwHtml(n){if(!n)return'';if(n.error)return`<div class="err">${E(n.error)}</div>`;const R=n.rows||[];if(!R.length)return'<div class="mut">Pichhle 2 hafte mein koi khabar nahi mili.</div>';
  return R.map(r=>`<div class="nw"><span class="t num">${r.t?new Date(r.t).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short'}):''}</span><div>${r.url?`<a href="${E(r.url)}" target="_blank" rel="noopener noreferrer">${E(r.title)}</a>`:E(r.title)} <span class="x">· ${E(r.src)}</span></div></div>`).join('')+`<div class="note">${E(n.src||'')} se, sirf headline.</div>`}
 // chart (stock page): samay 1D..2Y, candle/line, indicator (SMA, Bollinger, VWAP, volume, RSI, levels), aur kisi doosre se tulna (% mein)
@@ -387,7 +412,7 @@ function chartC(sv,C,o){const w=sv.clientWidth||600,pr=62,top=8,bot=18,vh=o.vol&
  legend(C.length-1);
  const show=ev=>{const r=sv.getBoundingClientRect(),px=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left,i=Math.floor(px/cw),j=C.findIndex((k,jj)=>xi(k,jj)===i),hl=sv.querySelector('.hl');if(j<0||px>w-pr){hl.setAttribute('visibility','hidden');legend(C.length-1);return}const x=i*cw+cw/2;hl.setAttribute('x1',x);hl.setAttribute('x2',x);hl.setAttribute('visibility','visible');legend(j)};
  sv.onmousemove=show;sv.ontouchstart=show;sv.ontouchmove=show;sv.onmouseleave=()=>{sv.querySelector('.hl').setAttribute('visibility','hidden');legend(C.length-1)}}
-$('#svb').addEventListener('click',e=>{const t=e.target.closest('#cvt button');if(t){const D2=t.dataset;if(D2.p)CV.p=D2.p;else if(D2.ty)CV.type=D2.ty;else if(D2.st)CV.st[D2.st]=!CV.st[D2.st];else if('cmp' in D2)CV.cmp=D2.cmp===CV.cmp?'':D2.cmp;saveCV();svChart();return}const p=e.target.closest('[data-s]');if(p)openStock(p.dataset.s)});
+$('#svb').addEventListener('click',e=>{const nf=e.target.closest('[data-nf]');if(nf){SVS.nf=nf.dataset.nf;netRender();return}const nn=e.target.closest('[data-nn]');if(nn){const r=$('#nn'+nn.dataset.nn);if(r){document.querySelectorAll('.nr.hi').forEach(z=>z.classList.remove('hi'));r.classList.add('hi');r.scrollIntoView({block:'nearest',behavior:'smooth'})}return}const t=e.target.closest('#cvt button');if(t){const D2=t.dataset;if(D2.p)CV.p=D2.p;else if(D2.ty)CV.type=D2.ty;else if(D2.st)CV.st[D2.st]=!CV.st[D2.st];else if('cmp' in D2)CV.cmp=D2.cmp===CV.cmp?'':D2.cmp;saveCV();svChart();return}const p=e.target.closest('[data-s]');if(p)openStock(p.dataset.s)});
 $('#svb').addEventListener('keydown',e=>{if(e.target.id==='cmpq'&&e.key==='Enter'){const v=e.target.value.trim().toUpperCase().replace(/\s+/g,'');CV.cmp=({BNF:'BANKNIFTY',FIN:'FINNIFTY'})[v]||v;saveCV();svChart()}if(e.target.id==='cmpq'&&e.key!=='Escape')e.stopPropagation()});
 $('#svn').addEventListener('click',e=>{const b=e.target.closest('button');if(b)$('#v'+b.dataset.v)?.scrollIntoView({behavior:'smooth',block:'start'})});
 $('#svx').addEventListener('click',closeStock);

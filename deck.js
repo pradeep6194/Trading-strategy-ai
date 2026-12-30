@@ -7,6 +7,7 @@
 //   /api/deck/c?s=   aaj (ya pichhle session) ke 5-min candle: index Upstox se, stock flow state se; 60 s cache
 //   /api/deck/d?s= / /api/deck/h?s=  2 saal ke daily / 5 din ke 15-min candle (stock ya index), chart ke samay aur tulna ke liye
 //   /api/deck/s/SYM  ek stock ka poora page (Pradeep 30 Dec: "stock par click karu to poora khule"): 1 saal ke daily candle, 52 hafte ki range,
+//   /api/deck/net/SYM  stock ka kaarobaar jaal (group, deal, customer, supplier) source ke saath; network.js dekho
 //                    future (bhav, OI, basis, lot), option chain ka saar (PCR, max pain, OI ki deewarein, ATM IV), sector ke saathi, paper trades, khabrein
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -14,6 +15,7 @@ import { ist } from './ob_lib.js';
 import { refresh, flowState, snapshot, upstoxGet, quoteMap, candles, SECTOR, mockDay } from './flow.js';
 import { parseChain, chainMetrics, atmIV, atmRow } from './ob_lib.js';
 import { sb } from './sb.js';
+import { stockNet } from './network.js';
 
 const MOCK = process.env.FLOW_MOCK === '1';
 export const DECK_IDX = [
@@ -246,6 +248,11 @@ export async function handleDeck(req, res) {
     if (p === '/api/deck/d' || p === '/api/deck/h') { const s = String(q.get('s') || '').toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20); await refresh(now);
       const key = keyOf(s); if (!key && !MOCK) { send(req, res, { error: s + ' nahi mila' }, 404); return true; }
       send(req, res, { s, c: p === '/api/deck/d' ? (await dailyOf(s, key, now, flowState.st.get(s)?.prev)).slice(-520) : await min15Of(s, key, now) }); return true; }
+    const nm2 = p.match(/^\/api\/deck\/net\/([A-Za-z0-9&%-]{1,30})$/);
+    if (nm2) { const s = decodeURIComponent(nm2[1]).toUpperCase(); await refresh(now); const S = flowState, x = S.st.get(s);
+      if (!x) { send(req, res, { error: S.phase === 'ready' ? `${s} F&O list mein nahi mila` : 'Market data abhi load ho raha hai, thodi der mein dobara kholo' }, 404); return true; }
+      const uni = [...S.st.values()].map((z) => ({ s: z.s, nm: z.nm || z.s }));
+      send(req, res, await stockNet(s, x.nm || s, uni, { parseRss, mock: MOCK })); return true; }
     if (p === '/api/deck/news') { send(req, res, await news(now)); return true; }
     if (p === '/api/deck/c') { const s = String(q.get('s') || 'NIFTY').toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20) || 'NIFTY'; send(req, res, await chart(s, now)); return true; }
     send(req, res, { error: 'nahi mila' }, 404); return true;
