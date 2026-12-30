@@ -38,6 +38,7 @@ async function wdRel(q) {
     UNION { wd:${q} wdt:P127 ?o . BIND("owner" AS ?rel) } UNION { wd:${q} wdt:P1830 ?o . BIND("owns" AS ?rel) } UNION { ?o wdt:P127 wd:${q} . BIND("owns" AS ?rel) }
     UNION { wd:${q} wdt:P749 ?p . ?o wdt:P749 ?p . ?o p:P414 [] . FILTER(?o != wd:${q}) BIND("sib" AS ?rel) }
     FILTER NOT EXISTS { ?o wdt:P31 wd:Q5 }
+    FILTER EXISTS { ?o wdt:P452|wdt:P159|wdt:P414|wdt:P355|wdt:P749|wdt:P1128|wdt:P856|wdt:P2139 [] }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 250`));
 }
 
