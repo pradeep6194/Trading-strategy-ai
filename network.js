@@ -161,7 +161,7 @@ export async function stockNet(sym, nm, uni, { parseRss, mock = false, dbg = fal
   const wdOut = W.status === 'fulfilled' ? { ok: true, q: W.value.q, items: W.value.items } : { ok: false, error: W.reason?.message || 'fail' };
   if (W.status === 'fulfilled' && W.value.q) for (const r of W.value.rows) {
     const q = qid(r.o), lab = r.oLabel && !/^Q\d+$/.test(r.oLabel) ? r.oLabel : null; if (!lab) continue;
-    add({ n: lab, t: 'group', k: REL[r.rel] || r.rel, s: toFo(lab, W.value.byQ?.get(q)), via: 'Wikidata', src: { title: `Wikidata: ${lab} · ${REL[r.rel] || r.rel}`, url: `https://www.wikidata.org/wiki/${q}` } });
+    add({ n: lab, t: 'group', k: REL[r.rel] || r.rel, s: toFo(lab, W.value.byQ?.get(q)), via: 'Wikidata', src: { title: `${lab} · ${REL[r.rel] || r.rel}`, url: `https://www.wikidata.org/wiki/${q}` } });
   }
   for (const s of nameGroup(sym, nm, uni)) { const u = uni.find((z) => z.s === s); add({ n: core(u.nm), t: 'group', k: 'ek hi group ka naam (andaza)', s, via: 'naam', src: { title: `Dono ke naam mein ek hi group: ${core(nm)} / ${core(u.nm)}`, url: null } }); }
   const isUs = makeIsUs(sym, nm);
