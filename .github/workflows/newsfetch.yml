@@ -1,0 +1,39 @@
+name: news-fetch
+# PAPER RESEARCH ONLY: NSE corporate announcements (company filings) ka history -> branch edge-data/news/ann/<SYM>.json. Manual.
+# Close-fade score ke "news number" ki jaanch ke liye (Pradeep 30 Dec 2026). Adhoora chhoota to agli baar wahin se.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe ya hist'
+        default: hist
+      from:
+        description: 'Saal se'
+        default: '2022'
+concurrency: { group: newsdata, cancel-in-progress: false }
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          FROM: ${{ inputs.from }}
+        run: |
+          set -u
+          if [ "$MODE" = probe ]; then node newsfetch.js probe DIXON; node newsfetch.js probe ALL 2026-12-29 2026-12-26; exit 0; fi
+          git clone -q --depth 1 --filter=blob:none --sparse -b edge-data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/d
+          cd /tmp/d && git sparse-checkout set news && git config user.name github-actions && git config user.email github-actions@users.noreply.github.com && mkdir -p news/ann && cd -
+          save() { (cd /tmp/d && git add news && git commit -qm "news $(ls news/ann | wc -l) stocks" && (git push -q origin edge-data || (git pull -q --rebase origin edge-data && git push -q origin edge-data))) || true; }
+          node newsfetch.js hist /tmp/d/news/ann "$FROM" 2026 $(cat newssyms.txt) > /tmp/log.txt 2>&1 &
+          P=$!
+          while kill -0 $P 2>/dev/null; do sleep 600; tail -3 /tmp/log.txt; save; done
+          wait $P || echo "node exit $?"
+          tail -30 /tmp/log.txt
+          save

@@ -4,6 +4,9 @@ import { sb } from './sb.js';
 import { handleOb } from './ob_view.js';
 import { handleFlow } from './flow.js';
 import { handleJarvis } from './jarvis.js';
+import { handleDeck } from './deck.js';
+import { jobAlerts, wfStates } from './jobs.js';
+import { failAction, FAIL_RULE } from './failrule.js';
 
 const page = fs.readFileSync(new URL('./index.html', import.meta.url));
 const AGENT_PAGE = fs.readFileSync(new URL('./agent.html', import.meta.url));
@@ -27,11 +30,13 @@ http.createServer(async (req, res) => {
   try {
     if (await handleJarvis(req, res)) return; // /jarvis + /api/jarvis: ek command -> ek report (site ke apne hisse), koi order nahi (jarvis.js)
     if (await handleOb(req, res)) return; // /ob + /api/ob: option-buying paper engine (optionbuy.js)
+    if (await handleDeck(req, res)) return; // /deck + /api/deck*: NABZ market deck, ek screen par index, picks, paper, breadth, news (deck.js). Sirf jaankari
     if (await handleFlow(req, res)) return; // /flow + /api/flow: F&O stocks ka live market flow (flow.js)
     if (req.url === '/api/summary') {
-      const [strategies, heartbeatRows] = await Promise.all([
+      const [strategies, heartbeatRows, wf] = await Promise.all([
         sb.select('lab_strategies', 'select=id,name,stage,verdict,wf,paper&order=updated_at.desc'),
-        sb.select('lab_kv', 'or=(k.in.(hb,opt_model,opt_hb,opt_explore),k.like.health_*)')
+        sb.select('lab_kv', 'or=(k.in.(hb,opt_model,opt_hb,opt_explore),k.like.health_*)'),
+        wfStates(sb)
       ]);
       const kv = Object.fromEntries(heartbeatRows.map(row => [row.k, row.v]));
       const lastBar = kv.hb?.lastBar;
@@ -45,8 +50,20 @@ http.createServer(async (req, res) => {
         optHb: kv.opt_hb || null,
         optExplore: kv.opt_explore || null,
         health: Object.fromEntries(Object.entries(kv).filter(([k]) => k.startsWith('health_')).map(([k, v]) => [k.slice(7), v])),
+        alerts: jobAlerts(Object.fromEntries(Object.entries(kv).filter(([k]) => k.startsWith('health_')).map(([k, v]) => [k.slice(7), v])), wf), // jobs.js: band/manual/hafte wale jobs ka alert nahi
         today: trades.reduce((sum, trade) => sum + Number(trade.net || 0), 0)
       });
+    }
+    // Fail niyam (failrule.js): GET = haal; POST {id, act:'restore'|'reject'} = Rejected se wapas / hold wala Rejected mein
+    if (req.url.split('?')[0] === '/api/failrule') {
+      if (req.method === 'POST') {
+        let body = ''; for await (const ch of req) { body += ch; if (body.length > 2000) break; }
+        let q = {}; try { q = JSON.parse(body || '{}'); } catch { return J(res, { error: 'JSON chahiye' }, 400); }
+        if (!/^[\w-]{1,80}$/.test(q.id || '')) return J(res, { error: 'id chahiye' }, 400);
+        const r = await failAction(sb, q.id, q.act); return J(res, r, r.error ? 400 : 200);
+      }
+      const [kv] = await sb.select('lab_kv', 'k=eq.fail_rule&select=v');
+      return J(res, { rule: FAIL_RULE, ...(kv?.v || {}) });
     }
     // /research: research agent (agent.js) ke ideas — kamzori, idea, code, review, test result
     const path = req.url.split('?')[0];

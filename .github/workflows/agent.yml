@@ -27,6 +27,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   run:
@@ -68,3 +69,13 @@ jobs:
         if: github.event.inputs.selfcheck != 'yes'
       - run: node agent.js paper
         if: always() && github.event.inputs.selfcheck != 'yes'
+      # Strategy Lab "Dhyan do" box (jobs.js): kaunse workflow chalu/band hain -> lab_kv wf_state. Render se GitHub API aksar nahi milta.
+      - name: Workflow state for dashboard
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows?per_page=100" --jq '[.workflows[]|{key:(.path|split("/")|last),value:.state}]|from_entries + {at:(now|todate)}')
+          curl -sf -X POST "$SUPABASE_URL/rest/v1/lab_kv?on_conflict=k" -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" --data "$(jq -cn --argjson v "$v" '[{k:"wf_state",v:$v}]')"
+          echo "$v"

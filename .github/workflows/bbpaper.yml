@@ -1,6 +1,7 @@
 name: bb-paper
 
 # PAPER ONLY (Pradeep 28 Dec 2026: "Haan, paper par chalao"). "Bollinger 60-min breakout" (bbpaper.js), 28 Dec 2026 - 31 Mar 2027.
+# 30 Dec 2026 (Pradeep: "Paper par chalao"): saath mein "BB60 + delta" (bb60_delta, lab_kv bb60d_paper), 30 Dec 2026 - 31 Mar 2027, wahi data se.
 # Din band hone ke baad Upstox se 15-min candles -> 60-min; lab_trades (strategy bb60_breakout) + lab_strategies card (Stocks > Active).
 # Har run poora dobara chalta hai (sirf band candles), isliye chhoota din agli run mein khud aa jaata hai. Koi order nahi.
 # icepaper (15:50) ke baad chalta hai taaki Upstox ki request limit (~2000 / 30 min) mein dono aa jaayein.

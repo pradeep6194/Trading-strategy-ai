@@ -26,7 +26,7 @@ const rows = I.prep(bars, dd), sg = I.signals(rows);
 ok(sg.length === 1 && Math.abs(sg[0].lv - 100) < 1e-9 && Math.abs(sg[0].st - 96.5 * 0.999) < 1e-9, 'signal: level 100, stop low -0.1%');
 const sm = I.simulate([{ s: 'X', lot: 50, rows }]);
 ok(sm.trades.length === 1 && sm.trades[0].ep === 98.3 && sm.trades[0].exit === 100 && sm.trades[0].why === 'target', 'trade: agli candle open 98.3 -> target 100');
-const m = I.money(sm.trades[0]); ok(m.q === 50 && Math.abs(m.gross - 85) < 1e-9 && m.net === 85 - 900, 'money: 1 lot, Rs 900');
+const m = I.money(sm.trades[0]); ok(m.q === 50 && Math.abs(m.gross - 85) < 1e-9 && m.net === 85 - 950, 'money: 1 lot, Rs 950');
 ok(I.simulate([{ s: 'X', lot: 50, rows }], I.ICE, '2026-12-01').trades.length === 0, 'entryFrom se pehle entry nahi');
 ok(I.summary([{ net: 100 }, { net: -300 }, { net: 50 }]).ddRs === 300, 'summary dd');
 console.log(`test-icepaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

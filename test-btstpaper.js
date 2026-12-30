@@ -1,6 +1,6 @@
 // test-btstpaper.js — btstpaper.js ke niyam vs research engine (edge-research/idxopt/btst_v2.py) asli 5-min Nifty option bars par.
 import fs from 'node:fs'; import zlib from 'node:zlib'; import assert from 'node:assert/strict';
-import { pickSide, entryOf, sameDayStop, morningExit, expiryFor, money, summary, tradingDays, BTST } from './btstpaper.js';
+import { pickSide, entryOf, sameDayStop, morningExit, expiryFor, money, summary, tradingDays, liveSide, BTST } from './btstpaper.js';
 const S = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('./test-btstpaper.json.gz', import.meta.url))).toString());
 const B = (rr) => rr.map(([m, o, h, l, c]) => ({ m, o, h, l, c }));
 let ok = 0, trades = 0;
@@ -28,6 +28,12 @@ const bar = (d) => ({ d, m: 555, o: 1, h: 1, l: 1, c: 1 });
 assert.deepEqual(tradingDays([], '2026-12-28', '2026-12-28'), { days: [], wait: '2026-12-28 se 2026-12-28 tak' });
 assert.deepEqual(tradingDays([bar('2026-12-28'), bar('2026-12-28')], '2026-12-28', '2026-12-28'), { days: ['2026-12-28'], wait: null });
 assert.deepEqual(tradingDays([bar('2026-12-24'), bar('2026-12-28')], '2026-12-28', '2026-12-29'), { days: ['2026-12-28'], wait: '2026-12-28 ke baad 2026-12-29 tak' });
+// live (1-min): buy-stop chhoote hi entry, 50% stop chhoote hi exit; 9:24 minute ka close = 9:25 exit
+{ const b1 = [{ m: 555, o: 60, h: 62, l: 58, c: 61 }, { m: 560, o: 61, h: 70, l: 60, c: 69 }, { m: 561, o: 69, h: 95, l: 68, c: 94 }, { m: 562, o: 94, h: 96, l: 44, c: 45 }];
+  const e = liveSide(b1.slice(0, 3), { mark: 60 }); assert.equal(e.entry, 90); assert.equal(e.at, '09:21'); assert.equal(e.closed, undefined);
+  const e2 = liveSide(b1, { mark: 60 }, e); assert.deepEqual(e2.closed, { px: 45, m: 562, why: 'stop same day' });
+  assert.equal(liveSide(b1.slice(0, 2), { mark: 60 }), null);
+  assert.deepEqual(morningExit([{ m: 555, o: 50, h: 52, l: 49, c: 51 }, { m: 564, o: 51, h: 53, l: 50, c: 52.5 }], 40, 564), { px: 52.5, why: '9:25 exit', m: 564 }); }
 // paisa: 1 lot 65, Rs60
 assert.deepEqual(money(90, 120, 65), { gross: 1950, cost: 60, net: 1890 });
 const sm = summary([{ net: 1000 }, { net: -3000 }, { net: 500 }]); assert.equal(sm.net, -1500); assert.equal(sm.ddRs, 3000); assert.equal(sm.dd, 6);

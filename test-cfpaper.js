@@ -53,9 +53,39 @@ console.log('test-cfpaper (DAX):', pass, 'pass,', fail, 'fail'); if (fail) proce
   ok(F.ivzFor('R', '2026-12-16', '/nahi/hai') === null && F.IVZ_TH === 1.4 && F.STOP930 === 0.25, 'ivz: bhavcopy na ho to null'); }
 console.log('test-cfpaper (IV):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
 // Chautha record: futures, 1 lot, Rs 900
-{ const t = F.tradeFut({ entry: 100, lot: 500 }, 101, F.CF3); ok(t.q === 500 && t.gross === 500 && t.cost === 900 && t.net === -400, 'CF3: 1 lot, Rs 900 flat');
+{ const t = F.tradeFut({ entry: 100, lot: 500 }, 101, F.CF3); ok(t.q === 500 && t.gross === 500 && t.cost === 950 && t.net === -450, 'CF3: 1 lot, Rs 950 flat');
   ok(F.tradeFut({ entry: 100 }, 101, F.CF3) === null && F.CF3.fut && F.CF3.mode === 'raw' && !F.CF3.pdc && !F.CF3.exitMin, 'CF3: lot na ho to null, 09:15 exit, % rank'); }
 console.log('test-cfpaper (fut):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);
 // paanchva record: vol-target size
 { ok(Math.abs(F.vtSize(F.VT_SEED.r) - 1.2497) < 0.001, 'vtSize seed 1.25'); ok(F.vtSize([0.01]) === 0.73, 'vtSize kam history -> 0.73');
   ok(F.CF4.k === 5 && F.CF4.sigI === 66 && F.CF4.inI === 71 && !F.CF4.secMax, 'CF4 niyam'); }
+// chhatha record: gap-up score top 3 (cfscore.js)
+{ const S = await import('./cfscore.js');
+  ok(F.CF5.id === 'cf_fade30_score3' && F.CF5.k === 10 && F.CF5.score === 3 && F.CF5.lotCash && F.CF5.flatCost === 950 && F.CF5.secMax === 2 && F.CF5.start === '2026-12-29', 'CF5 niyam');
+  const t0 = Date.parse('2026-12-28T09:15:00+05:30'), dl6 = Array.from({ length: 30 }, (_, i) => [`2026-11-${String(i + 1).padStart(2, '0')}`, 102, 98, 100, 100, 50000]);
+  const mk2 = (last, l15) => Array.from({ length: 75 }, (_, i) => [t0 + i * 300e3, 100, 101, 99, i === 74 ? last : i >= 72 ? l15 : 100, 1000]);
+  // 12 stock: S0..S11 sab 15:00 se gire; S11 sabse zyada. Top 10 = S11..S2. Inmein S5 ki girawat poori aakhri 15 min mein (15:15 open 100 -> 98.5), baaki ki pehle.
+  const it = Array.from({ length: 12 }, (_, i) => ({ s: 'T' + i, c5: i === 5 ? mk2(98.5, 100) : (() => { const c = mk2(98.6 - i * 0.05, 98.6 - i * 0.05); for (let j = 72; j < 75; j++) c[j][1] = 98.6 - i * 0.05; return c; })(), dl: dl6, dp: 0.5 }));
+  const R = F.picks(it, F.CF5);
+  ok(R.picks.length === 3 && R.top10.length === 10 && R.picks.some((p) => p.s === 'T5' && p.rk === 10) && R.picks.every((p) => p.score != null && p.rk >= 1), 'CF5: top 10 mein se score top 3; rank 10 wala T5 (aakhri 15 min mein gira) top 3 mein');
+  const t = F.tradeFut({ entry: 100, lot: 500 }, 101, F.CF5); ok(t.net === -450 && t.cost === 950, 'CF5: 1 lot, Rs 950');
+  const f = S.features(mk2(98, 100), 98, dl6.map((z) => [z[0], z[4], z[1], z[2], z[3], z[5]]), 0.4);
+  ok(Math.abs(f.raw + 0.02) < 1e-9 && Math.abs(f.last15 + 0.02) < 1e-9 && f.deliv_prev === 0.4 && f.todaygap === 0 && f.gapm20 === 0, 'cfscore features');
+  ok(F.delivPrev('X', '2026-12-29', '/nahi/hai') === null, 'delivPrev: bhavcopy na ho to null'); }
+// saatva record: score + news rule (cfnews.js)
+{ const N = await import('./cfnews.js');
+  ok(F.CF6.id === 'cf_fade30_score3_news' && F.CF6.news && F.CF6.score === 3 && F.CF6.flatCost === 950 && F.CF6.start === '2026-12-30' && F.CF5.id === 'cf_fade30_score3' && !F.CF5.news, 'CF6 niyam, CF5 waisa hi');
+  const ann = [['2026-12-28 16:00:00', 'Press Release', 'x', 'A'], ['2026-12-29 10:00:00', 'Trading Window', 'x', 'A'], ['2026-12-29 15:40:00', 'Acquisition', 'x', 'A'], ['2026-12-28 15:00:00', 'Acquisition', 'x', 'A'], ['2026-12-29 11:00:00', 'Acquisition', 'x', 'B']];
+  const a = N.newsFor('A', ann, [['A', '2026-12-30'], ['B', '2026-12-29']], '2026-12-28', '2026-12-29', null);
+  ok(a.n === 2 && a.nx === 1 && a.cats[0] === 'Press Release' && a.res === 'kal', 'newsFor: pichhle din 3:30 se 3:28 tak, routine alag, 3:28 ke baad wali nahi; results kal');
+  ok(N.newsFor('B', ann, [['B', '2026-12-29']], '2026-12-28', '2026-12-29').res === 'aaj' && N.nextWeekday('2026-12-25') === '2026-12-28' && N.bmDate('05-Jan-2027') === '2027-01-05', 'results aaj; agla weekday; NSE tareekh');
+  const R = N.newsRank([{ s: 'X', news: { res: 'aaj' } }, { s: 'Y', news: { res: null } }, { s: 'Z' }]);
+  ok(R.map((r) => r.s).join() === 'Y,Z,X' && R[2].nrk === 3, 'newsRank: aaj results wala neeche');
+  const t0 = Date.parse('2026-12-28T09:15:00+05:30'), dl6 = Array.from({ length: 30 }, (_, i) => [`2026-11-${String(i + 1).padStart(2, '0')}`, 102, 98, 100, 100, 50000]);
+  const mk2 = (last, l15) => Array.from({ length: 75 }, (_, i) => [t0 + i * 300e3, 100, 101, 99, i === 74 ? last : i >= 72 ? l15 : 100, 1000]);
+  const it = Array.from({ length: 12 }, (_, i) => ({ s: 'T' + i, c5: i === 5 ? mk2(98.5, 100) : (() => { const c = mk2(98.6 - i * 0.05, 98.6 - i * 0.05); for (let j = 72; j < 75; j++) c[j][1] = 98.6 - i * 0.05; return c; })(), dl: dl6, dp: 0.5 }));
+  const R0 = F.picks(it, F.CF5), top = R0.picks[0].s;
+  const R1 = F.picks(it, F.CF6, { ann: [], bm: [[top, '2026-12-29']], prevD: '2026-12-26', d: '2026-12-29' });
+  ok(R1.picks.length === 3 && !R1.picks.some((p) => p.s === top) && R1.top10.at(-1).s === top && R1.top10.at(-1).news.res === 'aaj' && R1.picks[0].nrk === 1, 'CF6: aaj results wala score #1 top 3 se bahar');
+  const R2 = F.picks(it, F.CF6, null); ok(R2.picks.map((p) => p.s).join() === R0.picks.map((p) => p.s).join(), 'CF6: news na ho to score jaisa'); }
+console.log('test-cfpaper (score):', pass, 'pass,', fail, 'fail'); if (fail) process.exit(1);

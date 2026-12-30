@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: '15 10 * * 1-5'   # 15:45 IST (GitHub late chal sakta hai)
     - cron: '30 13 * * 1-5'   # 19:00 IST backup
+    - cron: '45 11 * * 1-5'   # 17:15 IST backup (29 Dec ko GitHub ne dono schedule chhod diye the)
+    - cron: '30 3 * * 2-6'    # 09:00 IST agli subah: chhoota din pakadne ke liye
 
 concurrency:
   group: mvpaper
@@ -70,6 +72,18 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      # Discovery band (26 Dec) hai to stockdata/pool.json koi aur taaza nahi karta: selpaper har run mein pool dobara banata (~45 min).
+      # Jab is run ne pool naya banaya ho, cache save karo taaki agle 7 din ke run turant chalein.
+      - name: Pool naya bana?
+        id: pool
+        if: always()
+        run: if [ -f stockdata/pool.json ] && [ -n "$(find stockdata/pool.json -mmin -90)" ]; then echo "new=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Save stock data cache (sirf jab pool naya bana)
+        if: always() && steps.pool.outputs.new == '1'
+        uses: actions/cache/save@v4
+        with:
+          path: stockdata
+          key: stockdata-mv-${{ github.run_id }}
       # Pehle 40 min (Pradeep 26 Dec): agle din ke top 20 ki list + pichhli list ka nateeja, lab_kv 'm40' (/m40 page)
       - name: Run m40 (pehle 40 min list)
         if: always()
