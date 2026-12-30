@@ -1,0 +1,236 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#080b11">
+<title>NABZ · market deck · Strategy Lab</title><link rel="manifest" href="/manifest.webmanifest">
+<style>
+:root{--bg:#080b11;--pn:#0c1118;--pn2:#101722;--ln:#1a2433;--tx:#dbe4ee;--mut:#6f7f92;--up:#2fe39a;--dn:#ff5470;--ac:#4cc9f0;--am:#f7b84b;--vi:#a78bfa;--mono:'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.35 var(--mono);-webkit-text-size-adjust:100%}
+a{color:inherit;text-decoration:none}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+.up{color:var(--up)}.dn{color:var(--dn)}.mut{color:var(--mut)}.ac{color:var(--ac)}.am{color:var(--am)}.vi{color:var(--vi)}.r{text-align:right}.b{font-weight:700}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:rgba(8,11,17,.96);border-bottom:1px solid var(--ln);backdrop-filter:blur(6px)}
+.bar{display:flex;align-items:center;gap:10px;padding:8px 12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.22em;font-size:14px}
+.brand i{width:10px;height:10px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 3px rgba(76,201,240,.15);animation:beat 1.6s infinite}
+.brand small{font-weight:400;letter-spacing:.08em;color:var(--mut);font-size:10px}
+@keyframes beat{0%,100%{transform:scale(1)}15%{transform:scale(1.35)}30%{transform:scale(1)}}
+.pill{font-size:10px;letter-spacing:.08em;padding:2px 7px;border-radius:3px;border:1px solid var(--ln)}
+.pill.on{color:var(--up);border-color:rgba(47,227,154,.4)}.pill.off{color:var(--mut)}
+#clk{color:var(--am)}
+.cmd{flex:1 1 220px;display:flex;align-items:center;gap:6px;background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:5px 8px;min-width:0}
+.cmd:focus-within{border-color:var(--ac)}
+.cmd b{color:var(--ac)}.cmd input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--tx);font:inherit;text-transform:uppercase}
+.cmd input::placeholder{text-transform:none;color:var(--mut)}
+.lk{font-size:10px;color:var(--mut);letter-spacing:.06em}.lk:hover{color:var(--tx)}
+/* ticker strip */
+.strip{display:flex;overflow-x:auto;border-top:1px solid var(--ln);scrollbar-width:none}.strip::-webkit-scrollbar{display:none}
+.tk{flex:1 0 150px;padding:6px 12px;border-right:1px solid var(--ln);cursor:pointer}
+.tk:hover,.tk.sel{background:var(--pn2)}.tk.sel{box-shadow:inset 0 -2px 0 var(--ac)}
+.tk .n{font-size:10px;color:var(--mut);letter-spacing:.08em}.tk .p{font-size:15px;font-weight:700}.tk .c{font-size:11px}
+/* grid */
+main{display:grid;gap:8px;padding:8px;grid-template-columns:repeat(12,1fr);max-width:1700px;margin:0 auto 46px}
+.pn{background:var(--pn);border:1px solid var(--ln);border-radius:5px;display:flex;flex-direction:column;min-width:0;scroll-margin-top:110px}
+.pn:focus-within,.pn.hl{border-color:rgba(76,201,240,.55)}
+.ph{display:flex;align-items:center;gap:8px;padding:6px 9px;border-bottom:1px solid var(--ln);background:linear-gradient(var(--pn2),var(--pn));border-radius:5px 5px 0 0;user-select:none}
+.ph .k{font-size:10px;background:var(--ln);color:var(--ac);border-radius:3px;padding:1px 5px}
+.ph h2{margin:0;font-size:11px;letter-spacing:.14em;font-weight:700}
+.ph .x{margin-left:auto;font-size:10px;color:var(--mut);display:flex;gap:8px;align-items:center}
+.pb{padding:8px 9px;overflow:auto;min-height:60px}
+.pn.shut .pb{display:none}
+#p1{grid-column:span 8;grid-row:span 2}#p2{grid-column:span 4;grid-row:span 2}
+#p3{grid-column:span 4}#p4{grid-column:span 4}#p5{grid-column:span 4}#p6{grid-column:span 5}#p7{grid-column:span 7}
+#p2 .pb{max-height:520px}#p7 .pb{max-height:360px}#p3 .pb,#p5 .pb{max-height:330px}
+@media(max-width:1100px){main{grid-template-columns:repeat(2,1fr)}#p1{grid-column:span 2;grid-row:auto}#p2,#p3,#p4,#p5,#p6,#p7{grid-column:span 1;grid-row:auto}#p7{grid-column:span 2}}
+@media(max-width:700px){main{grid-template-columns:1fr;padding:6px;gap:6px}#p1,#p2,#p3,#p4,#p5,#p6,#p7{grid-column:auto}.ph{cursor:pointer}.tk{flex:0 0 132px;padding:6px 10px}.tk .p{font-size:14px}#p2 .pb{max-height:none}.fkeys{display:none}main{margin-bottom:12px}}
+table{width:100%;border-collapse:collapse}th{font-size:9.5px;letter-spacing:.08em;color:var(--mut);font-weight:400;text-align:left;padding:3px 4px;border-bottom:1px solid var(--ln);position:sticky;top:-8px;background:var(--pn)}
+td{padding:4px 4px;border-bottom:1px solid rgba(26,36,51,.6)}tr.tap{cursor:pointer}tr.tap:hover td{background:var(--pn2)}
+th.r,td.r{text-align:right}
+.flu td{animation:fu 1.2s}.fld td{animation:fd 1.2s}
+@keyframes fu{0%{background:rgba(47,227,154,.25)}100%{background:none}}@keyframes fd{0%{background:rgba(255,84,112,.25)}100%{background:none}}
+.bu{font-size:9.5px;padding:0 4px;border-radius:2px}.bu.LB{color:var(--up);background:rgba(47,227,154,.12)}.bu.SC{color:#9ff0c8;background:rgba(47,227,154,.06)}.bu.SB{color:var(--dn);background:rgba(255,84,112,.12)}.bu.LU{color:#ffb0bd;background:rgba(255,84,112,.06)}
+.seg{display:flex;gap:2px}.seg button{font-size:10px;padding:2px 6px;border:1px solid var(--ln);border-radius:3px;color:var(--mut)}.seg button.on{color:var(--bg);background:var(--ac);border-color:var(--ac)}
+.chd{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin-bottom:6px}
+.chd .s{font-size:16px;font-weight:800;letter-spacing:.06em}.chd .p{font-size:16px;font-weight:700}
+#cv{width:100%;height:330px;display:block}
+@media(max-width:700px){#cv{height:250px}}
+.adbar{display:flex;height:10px;border-radius:2px;overflow:hidden;background:var(--ln);margin:4px 0 8px}.adbar u{display:block;background:var(--up)}.adbar s{display:block;background:var(--dn)}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px}.kv div{background:var(--pn2);border:1px solid var(--ln);border-radius:3px;padding:4px 6px}.kv small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em}.kv b{font-size:13px}
+.heat{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:3px}.heat div{padding:4px 5px;border-radius:2px;font-size:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sub{font-size:9.5px;letter-spacing:.12em;color:var(--mut);margin:8px 0 3px}.sub:first-child{margin-top:0}
+.nw{padding:5px 0;border-bottom:1px solid rgba(26,36,51,.6);display:grid;grid-template-columns:44px 1fr;gap:6px}
+.nw .t{color:var(--am)}.nw .s{font-weight:700}.nw .s.fo{color:var(--ac);cursor:pointer}.nw .c{color:var(--vi);font-size:10.5px}.nw .x{color:var(--mut);font-size:10.5px}
+.note{font-size:10px;color:var(--mut);margin-top:6px}
+.err{color:var(--am);font-size:11px}
+.fkeys{position:fixed;left:0;right:0;bottom:0;z-index:15;display:flex;gap:2px;padding:4px 8px;background:rgba(8,11,17,.97);border-top:1px solid var(--ln);font-size:10px;overflow-x:auto}
+.fkeys button{padding:3px 8px;border-radius:3px;color:var(--mut);white-space:nowrap}.fkeys button b{color:var(--ac);margin-right:4px}.fkeys button:hover{background:var(--pn2);color:var(--tx)}
+.help{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:16px}.help.on{display:flex}
+.help div{background:var(--pn);border:1px solid var(--ac);border-radius:6px;padding:14px 16px;max-width:460px;width:100%}.help h3{margin:0 0 8px;font-size:12px;letter-spacing:.14em;color:var(--ac)}
+.help td{border:0;padding:3px 4px}.help td:first-child{color:var(--am);white-space:nowrap}
+.wx{color:var(--mut);padding:0 2px}.wx:hover{color:var(--dn)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--mut);margin-right:4px;vertical-align:1px}.dot.on{background:var(--up)}
+</style><script src="/jv.js" defer></script></head><body>
+<div class="top">
+  <div class="bar">
+    <a class="brand" href="/deck" aria-label="NABZ market deck"><i></i>NABZ<small>market deck</small></a>
+    <span id="mk" class="pill off">—</span><span id="clk" class="num">--:--:--</span>
+    <label class="cmd" title="Symbol likho aur Enter: chart. +TCS / -TCS: watchlist. ? : help"><b>›</b><input id="q" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Symbol likho (TCS, NIFTY) · +TCS watchlist · ? help" list="syms" aria-label="Command"></label>
+    <datalist id="syms"></datalist>
+    <a class="lk" href="/">◂ LAB</a><a class="lk" href="/closefade">CLOSE FADE</a><a class="lk" href="/flow">FLOW</a>
+  </div>
+  <div class="strip" id="strip"></div>
+</div>
+<main>
+  <section class="pn" id="p1"><div class="ph"><span class="k">1</span><h2>CHART · 5 MIN</h2><span class="x"><span class="seg" id="cseg"></span></span></div><div class="pb" id="b1"><span class="mut">Load ho raha hai…</span></div></section>
+  <section class="pn" id="p2"><div class="ph"><span class="k">2</span><h2>WATCHLIST</h2><span class="x"><span id="wn"></span><button id="wed" title="Watchlist badlo">✎</button></span></div><div class="pb" id="b2"><span class="mut">Load ho raha hai…</span></div></section>
+  <section class="pn" id="p3"><div class="ph"><span class="k">3</span><h2>CLOSE FADE · PICKS</h2><span class="x"><a href="/closefade" class="ac">POORA ▸</a></span></div><div class="pb" id="b3"><span class="mut">Load ho raha hai…</span></div></section>
+  <section class="pn" id="p4"><div class="ph"><span class="k">4</span><h2>BREADTH · F&amp;O</h2><span class="x" id="x4"></span></div><div class="pb" id="b4"><span class="mut">Load ho raha hai…</span></div></section>
+  <section class="pn" id="p5"><div class="ph"><span class="k">5</span><h2>PAPER STRATEGIES</h2><span class="x"><a href="/" class="ac">LAB ▸</a></span></div><div class="pb" id="b5"><span class="mut">Load ho raha hai…</span></div></section>
+  <section class="pn" id="p6"><div class="ph"><span class="k">6</span><h2>MOVERS</h2><span class="x" id="x6"></span></div><div class="pb" id="b6"><span class="mut">Load ho raha hai…</span></div></section>
+  <section class="pn" id="p7"><div class="ph"><span class="k">7</span><h2>NEWS · NSE FILINGS</h2><span class="x"><span class="seg" id="nseg"><button data-f="fo" class="on">F&amp;O</button><button data-f="all">SAB</button></span></span></div><div class="pb" id="b7"><span class="mut">Load ho raha hai…</span></div></section>
+</main>
+<nav class="fkeys" aria-label="Panels"><button data-p="1"><b>1</b>CHART</button><button data-p="2"><b>2</b>WATCH</button><button data-p="3"><b>3</b>PICKS</button><button data-p="4"><b>4</b>BREADTH</button><button data-p="5"><b>5</b>PAPER</button><button data-p="6"><b>6</b>MOVERS</button><button data-p="7"><b>7</b>NEWS</button><button data-h="1"><b>/</b>COMMAND</button><button data-h="2"><b>?</b>HELP</button></nav>
+<div class="help" id="help"><div><h3>NABZ · KEYS</h3><table>
+<tr><td>/</td><td>Command box par jao</td></tr><tr><td>TCS ⏎</td><td>TCS ka chart (koi bhi F&amp;O stock ya NIFTY, BANKNIFTY, SENSEX, FINNIFTY, VIX)</td></tr>
+<tr><td>+TCS / -TCS</td><td>Watchlist mein jodo / hatao</td></tr><tr><td>1 – 7</td><td>Panel par jao</td></tr><tr><td>[ / ]</td><td>Pichhla / agla index chart</td></tr>
+<tr><td>R</td><td>Sab abhi taaza karo</td></tr><tr><td>Esc</td><td>Band karo</td></tr></table>
+<p class="note">Sirf jaankari. Yahan se koi order nahi jaata aur koi paper record nahi badalta. Phone par panel ke naam par tap karke use chhota/bada karo.</p></div></div>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nf=(x,d=2)=>x==null||!isFinite(x)?'–':Number(x).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const rs=x=>x==null||!isFinite(x)?'–':(x<0?'-':'')+'₹'+Math.round(Math.abs(x)).toLocaleString('en-IN');
+const sg=x=>x==null||!isFinite(x)?'':x>0?'up':x<0?'dn':'mut',pc=x=>x==null||!isFinite(x)?'–':(x>0?'+':'')+nf(x)+'%';
+const hm=t=>new Date(t).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false});
+const J=u=>fetch(u,{cache:'no-store'}).then(async r=>{const j=await r.json().catch(()=>({error:'HTTP '+r.status}));if(!r.ok&&!j.error)j.error='HTTP '+r.status;return j});
+const IDX=['NIFTY','BANKNIFTY','SENSEX','FINNIFTY','VIX'],SH={NIFTY:'NIFTY',BANKNIFTY:'BNF',SENSEX:'SENSEX',FINNIFTY:'FIN',VIX:'VIX'};
+const LS=localStorage,DEFW=['RELIANCE','HDFCBANK','ICICIBANK','INFY','TCS','SBIN','LT','BHARTIARTL','AXISBANK','KOTAKBANK','ITC','MARUTI'];
+let W;try{W=JSON.parse(LS.nabzW||'null')}catch{}if(!Array.isArray(W))W=DEFW.slice();
+let sym=LS.nabzS||'NIFTY',nf7=LS.nabzN||'fo',edit=false,D={idx:null,mkt:null,cf:null,sum:null,news:null,ch:null},prevL=new Map(),open=false;
+const saveW=()=>{LS.nabzW=JSON.stringify(W)};
+// ── clock + market status ──
+function ist(){const d=new Date(Date.now()+19800e3);return{min:d.getUTCHours()*60+d.getUTCMinutes(),dow:d.getUTCDay()}}
+const mktOpen=()=>{const p=ist();return p.dow>0&&p.dow<6&&p.min>=555&&p.min<=930};
+function tick(){$('#clk').textContent=new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour12:false})+' IST';open=mktOpen();const m=$('#mk');m.textContent=open?'● LIVE':'BAND';m.className='pill '+(open?'on':'off')}
+setInterval(tick,1000);tick();
+// ── polling (tab chhupa ho to ruk jaata hai) ──
+const P={};function poll(k,fn,live,closed){P[k]={fn,live,closed,t:0,busy:false}}
+async function run(k,force){const p=P[k];if(!p||p.busy)return;const ms=open?p.live:p.closed;if(!force&&Date.now()-p.t<ms)return;p.busy=true;try{await p.fn()}catch(e){console.warn(k,e)}finally{p.t=Date.now();p.busy=false}}
+const runAll=f=>{if(document.hidden)return;for(const k in P)run(k,f)};
+setInterval(()=>runAll(false),3000);document.addEventListener('visibilitychange',()=>runAll(false));
+// ── 0: index strip ──
+poll('idx',async()=>{D.idx=await J('/api/deck');strip()},15e3,300e3);
+function strip(){const d=D.idx;if(!d||d.error){$('#strip').innerHTML=`<div class="tk err">Index bhav nahi aaya: ${E(d&&d.error)}</div>`;return}
+ $('#strip').innerHTML=d.rows.map(x=>`<div class="tk${x.s===sym?' sel':''}" data-s="${x.s}"><div class="n">${E(x.nm)}</div><div class="p num ${x.s==='VIX'?'am':''}">${nf(x.ltp)}</div><div class="c num ${sg(x.chg)}">${x.chg>0?'+':''}${nf(x.chg)} · ${pc(x.pct)}</div></div>`).join('')}
+$('#strip').addEventListener('click',e=>{const t=e.target.closest('.tk[data-s]');if(t)setSym(t.dataset.s)});
+// ── 1: chart ──
+function cseg(){$('#cseg').innerHTML=IDX.map(s=>`<button data-s="${s}" class="${s===sym?'on':''}">${SH[s]}</button>`).join('')+(IDX.includes(sym)?'':`<button class="on" data-s="${E(sym)}">${E(sym)}</button>`)}
+$('#cseg').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setSym(b.dataset.s)});
+function setSym(s){s=String(s||'').toUpperCase().trim();if(!s)return;sym=s;LS.nabzS=s;cseg();strip();D.ch=null;$('#b1').innerHTML='<div class="mut">'+E(s)+' load ho raha hai…</div>';run('ch',true)}
+poll('ch',async()=>{const s=sym,d=await J('/api/deck/c?s='+encodeURIComponent(s));if(s!==sym)return;D.ch=d;chart()},60e3,600e3);
+function chart(){const d=D.ch,el=$('#b1');if(!d)return;if(d.error){el.innerHTML=`<div class="err">${E(sym)}: ${E(d.error)}</div>`;return}
+ const C=d.c||[];if(!C.length){el.innerHTML=`<div class="mut">${E(d.s)}: abhi koi candle nahi.</div>`;return}
+ const iq=D.idx&&D.idx.rows&&D.idx.rows.find(x=>x.s===d.s),mr=D.mkt&&D.mkt.rows&&D.mkt.rows.find(r=>r[0]===d.s);
+ const last=C[C.length-1][4],hi=Math.max(...C.map(k=>k[2])),lo=Math.min(...C.map(k=>k[3])),op=C[0][1];
+ const prev=iq?iq.prev:d.prev??(mr&&mr[2]!=null?mr[1]/(1+mr[2]/100):null),ltp=iq?iq.ltp:mr?mr[1]:last,ch=prev?ltp-prev:null,chp=prev?ch/prev*100:null;
+ el.innerHTML=`<div class="chd"><span class="s">${E(d.s)}</span><span class="p num ${sg(ch)}">${nf(ltp)}</span><span class="num ${sg(ch)}">${ch==null?'':(ch>0?'+':'')+nf(ch)} ${chp==null?'':'('+pc(chp)+')'}</span>
+ <span class="mut num">O ${nf(op)} · H <span class="up">${nf(hi)}</span> · L <span class="dn">${nf(lo)}</span>${prev?' · PC '+nf(prev):''}</span><span class="mut">${E(d.date||'')} · ${C.length} candle</span></div><svg id="cv" role="img" aria-label="${E(d.s)} 5 minute chart"></svg>
+ <div class="note">5-min candle${d.kind==='idx'?' · index (Upstox)':' · cash share (flow data)'} · dotted = pichhla close · tap/hover = candle ka bhav</div>`;
+ draw(C,prev)}
+function draw(C,prev){const sv=$('#cv');if(!sv)return;const w=sv.clientWidth||600,h=sv.clientHeight||300,pr=58,vh=C.some(k=>k[5]>0)?40:0,top=8,bot=18,ph=h-top-bot-vh,n=Math.max(C.length,75),cw=(w-pr)/n;
+ let hi=Math.max(...C.map(k=>k[2])),lo=Math.min(...C.map(k=>k[3]));if(prev){hi=Math.max(hi,prev);lo=Math.min(lo,prev)}const pad=(hi-lo)*.06||1;hi+=pad;lo-=pad;
+ const y=v=>top+(hi-v)/(hi-lo)*ph,vm=Math.max(...C.map(k=>k[5]||0))||1;let g='';
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,yy=y(v);g+=`<line x1="0" x2="${w-pr}" y1="${yy}" y2="${yy}" stroke="#1a2433"/><text x="${w-pr+4}" y="${yy+3}" fill="#6f7f92" font-size="10">${nf(v,v>1000?0:2)}</text>`}
+ for(const hh of [10,11,12,13,14,15]){const i=(hh*60-555)/5;if(i>0&&i<n){const x=i*cw;g+=`<line x1="${x}" x2="${x}" y1="${top}" y2="${h-bot}" stroke="#141c28"/><text x="${x+2}" y="${h-5}" fill="#6f7f92" font-size="9.5">${hh}:00</text>`}}
+ if(prev)g+=`<line x1="0" x2="${w-pr}" y1="${y(prev)}" y2="${y(prev)}" stroke="#f7b84b" stroke-dasharray="3 4" opacity=".7"/>`;
+ const slot=t=>{const d=new Date(t+19800e3);return Math.round((d.getUTCHours()*60+d.getUTCMinutes()-555)/5)};
+ C.forEach((k,j)=>{const i=Math.max(0,Math.min(n-1,slot(k[0])>=0?slot(k[0]):j)),x=i*cw+cw/2,up=k[4]>=k[1],c=up?'#2fe39a':'#ff5470',bw=Math.max(1,cw*.62);
+  g+=`<line x1="${x}" x2="${x}" y1="${y(k[2])}" y2="${y(k[3])}" stroke="${c}"/><rect x="${x-bw/2}" y="${Math.min(y(k[1]),y(k[4]))}" width="${bw}" height="${Math.max(1,Math.abs(y(k[1])-y(k[4])))}" fill="${up?'#0c1118':c}" stroke="${c}"/>`;
+  if(vh&&k[5])g+=`<rect x="${x-bw/2}" y="${h-bot-k[5]/vm*vh}" width="${bw}" height="${k[5]/vm*vh}" fill="${c}" opacity=".35"/>`});
+ const L=C[C.length-1][4],ly=y(L);g+=`<line x1="0" x2="${w-pr}" y1="${ly}" y2="${ly}" stroke="#4cc9f0" stroke-dasharray="1 3"/><rect x="${w-pr+1}" y="${ly-8}" width="${pr-2}" height="16" rx="2" fill="#4cc9f0"/><text x="${w-pr+4}" y="${ly+4}" fill="#080b11" font-size="10.5" font-weight="700">${nf(L,L>1000?1:2)}</text>`;
+ g+=`<g id="hv" visibility="hidden"><line id="hvl" y1="${top}" y2="${h-bot}" stroke="#6f7f92" stroke-dasharray="2 3"/><rect id="hvb" y="${top}" height="30" rx="3" fill="#101722" stroke="#1a2433"/><text id="hvt" y="${top+12}" fill="#dbe4ee" font-size="10"></text><text id="hvt2" y="${top+25}" fill="#6f7f92" font-size="10"></text></g>`;
+ sv.setAttribute('viewBox',`0 0 ${w} ${h}`);sv.innerHTML=g;
+ const show=ev=>{const r=sv.getBoundingClientRect(),px=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left,i=Math.floor(px/cw);const k=C.find((q,j)=>(slot(q[0])>=0?slot(q[0]):j)===i);const hv=sv.querySelector('#hv');if(!k||px>w-pr){hv.setAttribute('visibility','hidden');return}
+  const x=i*cw+cw/2,bx=Math.min(Math.max(2,x+6),w-pr-178);hv.setAttribute('visibility','visible');sv.querySelector('#hvl').setAttribute('x1',x);sv.querySelector('#hvl').setAttribute('x2',x);sv.querySelector('#hvb').setAttribute('x',bx);sv.querySelector('#hvb').setAttribute('width',176);
+  sv.querySelector('#hvt').setAttribute('x',bx+6);sv.querySelector('#hvt').textContent=`${hm(k[0])}  O ${nf(k[1])}  C ${nf(k[4])}`;sv.querySelector('#hvt2').setAttribute('x',bx+6);sv.querySelector('#hvt2').textContent=`H ${nf(k[2])}  L ${nf(k[3])}${k[5]?'  V '+Number(k[5]).toLocaleString('en-IN'):''}`};
+ sv.onmousemove=show;sv.ontouchstart=show;sv.ontouchmove=show;sv.onmouseleave=()=>{const hv=sv.querySelector('#hv');hv&&hv.setAttribute('visibility','hidden')}}
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>D.ch&&chart(),150)});
+// ── 2/4/6: market (breadth + watchlist + movers) ──
+poll('mkt',async()=>{D.mkt=await J('/api/deck/mkt');watch();breadth();movers();syms()},20e3,300e3);
+const M=()=>new Map(((D.mkt&&D.mkt.rows)||[]).map(r=>[r[0],r]));
+function syms(){const r=(D.mkt&&D.mkt.rows)||[];if(!r.length||$('#syms').children.length)return;$('#syms').innerHTML=IDX.concat(r.map(x=>x[0]).sort()).map(s=>`<option value="${E(s)}">`).join('')}
+function watch(){const m=M(),el=$('#b2'),d=D.mkt;$('#wn').textContent=W.length+' stock';$('#wed').style.color=edit?'var(--ac)':'';
+ if(d&&d.error&&!m.size){el.innerHTML=`<div class="err">Stocks ka bhav nahi aaya: ${E(d.error)}</div>`;return}
+ if(!m.size){el.innerHTML=`<div class="mut">Stocks load ho rahe hain${d&&d.total?` (${d.done||0}/${d.total})`:''}…</div>`;return}
+ el.innerHTML=`<table><thead><tr><th>SYMBOL</th><th class="r">LTP</th><th class="r">CHG%</th><th>OI</th>${edit?'<th></th>':''}</tr></thead><tbody>${W.map(s=>{const r=m.get(s);const p=prevL.get(s),fl=r&&p!=null&&r[1]!==p?(r[1]>p?'flu':'fld'):'';
+  return `<tr class="tap ${fl}" data-s="${E(s)}"><td class="b">${E(s)}${r?`<div class="mut" style="font-size:9.5px">${E(r[4])}</div>`:''}</td><td class="r num">${r?nf(r[1]):'<span class="mut">F&amp;O mein nahi</span>'}</td><td class="r num ${r?sg(r[2]):''}">${r?pc(r[2]):''}</td><td>${r&&r[3]?`<span class="bu ${r[3]}">${r[3]}</span>`:''}</td>${edit?`<td class="r"><button class="wx" data-x="${E(s)}" title="Hatao">✕</button></td>`:''}</tr>`}).join('')}</tbody></table>
+ <div class="note">${edit?'✕ dabakar hatao. Jodne ke liye command box mein +SYMBOL likho.':'Tap = chart. +TCS / -TCS se badlo.'} OI: LB long build-up, SB short build-up, SC short covering, LU long unwinding (future).${d&&d.at?' · '+hm(d.at):''}</div>`;
+ for(const s of W){const r=m.get(s);if(r)prevL.set(s,r[1])}}
+$('#b2').addEventListener('click',e=>{const x=e.target.closest('[data-x]');if(x){W=W.filter(s=>s!==x.dataset.x);saveW();watch();return}const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
+$('#wed').addEventListener('click',()=>{edit=!edit;watch()});
+function heat(v){const a=Math.min(1,Math.abs(v||0)/2.5);return v>=0?`background:rgba(47,227,154,${.08+a*.42})`:`background:rgba(255,84,112,${.08+a*.42})`}
+function breadth(){const d=D.mkt,el=$('#b4');if(!d)return;if(d.error){el.innerHTML=`<div class="err">${E(d.error)}</div>`;return}
+ if(!d.n){el.innerHTML=`<div class="mut">${d.phase==='error'?'Galti: '+E(d.err):'Load ho raha hai'}${d.total?` (${d.done||0}/${d.total})`:''}…</div>`;return}
+ $('#x4').innerHTML=`<span class="dot ${d.live?'on':''}"></span>${d.live?'LIVE':E(d.date||'')}`;const b=d.build||{};
+ el.innerHTML=`<div class="num"><span class="up b">▲ ${d.adv}</span> <span class="mut">/</span> <span class="dn b">▼ ${d.dec}</span>${d.flat?` <span class="mut">· ${d.flat} flat</span>`:''} <span class="mut">· ${d.n} stock · aam</span> <span class="${sg(d.avg)}">${pc(d.avg)}</span></div>
+ <div class="adbar"><u style="width:${d.adv/d.n*100}%"></u><span style="flex:1"></span><s style="width:${d.dec/d.n*100}%"></s></div>
+ <div class="kv"><div><small>LONG BUILD</small><b class="up">${b.LB||0}</b></div><div><small>SHORT COVER</small><b class="up">${b.SC||0}</b></div><div><small>SHORT BUILD</small><b class="dn">${b.SB||0}</b></div><div><small>LONG UNWIND</small><b class="dn">${b.LU||0}</b></div></div>
+ <div class="sub">SECTOR (aam badlav)</div><div class="heat">${(d.sectors||[]).map(s=>`<div style="${heat(s.avg)}" title="${E(s.sec)}: ${s.adv}/${s.n} upar">${E(s.sec)} <b class="num">${pc(s.avg)}</b></div>`).join('')}</div>`}
+function movers(){const d=D.mkt,el=$('#b6');if(!d||!d.n){if(d&&d.error)el.innerHTML=`<div class="err">${E(d.error)}</div>`;return}
+ const T=(a)=>`<table><tbody>${a.map(x=>`<tr class="tap" data-s="${E(x.s)}"><td class="b">${E(x.s)}</td><td class="r num">${nf(x.ltp)}</td><td class="r num ${sg(x.pct)}">${pc(x.pct)}</td><td>${x.b?`<span class="bu ${x.b}">${x.b}</span>`:''}</td></tr>`).join('')}</tbody></table>`;
+ $('#x6').textContent=d.at?hm(d.at):'';el.innerHTML=`<div class="two"><div><div class="sub up">▲ SABSE ZYADA BADHE</div>${T(d.gain||[])}</div><div><div class="sub dn">▼ SABSE ZYADA GIRE</div>${T(d.lose||[])}</div></div>`}
+$('#b6').addEventListener('click',e=>{const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
+// ── 3: close fade picks ──
+poll('cf',async()=>{const p=ist();if(open&&p.min<830&&D.cf&&!D.cf.error){return}D.cf=await J('/api/closefade');picks()},60e3,600e3);
+function picks(){const d=D.cf,el=$('#b3');if(!d)return;if(d.error){el.innerHTML=`<div class="err">Close fade list nahi aayi: ${E(d.error)}</div>`;return}
+ if(d.loading){el.innerHTML=`<div class="mut">Stocks load ho rahe hain (${d.done||0}/${d.total||0})…</div>`;return}
+ let h=`<div class="mut" style="margin-bottom:4px">${E(d.date||'')} · ${d.live?'<span class="up">live</span>':'pichhla session'} · ${d.at?hm(d.at):''}</div>`;
+ const SC=d.score;
+ if(SC&&SC.rows&&SC.rows.length){const NW=SC.news&&SC.news.ok,top=r=>NW?r.ntop:r.top,R=[...SC.rows].sort((a,b)=>NW?a.nrk-b.nrk:a.srk-b.srk);
+  h+=`<div class="sub ac">GAP-UP SCORE · TOP ${SC.k}${NW?' · NEWS KE SAATH':''}</div><table><thead><tr><th>#</th><th>STOCK</th><th class="r">GIRA</th><th class="r">SCORE</th><th>RES</th></tr></thead><tbody>${R.map(r=>`<tr class="tap" data-s="${E(r.s)}" style="${top(r)?'background:rgba(76,201,240,.08)':'opacity:.65'}"><td class="${top(r)?'ac b':'mut'}">${NW?r.nrk:r.srk}</td><td class="b">${E(r.s)}</td><td class="r num ${sg(r.pct)}">${pc(r.pct)}</td><td class="r num ${r.score>0?'up':'dn'}">${r.score>0?'+':''}${r.score}</td><td>${r.news&&r.news.res==='aaj'?'<span class="dn b">AAJ</span>':r.news&&r.news.res==='kal'?'<span class="am">kal</span>':'<span class="mut">–</span>'}</td></tr>`).join('')}</tbody></table>`}
+ else h+=`<div class="sub ac">GAP-UP SCORE</div><div class="mut">${SC&&SC.error?'Score nahi bana: '+E(SC.error):'2:00 ke baad list banegi (3:00 wali list ke 10 mein se top 3).'}</div>`;
+ const RA=d.rally;
+ if(RA&&RA.error)h+=`<div class="sub am">RALLY CF15</div><div class="err">${E(RA.error)}</div>`;
+ else if(RA){const PP=RA.paper&&RA.paper.cur,ps=new Set((PP&&PP.picks||[]).map(x=>x.s));
+  h+=`<div class="sub am">RALLY CF15 · 3:15 · TOP ${RA.k} ${!RA.started?'<span class="mut">· 2:50 ke baad</span>':RA.final?'<span class="up">· pakki</span>':'<span class="am">· kachchi</span>'}</div>`;
+  if(RA.started&&RA.rows&&RA.rows.length)h+=`<table><tbody>${RA.rows.map(r=>`<tr class="tap" data-s="${E(r.s)}"><td class="mut">${r.rk}</td><td class="b">${E(r.s)}${ps.has(r.s)?' <span class="ac">✓</span>':''}</td><td class="r num ${sg(r.pct)}">${pc(r.pct)}</td><td class="r num">${nf(r.fut??r.cur)}</td></tr>`).join('')}</tbody></table>`;
+  if(PP)h+=`<div class="note">Paper ne ${E(PP.d)} ko chune: <b class="ac">${(PP.picks||[]).map(x=>E(x.s)).join(', ')}</b>${PP.net!=null?` · net <span class="${sg(PP.net)}">${rs(PP.net)}</span>`:''}</div>`;
+  const pv=RA.paper&&RA.paper.prev;if(pv)h+=`<div class="note">Pichhla ${E(pv.d)}: ${(pv.picks||[]).map(E).join(', ')} → <span class="${sg(pv.net)} b">${rs(pv.net)}</span></div>`}
+ el.innerHTML=h+`<div class="note">Sirf jaankari. Poori list, rules aur news ki ginti Close fade page par.</div>`}
+$('#b3').addEventListener('click',e=>{const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
+// ── 5: paper strategies ──
+poll('sum',async()=>{D.sum=await J('/api/summary');paper()},120e3,600e3);
+function paper(){const d=D.sum,el=$('#b5');if(!d)return;if(d.error){el.innerHTML=`<div class="err">${E(d.error)}</div>`;return}
+ const A=(d.s||[]).filter(x=>x.stage==='paper'&&!String(x.id).startsWith('_')).map(x=>({id:x.id,nm:x.name,n:x.paper?.n||0,net:x.paper?.net,op:x.paper?.open||0})).sort((a,b)=>(b.net??-1e12)-(a.net??-1e12));
+ const tot=A.reduce((a,x)=>a+(Number(x.net)||0),0),op=A.reduce((a,x)=>a+x.op,0),tr=A.reduce((a,x)=>a+x.n,0),hb=d.hb&&d.hb.at,fresh=hb&&Date.now()-Date.parse(hb)<36*36e5;
+ el.innerHTML=`<div class="kv"><div><small>ACTIVE</small><b>${A.length}</b></div><div><small>TRADES</small><b>${tr}</b></div><div><small>KHULE</small><b class="${op?'am':''}">${op}</b></div><div><small>KUL NET</small><b class="${sg(tot)}">${rs(tot)}</b></div></div>
+ <table><thead><tr><th>STRATEGY</th><th class="r">TRADES</th><th class="r">NET</th></tr></thead><tbody>${A.map(x=>`<tr class="tap" data-id="${E(x.id)}"><td><span style="display:inline-block;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom">${E(x.nm)}</span>${x.op?` <span class="am">● ${x.op}</span>`:''}</td><td class="r num">${x.n}</td><td class="r num ${sg(x.net)}">${rs(x.net)}</td></tr>`).join('')||'<tr><td class="mut" colspan="3">Abhi koi strategy paper mein nahi.</td></tr>'}</tbody></table>
+ <div class="note">Paper only · aaj band hue (last bar) ${rs(d.today)} · data <span class="${fresh?'up':'am'}">${fresh?'taaza':'purana'}</span>${hb?' ('+E(new Date(hb).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))+')':''}</div>`}
+$('#b5').addEventListener('click',e=>{const t=e.target.closest('tr[data-id]');if(t)location.href='/#s/'+encodeURIComponent(t.dataset.id)});
+// ── 7: news ──
+poll('news',async()=>{D.news=await J('/api/deck/news');news()},300e3,900e3);
+function news(){const d=D.news,el=$('#b7');if(!d)return;if(d.error){el.innerHTML=`<div class="err">Filings nahi aayi (NSE): ${E(d.error)}</div>`;return}
+ const R=(d.rows||[]).filter(r=>nf7==='all'||r.fo);
+ el.innerHTML=(R.map(r=>`<div class="nw"><span class="t num">${E(String(r.t).slice(11,16))}</span><div><span class="s${r.fo?' fo':''}" ${r.fo?`data-s="${E(r.s)}"`:''}>${E(r.s)}</span> <span class="c">${E(r.cat)}</span><div class="x">${E(r.txt)}</div></div></div>`).join('')||'<div class="mut">Abhi koi khaas filing nahi.</div>')+
+ `<div class="note">NSE corporate filings, ${E(d.from||'')} 3:30 PM se ab tak, routine (analyst meet, trading window, newspaper waghera) chhod kar. ${d.stale?'<span class="am">Naya nahi aaya, purana dikha rahe hain.</span> ':''}${d.at?'Li: '+hm(d.at):''}</div>`}
+$('#b7').addEventListener('click',e=>{const t=e.target.closest('[data-s]');if(t)setSym(t.dataset.s)});
+function nseg(){document.querySelectorAll('#nseg button').forEach(b=>b.classList.toggle('on',b.dataset.f===nf7))}
+$('#nseg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;nf7=b.dataset.f;LS.nabzN=nf7;nseg();news()});
+// ── command box + keys ──
+function go(n){const p=$('#p'+n);if(!p)return;p.classList.remove('shut');p.scrollIntoView({behavior:'smooth',block:'start'});p.classList.add('hl');setTimeout(()=>p.classList.remove('hl'),900)}
+function cmd(v){v=String(v||'').trim().toUpperCase();if(!v)return;
+ if(v==='?'||v==='HELP'){$('#help').classList.add('on');return}
+ if(/^[1-7]$/.test(v)){go(v);return}
+ const m=v.match(/^([+-])\s*([A-Z0-9&-]{1,20})$/);if(m){if(m[1]==='+'){if(!W.includes(m[2]))W.unshift(m[2])}else W=W.filter(s=>s!==m[2]);saveW();watch();go(2);return}
+ const s=v.replace(/\s+/g,''),al={BNF:'BANKNIFTY',BANK:'BANKNIFTY',NIFTY50:'NIFTY',FIN:'FINNIFTY',INDIAVIX:'VIX',BSE:'SENSEX'};setSym(al[s]||s);go(1)}
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){cmd(e.target.value);e.target.value='';e.target.blur()}else if(e.key==='Escape')e.target.blur()});
+document.addEventListener('keydown',e=>{const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='/'){e.preventDefault();$('#q').focus();return}if(e.key==='?'){$('#help').classList.toggle('on');return}if(e.key==='Escape'){$('#help').classList.remove('on');return}
+ if(/^[1-7]$/.test(e.key)){go(e.key);return}if(e.key==='r'||e.key==='R'){runAll(true);return}
+ if(e.key==='['||e.key===']'){const i=IDX.indexOf(sym),j=i<0?0:(i+(e.key===']'?1:-1)+IDX.length)%IDX.length;setSym(IDX[j])}});
+$('#help').addEventListener('click',e=>{if(e.target.id==='help')e.currentTarget.classList.remove('on')});
+document.querySelector('.fkeys').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p)go(b.dataset.p);else if(b.dataset.h==='1')$('#q').focus();else $('#help').classList.add('on')});
+// phone: panel ke naam par tap = chhota/bada (yaad rehta hai)
+let SHUT;try{SHUT=JSON.parse(LS.nabzShut||'[]')}catch{SHUT=[]}
+for(const id of SHUT)$('#'+id)?.classList.add('shut');
+document.querySelectorAll('.ph').forEach(h=>h.addEventListener('click',e=>{if(innerWidth>700||e.target.closest('button,a'))return;const p=h.parentElement;p.classList.toggle('shut');SHUT=[...document.querySelectorAll('.pn.shut')].map(x=>x.id);LS.nabzShut=JSON.stringify(SHUT)}));
+cseg();nseg();runAll(true);
+</script></body></html>

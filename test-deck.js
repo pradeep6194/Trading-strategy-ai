@@ -1,0 +1,19 @@
+// test-deck.js — NABZ deck (deck.js): index quote, breadth, news filter, aakhri din ke candle
+process.env.FLOW_MOCK = '1';
+import assert from 'node:assert/strict';
+const { idxRow, breadth, newsRows, lastDay, DECK_IDX, mktOpen } = await import('./deck.js');
+let n = 0; const t = (name, f) => { f(); n++; console.log('  ok  ', name); };
+t('idxRow: pct pichhle close se', () => { const r = idxRow(DECK_IDX[0], { last_price: 101, net_change: 1, ohlc: { open: 100, high: 102, low: 99 } }); assert.equal(r.prev, 100); assert.equal(r.pct, 1); assert.equal(r.h, 102); });
+t('idxRow: quote nahi to ltp null', () => assert.equal(idxRow(DECK_IDX[4], null).ltp, null));
+t('breadth: ginti, build-up, sector, movers', () => {
+  const st = [{ s: 'A', ltp: 10, pct: 2, b: 'LB', sec: 'IT' }, { s: 'B', ltp: 20, pct: -1, b: 'SB', sec: 'IT' }, { s: 'C', ltp: 30, pct: 0, b: 'SC', sec: 'BANK' }];
+  const b = breadth({ st, at: 'x', date: '2026-12-30', live: true, phase: 'ready' });
+  assert.deepEqual([b.n, b.adv, b.dec, b.flat], [3, 1, 1, 1]); assert.deepEqual(b.build, { LB: 1, SB: 1, SC: 1, LU: 0 });
+  assert.equal(b.sectors[0].sec, 'IT'); assert.equal(b.sectors[0].avg, 0.5); assert.equal(b.gain[0].s, 'A'); assert.equal(b.lose[0].s, 'B'); assert.deepEqual(b.rows[0], ['A', 10, 2, 'LB', 'IT']); });
+t('breadth: khaali snapshot', () => { const b = breadth(null); assert.equal(b.n, 0); assert.equal(b.avg, null); });
+t('newsRows: routine hata, naya pehle, F&O nishaan', () => {
+  const R = newsRows([['2026-12-30 10:00:00', 'Trading Window', 'x', 'TCS'], ['2026-12-30 09:00:00', 'Acquisition', 'y', 'NTPC'], ['2026-12-30 11:00:00', 'Press Release', 'z', 'TINY']], /Trading Window/, new Set(['NTPC', 'TCS']));
+  assert.deepEqual(R.map((r) => r.s), ['TINY', 'NTPC']); assert.equal(R[1].fo, true); assert.equal(R[0].fo, false); });
+t('lastDay: sirf aakhri din', () => { const d1 = Date.parse('2026-12-29T04:00:00Z'), d2 = Date.parse('2026-12-30T04:00:00Z'); assert.equal(lastDay([[d1, 1, 1, 1, 1], [d2, 2, 2, 2, 2], [d2 + 3e5, 3, 3, 3, 3]]).length, 2); });
+t('mktOpen: Wed 10:00 IST khula, Sun band', () => { assert.equal(mktOpen(Date.parse('2026-12-30T04:30:00Z')), true); assert.equal(mktOpen(Date.parse('2027-01-03T04:30:00Z')), false); });
+console.log(`deck: ${n} checks pass`);

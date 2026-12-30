@@ -4,6 +4,7 @@ import { sb } from './sb.js';
 import { handleOb } from './ob_view.js';
 import { handleFlow } from './flow.js';
 import { handleJarvis } from './jarvis.js';
+import { handleDeck } from './deck.js';
 import { jobAlerts, wfStates } from './jobs.js';
 
 const page = fs.readFileSync(new URL('./index.html', import.meta.url));
@@ -28,6 +29,7 @@ http.createServer(async (req, res) => {
   try {
     if (await handleJarvis(req, res)) return; // /jarvis + /api/jarvis: ek command -> ek report (site ke apne hisse), koi order nahi (jarvis.js)
     if (await handleOb(req, res)) return; // /ob + /api/ob: option-buying paper engine (optionbuy.js)
+    if (await handleDeck(req, res)) return; // /deck + /api/deck*: NABZ market deck, ek screen par index, picks, paper, breadth, news (deck.js). Sirf jaankari
     if (await handleFlow(req, res)) return; // /flow + /api/flow: F&O stocks ka live market flow (flow.js)
     if (req.url === '/api/summary') {
       const [strategies, heartbeatRows, wf] = await Promise.all([
