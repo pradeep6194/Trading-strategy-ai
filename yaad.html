@@ -1,0 +1,200 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent ki yaad · har trade ka faisla · Market Flow</title>
+<style>
+:root{--bg:#020406;--g:#3dff8f;--r:#ff2e63;--tx:#e6fff1;--mut:#7d8a96;--or:#ffb020;--ln:#13212b;--card:#060c10;--cy:#3ad7ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--tx);font:12px/1.45 'JetBrains Mono','IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+a{color:var(--mut);text-decoration:none}a:hover{color:var(--tx)}
+.g{color:var(--g)}.rr{color:var(--r)}.or{color:var(--or)}.mut{color:var(--mut)}.cy{color:var(--cy)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--ln);background:linear-gradient(#060a0d,#020406);position:sticky;top:0;z-index:5}
+.brand{font-weight:800;letter-spacing:.14em;color:var(--cy);text-shadow:0 0 8px rgba(58,215,255,.55);font-size:14px}
+.brand small{display:block;font-size:9px;color:var(--mut);letter-spacing:.08em;text-shadow:none;font-weight:400;margin-top:2px}
+nav{display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:.06em;margin-left:auto}
+main{max-width:1180px;margin:0 auto;padding:12px 12px 80px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.col{display:grid;gap:10px;align-content:start;min-width:0}
+@media(min-width:940px){main.ok{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr)}.wide{grid-column:1/-1}}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:6px;padding:10px 12px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.12em;color:var(--mut);margin:0 0 8px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;color:inherit}
+.chip{cursor:pointer;border:1px solid var(--ln);border-radius:14px;padding:6px 11px;font-size:10.5px;color:var(--mut);background:#0b141a}
+.chip.on{color:var(--bg);background:var(--cy);border-color:var(--cy);font-weight:700}
+.tag{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;white-space:nowrap}
+.tag.up{background:var(--g);color:var(--bg)}.tag.dn{background:var(--r);color:var(--bg)}
+/* manch: robot + yaad ka jaal + timeline */
+.stage{background:radial-gradient(120% 80% at 18% 88%,#10202a 0,#060c10 46%,#04080b 100%)}
+#mind{display:block;width:100%;height:auto;max-height:440px;touch-action:manipulation}
+#mind text{font-family:inherit;paint-order:stroke;stroke:#050a0e;stroke-width:3px;stroke-linejoin:round}
+.leaf{cursor:pointer;transition:opacity .35s}.edge{transition:opacity .35s}
+#nd{min-height:34px;font-size:11px;color:#b9c6cf;border-top:1px solid var(--ln);padding-top:7px;margin-top:4px}
+.bar{display:flex;align-items:center;gap:10px;margin-top:8px}
+.play{width:44px;height:44px;border-radius:50%;border:0;background:var(--tx);color:#04080b;font-size:15px;cursor:pointer;flex:none;display:grid;place-items:center}
+.play:disabled{opacity:.35}
+.now b{display:block;font-size:14px}.now span{font-size:10.5px;color:var(--mut)}
+.pn{margin-left:auto;display:flex;gap:6px}.pn button{border:1px solid var(--ln);background:#0b141a;border-radius:5px;min-width:40px;height:40px;cursor:pointer;color:var(--tx)}.pn button:disabled{opacity:.3}
+.strip{margin-top:10px}.strip .lb{display:flex;justify-content:space-between;font-size:9.5px;letter-spacing:.06em;color:var(--mut);margin-bottom:3px}
+.strip svg{display:block;width:100%;touch-action:pan-y;cursor:pointer}
+.strip .ax{display:flex;justify-content:space-between;font-size:9.5px;color:var(--mut);margin-top:2px}
+/* faisla card */
+.bar,#fc{scroll-margin-top:64px}.th{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.th b{font-size:16px}
+.seg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:9px 0 2px}
+.seg button{border:0;background:none;padding:9px 0;cursor:pointer}.seg i{display:block;height:4px;border-radius:2px;background:#22303a;overflow:hidden}.seg i u{display:block;height:100%;width:0;background:var(--tx)}
+.seg .dn i{background:var(--tx)}.seg .on i{background:#4a5b67}
+.st{font-size:10px;letter-spacing:.14em;color:var(--cy);font-weight:700;margin:4px 0 6px}
+.big{font-size:14px;line-height:1.5}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:6px;margin-top:8px}.kv div{border:1px solid var(--ln);border-radius:5px;padding:6px 8px;min-width:0}.kv small{display:block;font-size:9px;letter-spacing:.06em;color:var(--mut)}.kv b{font-size:13px;overflow-wrap:anywhere}
+.net{font-size:26px;font-weight:800;letter-spacing:.01em}
+#cw{position:relative;margin-top:6px}#cv{width:100%;height:200px;display:block;touch-action:pan-y}#tip{position:absolute;top:2px;left:2px;font-size:10px;color:var(--mut);background:rgba(6,12,16,.85);padding:1px 4px;border-radius:3px;pointer-events:none}
+table{width:100%;border-collapse:collapse;font-size:11.5px;margin-top:8px}th{font-size:9.5px;color:var(--mut);text-align:right;font-weight:700;letter-spacing:.05em;padding:4px;border-bottom:1px solid var(--ln);white-space:nowrap}td{padding:6px 4px;border-bottom:1px solid #0c171e;text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}td.wr{white-space:normal}
+#tl tr{cursor:pointer}#tl tr.on td{background:#0d1a22}#tl tbody tr:hover td{background:#0a151b}
+.tw{max-height:360px;overflow:auto}.tw th{position:sticky;top:0;background:var(--card)}
+.rules{margin:0;padding-left:16px;font-size:11px;color:var(--mut);line-height:1.6}
+.empty{color:var(--mut);padding:10px 2px}
+@keyframes bob{50%{transform:translateY(-2.5px)}}.bot{animation:bob 3.2s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.bot{animation:none}.leaf,.edge{transition:none}}
+@media(max-width:760px){header{position:static}main{padding:8px 8px 80px}nav{margin-left:0}.brand{font-size:13px}.hs{display:none}}
+svg:focus:not(:focus-visible){outline:none}button:focus-visible,svg:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+</style><script src="/jv.js" defer></script></head><body>
+<header><div class="brand">◢ AGENT KI YAAD<small>HAR PAPER TRADE KA FAISLA DOBARA DEKHO · US WAQT KI YAAD KE SAATH</small></div>
+<nav><a href="/flow">MARKET FLOW</a><a href="/research">RESEARCH</a><a href="/game">GAME</a><a href="/absorb">ABSORPTION</a><a href="/churn">CHURN</a><a href="/jarvis">JARVIS</a><a href="/">STRATEGY LAB</a></nav></header>
+<main id="m"><div class="card mut">Yaad khul rahi hai…</div></main>
+<script type="module">
+import { Y, r2, hm, dayEnd, asOf, rec, CLUSTERS, keysOf, mind, daysOf, dayState, lessonOf, STEPS, REASON, memAt, recall, learned, RR } from '/yaad_core.js';
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),fin=x=>typeof x==='number'&&Number.isFinite(x);
+const G='#3dff8f',R='#ff2e63',MU='#7d8a96',CY='#3ad7ff',TX='#e6fff1',GR='#4a5863';
+const px=x=>fin(x)?x.toLocaleString('en-IN',{maximumFractionDigits:2}):'–',rs=x=>fin(x)?(x<0?'−':'+')+'₹'+Math.abs(Math.round(x)).toLocaleString('en-IN'):'–',r0=x=>fin(x)?'₹'+Math.round(x).toLocaleString('en-IN'):'–';
+const pc=x=>fin(x)?(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(2)+'%':'–',cl=x=>fin(x)?(x>0?'g':x<0?'rr':'mut'):'mut',rr=x=>RR(x).replace('-','−');
+const dn=(d,w)=>new Date(d+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',...(w?{weekday:'short'}:{}),timeZone:'UTC'});
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const S={b:'flow',D:null,T:[],days:[],di:0,id:null,step:0,play:false,node:null,at:0,raf:0,t0:0};
+const DUR=[3200,3800,4600,3200,4600,3200,5200];
+const cur=()=>S.id?S.T.find(t=>t.i===S.id)||null:null,day=()=>S.days[S.di]?.d,dayT=()=>S.T.filter(t=>t.d===day());
+let POS=null,CH=new Map(),PR=1;
+
+async function load(first){
+  let j;try{const r=await fetch('/api/yaad?b='+S.b,{cache:'no-store'});j=await r.json();if(j.error)throw new Error(j.error)}catch(e){if(first||!S.D)$('#m').innerHTML=`<div class="card rr">Yaad nahi khuli: ${E(e.message)}. <button class="chip" onclick="location.reload()">DOBARA</button></div>`;return}
+  const last=S.di>=S.days.length-1,kd=day();S.D=j;S.T=j.T;S.days=daysOf(j.T);S.di=first||last||!kd?S.days.length-1:Math.max(0,S.days.findIndex(x=>x.d===kd));
+  if(S.id&&!cur())S.id=null;POS=null;shell();draw();}
+function shell(){
+  const D=S.D,has=S.T.length;$('#m').className=has?'ok':'';
+  $('#m').innerHTML=`<div class="card wide"><div class="chips">${D.books.map(([k,n])=>`<button class="chip${k===S.b?' on':''}" data-b="${k}">${E(n)}</button>`).join('')}</div></div>`+(has?`
+  <div class="col"><div class="card stage"><svg id="mind" viewBox="0 0 400 296" role="img" aria-label="Agent ki yaad ka jaal"></svg><div id="nd"></div>
+   <div class="bar"><button class="play" id="pl" aria-label="Chalao"></button><div class="now" id="nw"></div><div class="pn"><button id="pv" aria-label="Pichhla trade">◀</button><button id="nx" aria-label="Agla trade">▶</button></div></div>
+   <div class="strip"><div class="lb"><span>HAR DIN · ₹</span><span id="dl"></span></div><svg id="ds" height="76" tabindex="0" role="slider" aria-label="Din chuno"></svg><div class="ax" id="da"></div></div>
+   <div class="strip"><div class="lb"><span>US DIN KE TRADE · kisi bar par dabao</span><span id="tlb"></span></div><svg id="ts" height="64" tabindex="0" role="slider" aria-label="Trade chuno"></svg><div class="ax" id="ta"></div></div>
+  </div></div>
+  <div class="col"><div class="card" id="fc"></div></div>
+  <div class="card wide"><h2 id="lh"></h2><div class="tw"><table id="tl"></table></div></div>
+  <div class="card wide" id="pr"></div>`:`<div class="card wide empty">Is record mein abhi koi trade nahi hai.</div>`)+`<div class="card wide"><h2>KAISE PADHEIN</h2><ul class="rules">${D.note.map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`;
+  document.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{if(b.dataset.b===S.b)return;stop();Object.assign(S,{b:b.dataset.b,id:null,step:0,node:null});$('#m').innerHTML='<div class="card mut">Yaad khul rahi hai…</div>';load(true)});
+  if(!has)return;
+  $('#pl').onclick=()=>S.play?(stop(),draw()):play();$('#pv').onclick=()=>hop(-1);$('#nx').onclick=()=>hop(1);
+  scrub($('#ds'),f=>{const n=vis().length,i=S.days.length-n+Math.max(0,Math.min(n-1,Math.floor(f*n)));if(i!==S.di||S.id){stop();S.di=i;S.id=null;S.step=0;draw()}},k=>{const i=S.di+k;if(S.days[i]){stop();S.di=i;S.id=null;S.step=0;draw()}});
+  scrub($('#ts'),(f,end)=>{const a=dayT(),t=a[Math.max(0,Math.min(a.length-1,Math.floor(f*a.length)))];if(!t)return;if(end)pick(t.i);else if(t.i!==S.id){stop();S.id=t.i;S.step=0;draw()}},hop);
+  $('#mind').onclick=e=>{const b=$('#mind').getBoundingClientRect(),x=(e.clientX-b.left)/b.width*400,y=(e.clientY-b.top)/b.height*296;let m=null,md=18;for(const n of S.M||[]){const p=POS.get(n.id);if(!p)continue;const d=Math.hypot(p.x-x,p.y-y);if(d<md){md=d;m=n.id}}S.node=m===S.node?null:m;drawMind()};
+  proven();
+}
+function scrub(el,fn,key){let on=false;const at=(e,end)=>{const b=el.getBoundingClientRect();fn((e.clientX-b.left)/b.width,end)};
+  el.onpointerdown=e=>{on=true;el.setPointerCapture(e.pointerId);at(e,false)};el.onpointermove=e=>{if(on)at(e,false)};el.onpointerup=e=>{if(on){on=false;at(e,true)}};el.onpointercancel=()=>{on=false};
+  el.onkeydown=e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();key(e.key==='ArrowLeft'?-1:1)}}}
+const vis=()=>S.days.slice(-45);
+
+// ── chalana ──
+function pick(id,go=true){const t=S.T.find(x=>x.i===id);if(!t)return;stop();S.id=id;S.step=0;S.node=null;S.di=S.days.findIndex(x=>x.d===t.d);chart(t);if(go&&!calm)play();else{PR=1;draw()}show()}
+function show(){const c=$('#fc').getBoundingClientRect(),one=innerWidth<940;if(one?c.bottom>innerHeight||c.top<0:c.top<0||c.top>innerHeight-200)(one?$('.bar'):$('#fc')).scrollIntoView({behavior:calm?'auto':'smooth',block:'start'})}
+function hop(k){const a=dayT();if(!a.length)return;const i=a.findIndex(t=>t.i===S.id),j=i<0?(k>0?0:a.length-1):i+k;if(a[j])pick(a[j].i,S.play||S.step===0)}
+function play(){if(!cur()){const a=dayT();if(!a.length)return;S.id=a[0].i;S.step=0;chart(a[0])}else if(S.step>=6)S.step=0;S.play=true;S.t0=performance.now();PR=0;draw();cancelAnimationFrame(S.raf);S.raf=requestAnimationFrame(tick)}
+function stop(){S.play=false;PR=1;cancelAnimationFrame(S.raf)}
+function tick(now){if(!S.play)return;const t=cur();if(!t)return stop();
+  if(S.step===4&&!CH.get(t.s+t.d)?.c&&!CH.get(t.s+t.d)?.err)S.t0=now; // chart aane tak ruko
+  const f=Math.min(1,(now-S.t0)/DUR[S.step]);PR=f;const u=$('.seg .on u');if(u)u.style.width=f*100+'%';if(S.step===4)drawChart();
+  if(f>=1){S.t0=now;PR=0;if(S.step<6)S.step++;else{const a=dayT(),n=a[a.findIndex(x=>x.i===t.i)+1];if(!n){stop();draw();return}S.id=n.i;S.step=0;chart(n)}draw()}
+  S.raf=requestAnimationFrame(tick)}
+async function chart(t){const k=t.s+t.d;if(CH.get(k)?.c||CH.get(k)?.busy)return;CH.set(k,{busy:true});
+  try{const j=await(await fetch(`/api/yaad/c?s=${encodeURIComponent(t.s)}&d=${t.d}`,{cache:'no-store'})).json();if(j.error)throw new Error(j.error);CH.set(k,j)}catch(e){CH.set(k,{err:e.message})}
+  if(cur()?.s===t.s)drawChart()}
+
+function draw(){if(!S.T.length)return;const t=cur();S.at=t?memAt(t,S.step):dayEnd(day());S.M=mind(S.T,S.at,S.D.conds);drawMind();drawDays();drawTrades();drawCard();drawList();
+  $('#pl').innerHTML=S.play?'❚❚':'▶';$('#pl').setAttribute('aria-label',S.play?'Roko':'Chalao');
+  const last=!t&&S.di===S.days.length-1;$('#nw').innerHTML=`<b>${last?'Ab tak':dn(day())+(t?' · '+hm(S.at===t.x?t.x:t.a):'')}</b><span>${asOf(S.T,S.at).length} trade yaad</span>`;
+  const a=dayT(),i=a.findIndex(x=>x.i===S.id);$('#pv').disabled=i===0;$('#nx').disabled=i===a.length-1&&i>=0}
+
+// ── yaad ka jaal: jagah poori yaad se tay, taaki peeche jaane par node hile nahi, sirf gayab ho ──
+const HUB={niyam:[-112,74,70],sector:[-14,84,70],haal:[66,78,76],samay:[132,78,72],oi:[190,86,60]},C0=[244,146];
+function layout(){POS=new Map();const all=mind(S.T,Infinity,S.D.conds);let mx=1;for(const n of all)mx=Math.max(mx,n.n);
+  for(const[c]of CLUSTERS){const[a,hx,hy]=HUB[c],q=a*Math.PI/180,X=C0[0]+Math.cos(q)*hx,Y0=C0[1]+Math.sin(q)*hy,L=all.filter(n=>n.c===c);POS.set('hub:'+c,{x:X,y:Y0,n:L.length});
+    const two=L.length>8,sp=(L.length>5?215:150)*Math.PI/180;L.forEach((n,i)=>{const w=q+(L.length>1?(i/(L.length-1)-.5)*sp:0),d=two?(i%2?47:30):35;
+      POS.set(n.id,{x:Math.max(112,Math.min(392,X+Math.cos(w)*d)),y:Math.max(9,Math.min(287,Y0+Math.sin(w)*d)),r:2.4+5.4*Math.sqrt(n.n/mx),c,mx})})}}
+function drawMind(){if(!POS)layout();const t=cur(),M=new Map(S.M.map(n=>[n.id,n])),sel=t?new Set(keysOf(t,S.D.conds).map(k=>k[1])):null,L=[];
+  for(const[c,nm]of CLUSTERS){const h=POS.get('hub:'+c);if(!h.n)continue;const lit=!sel||[...sel].some(i=>POS.get(i)?.c===c);
+    L.push(`<line class="edge" x1="${C0[0]}" y1="${C0[1]}" x2="${h.x}" y2="${h.y}" stroke="${lit?'#8fa3b0':'#2a3a45'}" stroke-width="1.2" opacity="${lit?.8:.4}"/>`);
+    for(const[id,p]of POS){if(p.c!==c)continue;const n=M.get(id);if(!n)continue;const on=!sel||sel.has(id),col=n.n<Y.minN?GR:n.avg>Y.eps?G:n.avg<-Y.eps?R:'#a9b7c0',r=2.2+5.4*Math.sqrt(n.n/p.mx);
+      L.push(`<line class="edge" x1="${h.x}" y1="${h.y}" x2="${p.x}" y2="${p.y}" stroke="${on&&sel?TX:'#3a4d59'}" stroke-width="${on&&sel?1.3:.8}" opacity="${on?.8:.18}"/><circle class="leaf" cx="${p.x}" cy="${p.y}" r="${r.toFixed(1)}" fill="${col}" opacity="${on?1:.16}" stroke="${S.node===id?CY:on&&sel?TX:'#050a0e'}" stroke-width="${S.node===id?2.4:1.4}"><title>${E(n.l)}: ${n.n} trade, ${rr(n.avg)}</title></circle>`)}
+    L.push(`<circle cx="${h.x}" cy="${h.y}" r="4.2" fill="#c9d6de" opacity="${lit?1:.35}"/><text x="${h.x}" y="${h.y-8}" text-anchor="middle" font-size="8.5" letter-spacing=".8" fill="${lit?TX:MU}">${nm}</text>`)}
+  const ds=t?dayState(S.T,t):null,dr=S.days[S.di]?.r,done=t&&S.step>=5&&fin(t.r),mood=t?done?t.r>0?'khush':'dabaav':S.step>=4?'dekh':S.step===0?'soch':ds.mood:dr>=2?'khush':dr<=-2?'dabaav':'shaant';
+  $('#mind').innerHTML=`<ellipse cx="62" cy="258" rx="54" ry="12" fill="#1b3340" opacity=".75"/>${bot(mood)}${L.join('')}<circle cx="${C0[0]}" cy="${C0[1]}" r="7" fill="${TX}"/>`;
+  const n=S.node&&M.get(S.node);$('#nd').innerHTML=n?`<b>${E(n.l)}</b>: ${n.n} trade · jeet ${n.w}% · ausat <b class="${cl(n.avg)}">${rr(n.avg)}</b>${n.n<Y.minN?' <span class="mut">(12 se kam trade, abhi kuch nahi keh sakte)</span>':''}`
+    :S.node?'<span class="mut">Us waqt tak is cheez ki koi yaad nahi thi.</span>':`<span class="g">●</span> ab tak fayda <span class="rr">●</span> ab tak nuksaan <span style="color:#8796a1">●</span> barabar, ya 12 se kam trade. <span class="mut">Kisi gole par dabao. Bada gola = zyada trade.</span>`}
+const FACE={khush:['KHUSH',G],dabaav:['DABAAV MEIN',R],shaant:['SHAANT',CY],naya:['DIN SHURU',CY],soch:['SOCH RAHA',CY],dekh:['TRADE KHULA',CY]};
+function bot(m){const[l,c]=FACE[m]||FACE.shaant,e=m==='khush'?`<path d="M38 126q6-8 12 0M74 126q6-8 12 0" fill="none" stroke="${c}" stroke-width="4"/>`:m==='dabaav'?`<path d="M38 119l12 5M86 119l-12 5" stroke="${c}" stroke-width="4"/>`:m==='soch'?`<path d="M46 118h8v7h-8zM82 118h8v7h-8z" fill="${c}"/>`:`<path d="M40 117h9v9h-9zM75 117h9v9h-9z" fill="${c}"/>`;
+  return`<g class="bot"><path d="M60 78h4v13h-4z" fill="#8fa3b0"/><path d="M56 70h12v9H56z" fill="${c}"/><path d="M26 91h72v54H26z" fill="#c9d6de"/><path d="M98 91l8-6v54l-8 6z" fill="#8296a2"/><path d="M26 91l8-6h72l-8 6z" fill="#e8f1f5"/><path d="M32 104h60v32H32z" fill="#071017"/>${e}<path d="M36 149h52v50H36z" fill="#1d6f8a"/><path d="M88 149l7-5v50l-7 5z" fill="#144f63"/><path d="M47 178h7v10h-7zM58 170h7v18h-7zM69 160h7v28h-7z" fill="#e8f1f5" opacity=".9"/><path d="M22 151h12v36H22z" fill="#8296a2"/><path d="M${m==='soch'?'97 128h11v34H97z':'97 151h11v36H97z'}" fill="#8296a2"/><path d="M39 201h18v44H39zM67 201h18v44H67z" fill="#2b3b46"/><path d="M37 245h21v9H37zM66 245h21v9H66z" fill="${c}"/></g><text x="62" y="284" text-anchor="middle" font-size="9" letter-spacing="1" fill="${c}">${l}</text>`}
+
+// ── timeline ──
+function rb(x,y,w,h,up){const r=Math.min(3,w/2,h);return up?`M${x} ${y+h}v${-(h-r)}q0 ${-r} ${r} ${-r}h${w-2*r}q${r} 0 ${r} ${r}v${h-r}z`:`M${x} ${y}v${h-r}q0 ${r} ${r} ${r}h${w-2*r}q${r} 0 ${r} ${-r}v${-(h-r)}z`}
+function drawDays(){const el=$('#ds'),W=el.clientWidth||340,H=76,V=vis(),o=S.days.length-V.length,mid=38,sw=W/V.length,w=Math.max(3,Math.min(22,sw-3)),mx=Math.max(1,...V.flatMap(d=>[d.up,-d.dn]));el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const i=S.di-o,cx=(i+.5)*sw;el.innerHTML=V.map((d,k)=>{const x=k*sw+(sw-w)/2,a=k>i?.28:1,u=Math.max(d.up?2:0,d.up/mx*32),v=Math.max(d.dn?2:0,-d.dn/mx*32);return`<g opacity="${a}"><rect x="${k*sw}" y="0" width="${sw}" height="${H}" fill="transparent"><title>${dn(d.d,1)}: net ${rs(d.net)}, ${d.n} trade</title></rect>${u?`<path d="${rb(x,mid-1-u,w,u,true)}" fill="${G}"/>`:''}${v?`<path d="${rb(x,mid+1,w,v,false)}" fill="${R}"/>`:''}</g>`}).join('')+`<line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="#3a4d59"/><line x1="${cx}" x2="${cx}" y1="1" y2="${H-1}" stroke="${TX}" stroke-width="1.5"/><circle cx="${cx}" cy="${mid}" r="5" fill="${TX}" stroke="#050a0e" stroke-width="2"/>`;
+  const d=S.days[S.di];el.setAttribute('aria-valuetext',d.d);$('#dl').innerHTML=`${dn(d.d,1)} · <b class="${cl(d.net)}">${rs(d.net)}</b>`;$('#da').innerHTML=V.length>1?`<span>${dn(V[0].d)}</span><span>${dn(V[V.length-1].d)}</span>`:''}
+function drawTrades(){const el=$('#ts'),a=dayT(),W=el.clientWidth||340,H=64,mid=32,sw=W/a.length,w=Math.max(2,Math.min(20,sw-(sw>5?2:1)));el.setAttribute('viewBox',`0 0 ${W} ${H}`);const si=a.findIndex(t=>t.i===S.id);
+  el.innerHTML=a.map((t,k)=>{const x=k*sw+(sw-w)/2,op=si<0||k===si?1:.42,h=fin(t.r)?Math.max(3,Math.min(3,Math.abs(t.r))/3*27):5,up=t.r>0;return`<path opacity="${op}" d="${fin(t.r)?rb(x,up?mid-1-h:mid+1,w,h,up):rb(x,mid-5,w,10,true)}" fill="${fin(t.r)?up?G:R:'#c9d6de'}"><title>${E(t.s)} ${rr(t.r)}</title></path>`}).join('')+`<line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="#3a4d59"/>`+(si>=0?`<line x1="${(si+.5)*sw}" x2="${(si+.5)*sw}" y1="0" y2="${H}" stroke="${TX}" stroke-width="1.5"/>`:'');
+  const w0=a.filter(t=>t.r>0).length;$('#tlb').textContent=si>=0?`${si+1} / ${a.length}`:`${a.length} trade, ${w0} jeete`;$('#ta').innerHTML=a.length?`<span>${hm(a[0].a)}</span><span>${hm(a[a.length-1].a)}</span>`:''}
+
+// ── faisla card ──
+function drawCard(){const el=$('#fc'),t=cur();
+  if(!t){const d=S.days[S.di],R0=rec(S.T.filter(x=>x.d===d.d&&fin(x.r)));el.innerHTML=`<h2>${dn(d.d,1).toUpperCase()}</h2><div class="net ${cl(d.net)}">${rs(d.net)}</div><div class="kv"><div><small>TRADE</small><b>${d.n}</b></div><div><small>JEETE</small><b>${R0.w}%</b></div><div><small>AUSAT</small><b class="${cl(R0.avg)}">${rr(R0.avg)}</b></div><div><small>KUL</small><b class="${cl(R0.sum)}">${rr(R0.sum)}</b></div></div><p class="mut">▶ dabao to is din ke trade ek-ek karke dobara chalenge. Ya neeche kisi bar / naam par dabao.</p>`;return}
+  const i=S.step,B=[s0,s1,s2,s3,s4,s5,s6][i](t);
+  el.innerHTML=`<div class="th"><b>${E(t.s)}</b><span class="tag ${t.L>0?'up':'dn'}">${t.L>0?'LONG':'SHORT'}</span><span class="mut">${E(t.u)}${t.k?' #'+t.k:''} · ${dn(t.d,1)} · ${hm(t.a)}</span></div><div id="cw"><canvas id="cv" role="img" aria-label="${E(t.s)} ka chart"></canvas><div id="tip"></div></div>
+  <div class="seg">${STEPS.map((s,k)=>`<button class="${k<i?'dn':k===i?'on':''}" data-k="${k}" aria-label="${s}"><i>${k===i?`<u style="width:${S.play?PR*100:100}%"></u>`:''}</i></button>`).join('')}</div><div class="st">${i+1}. ${STEPS[i]}</div>${B}`;
+  el.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{stop();S.step=+b.dataset.k;draw()});
+  const cv=$('#cv');cv.onpointermove=cv.onpointerdown=e=>tip(e);cv.onpointerleave=()=>{HX=null;drawChart()};chart(t);drawChart()}
+const kv=a=>`<div class="kv">${a.filter(Boolean).map(([k,v,c])=>`<div><small>${k}</small><b class="${c||''}">${v}</b></div>`).join('')}</div>`;
+const OI={LB:'Long build-up',SB:'Short build-up',SC:'Short covering',LU:'Long unwinding'};
+function s0(t){if(S.b==='absorb')return`<div class="big">${E(t.s)} mein ${E(t.lv||'level')} ${px(t.lp)} par bada volume aaya aur bhav ruk gaya (absorption).</div>`+kv([['VOLUME AAM SE',fin(t.hv)?t.hv+' guna':'–'],['VOLUME KAB',E(t.ha||'–')],['LEVEL',E(t.lv||'–')+' '+px(t.lp)]]);
+  const v=t.vw?(t.e-t.vw)/t.vw*100:null;return`<div class="big">Market Flow ki ${t.L>0?'BULLISH':'BEARISH'} list mein ${E(t.s)} #${t.k} par aaya.</div>`+kv([['SCORE',fin(t.sc)?t.sc.toFixed(2):'–'],['DIN MEIN CHALA',pc(t.pc),cl(t.pc)],['VWAP SE DOORI',pc(v),cl(v)],['OI',t.bu?E(OI[t.bu]||t.bu)+(fin(t.oi)?' '+pc(t.oi):''):'–']])}
+function s1(t){const d=dayState(S.T,t),m=t.m,o=m?.of,F=[];if(o){if(o.aw)F.push(['absorption saath','g']);if(o.ew)F.push(['ulti side thaki','g']);if(o.dw)F.push(['CVD divergence saath','g']);if(o.aa)F.push(['absorption khilaaf','rr']);if(o.ea)F.push(['apni side thaki','rr']);if(o.da)F.push(['CVD divergence khilaaf','rr'])}
+  const me=!d.n?'Aaj ka pehla nateeja abhi aana baaki tha.':`Aaj ab tak ${d.n} trade band: ${d.w}% jeete, kul <b class="${cl(d.sum)}">${rr(d.sum)}</b>.${d.run>=3?` Lagatar ${d.run} ${d.sg>0?'fayde':'nuksaan'} ke baad.`:''}`;
+  return`<div class="big">${me}</div>`+(S.b==='absorb'?kv([['GAMMA',t.gp==null?'–':t.gp?'Positive':'Negative']]):m?kv([['NIFTY',pc(m.ip),cl(m.ip)],['BULLISH / BEARISH',`${m.nb??'–'} / ${m.nr??'–'}`],[`#${t.k} PAR 30 MIN MEIN`,fin(m.ch)?m.ch+' stock aaye':'–']])+`<div style="margin-top:8px">Order flow: ${o?F.length?F.map(([x,c])=>`<span class="${c}">${x}</span>`).join(', '):'koi nishaan nahi':'<span class="mut">us waqt record nahi tha</span>'}</div>`:'<div class="mut" style="margin-top:8px">Is trade ke waqt market ka haal save nahi hua tha.</div>')}
+const nr=n=>`<td class="wr">${E(n.l)}</td><td>${n.n}</td>`,av=n=>n.n<Y.minN?`<td class="mut">${n.n?rr(n.avg):'–'}</td>`:`<td class="${cl(n.avg)}"><b>${rr(n.avg)}</b></td>`;
+function s2(t){const c=recall(S.T,t,S.D.conds);return`<div class="big">${c.all?`Us waqt tak ${c.all} trade yaad the. Is trade jaisi haalat mein pehle yeh hua tha:`:'Yeh shuruaati trade tha. Us waqt koi yaad nahi thi.'}</div>${c.all?`<table><thead><tr><th>HAALAT</th><th>TRADE</th><th>JEET</th><th>AUSAT</th></tr></thead><tbody>${c.nodes.map(n=>`<tr>${nr(n)}<td>${n.n?n.w+'%':'–'}</td>${av(n)}</tr>`).join('')}</tbody></table>`:''}${c.same.length?`<div style="margin-top:8px">${E(t.s)} ke pichhle trade: ${c.same.map(x=>`${dn(x.d)} ${x.L>0?'long':'short'} <b class="${cl(x.r)}">${rr(x.r)}</b>`).join(' · ')}</div>`:''}<div class="mut" style="margin-top:8px">Faisla niyam se hua; is yaad ne use nahi badla.</div>`}
+function s3(t){const k=Math.abs(t.e-t.p),sp=-k/t.e*100,tp=Math.abs(t.t-t.e)/t.e*100;return`<div class="big">${t.L>0?'Khareedo':'Becho'}: 1 lot (${t.q}) @ ${px(t.e)}</div>`+kv([['STOP',`${px(t.p)} <span class="mut">${pc(sp)}</span>`,'rr'],['TARGET',`${px(t.t)} <span class="mut">${pc(tp)}</span>`,'g'],['RISK',r0(k*t.q)],['TARGET / RISK',(Math.abs(t.t-t.e)/k).toFixed(1)+' guna'],['LOT KI KEEMAT',r0(t.e*t.q)]])}
+const held=t=>fin(t.x)?Math.max(1,Math.round((t.x-t.a)/6e4)):null;
+function s4(t){return fin(t.x)?`<div class="big">Trade ${held(t)} minute khula raha.</div>`+(fin(t.mf)?kv([['SABSE ZYADA SAATH',rr(t.mf),'g'],['SABSE ZYADA ULTA',rr(t.ma),'rr'],['EXIT BHAV',px(t.o)]]):kv([['EXIT BHAV',px(t.o)]])):'<div class="big">Trade abhi khula hai.</div>'}
+function s5(t){return fin(t.r)?`<div class="net ${cl(t.n)}">${rs(t.n)} <span style="font-size:15px">${rr(t.r)}</span></div><div>${E(REASON[t.z]||t.z||'Band')} · ${hm(t.x)} · ${px(t.o)}</div>`+kv([['KHARCHE SE PEHLE',rs(t.g),cl(t.g)],['KHARCHA','−'+r0(t.c)],['HAATH MEIN',rs(t.n),cl(t.n)]]):'<div class="big">Nateeja abhi nahi aaya.</div>'}
+function s6(t){const L=learned(S.T,t,S.D.conds);return`<div class="big">${E(lessonOf(t)).replace(/-(?=\d)/g,'−')}</div>${L.length?`<table><thead><tr><th>YAAD MEIN KYA BADLA</th><th>TRADE</th><th>PEHLE</th><th>BAAD</th></tr></thead><tbody>${L.map(n=>`<tr><td class="wr">${E(n.l)}</td><td>${n.f.n}</td>${av(n.b)}${av(n.f)}</tr>`).join('')}</tbody></table>`:''}<div class="mut" style="margin-top:8px">Ek trade se niyam nahi banta. Halke rang = 12 se kam trade.</div>`}
+
+// ── chart: entry tak hi candles jab tak trade "khula" nahi; aage ka pehle nahi dikhta ──
+let HX=null,GEO=null;
+function drawChart(){const cv=$('#cv'),t=cur();if(!cv||!t)return;const J=CH.get(t.s+t.d),W=cv.clientWidth,H=200,k=Math.min(3,devicePixelRatio||1);if(cv.width!==Math.round(W*k)){cv.width=Math.round(W*k);cv.height=Math.round(H*k)}const x=cv.getContext('2d');x.setTransform(k,0,0,k,0,0);x.clearRect(0,0,W,H);x.font='10px ui-monospace,Menlo,monospace';GEO=null;
+  if(!J?.c){x.fillStyle=MU;x.textAlign='center';x.fillText(J?.err?'Chart nahi mila: '+J.err.slice(0,48):'Chart aa raha hai…',W/2,H/2);x.textAlign='left';$('#tip').textContent='';return}
+  const c=J.c,len=J.len*1e3,t1=t.x||c[c.length-1][0]+len,hd=t1-t.a,a0=Math.max(c[0][0],t.a-Math.max(40*6e4,hd*.5)),b0=Math.min(c[c.length-1][0]+len,t1+Math.max(15*6e4,hd*.15));
+  const cut=S.step<4?t.a:S.step===4?t.a+(t1-t.a)*(S.play?PR:1):b0,tf=J.len===300?3e5:[6e4,18e4,3e5,9e5].find(f=>(b0-a0)/f<=Math.max(40,W/6))||9e5,A=[];
+  for(const z of c){if(z[0]<a0-len||z[0]+len>cut+999)continue;const q=Math.floor(z[0]/tf)*tf,l=A[A.length-1];if(l&&l[0]===q){l[2]=Math.max(l[2],z[2]);l[3]=Math.min(l[3],z[3]);l[4]=z[4]}else A.push([q,z[1],z[2],z[3],z[4]])}
+  let lo=Math.min(t.e,t.p),hi=Math.max(t.e,t.p);for(const z of c)if(z[0]>=a0&&z[0]<b0){lo=Math.min(lo,z[3]);hi=Math.max(hi,z[2])}const far=Math.abs(t.t-t.e)>(hi-lo)*2.2;if(!far){lo=Math.min(lo,t.t);hi=Math.max(hi,t.t)}const pd=(hi-lo)*.07||1;lo-=pd;hi+=pd;
+  const PW=W-58,X=s=>(s-a0)/(b0-a0)*PW,YY=p=>8+(hi-p)/(hi-lo)*(H-26),cw=Math.max(2,Math.min(9,tf/(b0-a0)*PW-1.5));
+  if(S.step>=4){const l=A[A.length-1],p=S.step>4&&fin(t.o)?t.o:l?l[4]:t.e,x1=X(t.a),x2=X(Math.min(cut,t1));x.fillStyle=(p-t.e)*t.L>=0?'rgba(61,255,143,.13)':'rgba(255,46,99,.14)';x.fillRect(x1,Math.min(YY(t.e),YY(p)),x2-x1,Math.abs(YY(p)-YY(t.e)))}
+  const ln=(p,col,n,d)=>{const y=YY(p);x.strokeStyle=col;x.lineWidth=1;x.setLineDash(d||[4,4]);x.beginPath();x.moveTo(0,y);x.lineTo(PW,y);x.stroke();x.setLineDash([]);return[y,col,n,p]},LB=[ln(t.e,CY,'entry',[]),ln(t.p,R,'stop')];if(!far)LB.push(ln(t.t,G,'target'));
+  for(const z of A){const m=X(z[0]+tf/2),up=z[4]>=z[1],col=up?G:R;x.globalAlpha=z[0]>=t1?.45:1;x.strokeStyle=x.fillStyle=col;x.lineWidth=1;x.beginPath();x.moveTo(m,YY(z[2]));x.lineTo(m,YY(z[3]));x.stroke();const y1=YY(Math.max(z[1],z[4])),y2=YY(Math.min(z[1],z[4]));x.fillRect(m-cw/2,y1,cw,Math.max(1,y2-y1))}x.globalAlpha=1;
+  const dot=(s,p,col)=>{x.beginPath();x.arc(X(s),YY(p),4.5,0,7);x.fillStyle=col;x.fill();x.lineWidth=2;x.strokeStyle='#060c10';x.stroke()};if(S.step>=3)dot(t.a,t.e,TX);if(fin(t.o)&&(S.step>4||(S.step===4&&cut>=t1)))dot(t1,t.o,t.r>0?G:R);
+  LB.sort((a,b)=>a[0]-b[0]);let py=-99;x.textAlign='left';for(const[y,col,n,p]of LB){const q=Math.max(y+3,py+20,9);x.fillStyle=col;x.fillText(n,PW+4,q);x.fillStyle=TX;x.fillText(px(p),PW+4,q+10);py=q}
+  x.fillStyle=MU;x.fillText(hm(a0),0,H-3);x.textAlign='right';x.fillText(hm(b0),PW,H-3);const ex=X(t.a);if(ex>44&&ex<PW-44){x.textAlign='center';x.fillText(hm(t.a),ex,H-3)}x.textAlign='left';
+  GEO={A,X,tf,PW};let h=null;if(HX!=null)for(const z of A)if(Math.abs(X(z[0]+tf/2)-HX)<=Math.max(5,cw))h=z;if(h){const m=X(h[0]+tf/2);x.strokeStyle='#6d7f8b';x.lineWidth=1;x.beginPath();x.moveTo(m,4);x.lineTo(m,H-16);x.stroke()}
+  $('#tip').textContent=h?`${hm(h[0])}  O ${px(h[1])}  H ${px(h[2])}  L ${px(h[3])}  C ${px(h[4])}`:`${tf/6e4} min${far?' · target '+px(t.t)+' chart se bahar':''}`}
+function tip(e){const b=$('#cv').getBoundingClientRect();HX=e.clientX-b.left;if(!S.play||S.step!==4)drawChart()}
+
+function drawList(){const a=dayT();$('#lh').textContent=`${dn(day(),1).toUpperCase()} KE ${a.length} TRADE`;
+  $('#tl').innerHTML=`<thead><tr><th>SAMAY</th><th style="text-align:left">STOCK</th><th class="hs">ENTRY</th><th class="hs">EXIT</th><th>KAISE</th><th>NET</th><th>R</th></tr></thead><tbody>${a.map(t=>`<tr data-i="${E(t.i)}" class="${t.i===S.id?'on':''}"><td class="mut">${hm(t.a)}</td><td style="text-align:left"><b>${E(t.s)}</b> <span class="${t.L>0?'g':'rr'}">${t.L>0?'L':'S'}</span></td><td class="hs">${px(t.e)}</td><td class="hs">${px(t.o)}</td><td class="mut">${E(({stop:'stop',target:'target',eod:'15:15',close14:'14:00'})[t.z]||(fin(t.x)?t.z:'khula'))}</td><td class="${cl(t.n)}">${rs(t.n)}</td><td class="${cl(t.r)}">${rr(t.r)}</td></tr>`).join('')}</tbody>`;
+  $('#tl').querySelectorAll('[data-i]').forEach(r=>r.onclick=()=>pick(r.dataset.i))}
+function proven(){const p=S.D.proven,el=$('#pr');if(!p){el.remove();return}const u=x=>x==='R'?'R':' bps';
+  el.innerHTML=`<h2>SAABIT SABAK (research agent)</h2>${p.rows.length?`<ul class="rules" style="color:#b9c6cf">${p.rows.map(x=>`<li><b>${E(x.g)}</b>: "${E(x.d)}" wale ${x.n} trade ka ausat <b class="${cl(x.avg)}">${fin(x.avg)?(x.avg>0?'+':'−')+Math.abs(x.avg)+u(x.u):'–'}</b>, baaki ka ${fin(x.rest)?(x.rest>0?'+':x.rest<0?'−':'')+Math.abs(x.rest)+u(x.u):'–'} <span class="mut">(${x.days} din)</span></li>`).join('')}</ul>`:'<div class="mut">Abhi koi haalat bar paar nahi kar payi.</div>'}<div class="mut" style="margin-top:6px">${p.n} trade par ${p.checked} haalatein jaanchi gayi${p.bar?`; sirf t ${p.bar} paar karne wali yahan aati hain`:''}. Poora hisaab <a href="/research" class="cy">RESEARCH</a> page par.</div>`}
+
+addEventListener('resize',()=>{if(S.T.length&&$('#ds')){drawDays();drawTrades();drawChart()}});
+setInterval(()=>{if(!document.hidden&&!S.play&&S.D&&!S.id&&S.di===S.days.length-1)load(false)},120e3);
+load(true);
+</script></body></html>

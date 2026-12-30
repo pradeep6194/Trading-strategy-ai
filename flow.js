@@ -303,6 +303,7 @@ const SETUPS_PAGE = fs.readFileSync(new URL('./setups.html', import.meta.url));
 const MOVERS_PAGE = fs.readFileSync(new URL('./movers.html', import.meta.url));
 const M40_PAGE = fs.readFileSync(new URL('./m40.html', import.meta.url));
 const CLOSEFADE_PAGE = fs.readFileSync(new URL('./closefade.html', import.meta.url));
+const YAAD_PAGE = fs.readFileSync(new URL('./yaad.html', import.meta.url)), YAAD_CORE = fs.readFileSync(new URL('./yaad_core.js', import.meta.url));
 const M40C = { at: 0, v: null };
 const A1030_PAGE = fs.readFileSync(new URL('./after1030.html', import.meta.url));
 const GAME_PAGE = fs.readFileSync(new URL('./game.html', import.meta.url)), GAME_CORE = fs.readFileSync(new URL('./game_core.js', import.meta.url));
@@ -766,6 +767,36 @@ async function gameChart(s, d) {
   });
 }
 
+// ───────────────────────── /yaad (yaad.js + yaad_core.js): har paper trade ka faisla dobara, us waqt ki yaad ke saath ─────────────────────────
+// Sirf padhta hai (trade tables + ek stock ki ek din ki 1-min candles, 1 Upstox call). Ganit browser mein.
+const YDC = new Map(), Y_IDX = new Set(['NIFTY', 'BANKNIFTY']);
+async function yaadApi(want) {
+  const YM = await import('./yaad.js'), b = YM.BOOKS[want] ? want : 'flow', now = Date.now(), head = { b, books: Object.entries(YM.BOOKS).map(([k, v]) => [k, v.nm]), conds: YM.CONDN, note: YM.NOTE };
+  const c = YDC.get(b); if (c && now - c.at < 60e3) return { ...head, ...c.v };
+  let v = { T: [], proven: null };
+  if (MOCK) { const days = [], M = new Map(); for (let i = 0; days.length < 9 && i < 20; i++) { const d = istDay(now - i * 864e5); if (![0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay())) days.unshift(d); }
+    v = { T: b === 'absorb' ? [] : YM.mockBook(b, days, (d) => { if (!M.has(d)) M.set(d, mockDay(Date.parse(d + 'T15:40:00+05:30'), 9)); return M.get(d); }, SECTOR), proven: { at: new Date(now).toISOString(), checked: 581, bar: 3.76, n: 1094, rows: [{ g: 'Nakli · PICK', d: 'nakli haalat', n: 18, avg: -0.89, rest: -0.04, w: 17, u: 'R', days: 5 }] } }; }
+  else if (SB()) { const [T, L] = await Promise.all([YM.loadBook(sb, b, SECTOR), sb.select('lab_kv', 'select=v&k=eq.agent_lessons').catch(() => [])]); v = { T, proven: YM.provenOf(L?.[0]?.v) }; }
+  YDC.set(b, { at: now, v }); return { ...head, ...v };
+}
+async function yaadChart(s, d) {
+  const bad = (m) => { const e = new Error(m); e.code = 404; return e; };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '') || !/^[A-Z0-9&-]{1,20}$/.test(s)) throw bad('galat stock / din');
+  const today = d === istDay();
+  return ofhGet('yaad|' + s + '|' + d, today ? 60e3 : 24 * 3600e3, async () => {
+    let raw = [], len = 60;
+    if (MOCK) { raw = mockDay(Date.parse(d + 'T15:40:00+05:30'), 9).st.get(s)?.c || []; len = 300; }
+    else if (Y_IDX.has(s)) { // absorption: index future, order flow record se
+      const bars = (today ? null : (await sb.select('of_days', `select=bars:v->bars&s=eq.${s}&d=eq.${d}`))?.[0]?.bars) || (await sb.select('lab_kv', 'select=bars:v->bars&k=eq.of_day_' + s))?.[0]?.bars || [];
+      raw = bars.filter((k) => ist(k[0]).date === d); }
+    else { const x = (await loadUniverse(Date.now())).list.find((u) => u.s === s); if (!x) throw bad(s + ' ab F&O list mein nahi, chart nahi mila');
+      raw = (today ? await bars1m(x.eq) : await hist1(x.eq, d, d)).filter((k) => ist(k[0]).date === d);
+      if (!raw.length) { raw = (await hist5(x.eq, d, d)).filter((k) => ist(k[0]).date === d); len = 300; } }
+    if (!raw.length) throw bad(s + ' ki ' + d + ' ki candles nahi mili');
+    return { s, d, len, c: raw.map((k) => k.slice(0, 5)) };
+  });
+}
+
 export async function handleFlow(req, res) {
   const p = (req.url || '').split('?')[0];
   if (p === '/sw.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(SW_JS); return true; }
@@ -887,6 +918,12 @@ export async function handleFlow(req, res) {
       let rally = null; try { rally = { ...CFM.cfRally(stks, nm), note: CFM.CF_RALLY_NOTE }; try { rally.paper = await cfRallyPaper(S.date, now); } catch (e) { rally.paper = { error: e.message }; } } catch (e) { rally = { error: e.message }; }
       send(req, res, { date: S.date, live, nowMin: nm, at: new Date(live ? (S.tickAt || S.quotedAt || now) : S.quotedAt || now).toISOString(), n: S.st.size, note: CFM.CF_NOTE, lists: CFM.cfLists(stks, nm), score, rally });
     } catch (e) { send(req, res, { error: e.message }, 502); } return true; }
+  if (p === '/yaad') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(YAAD_PAGE); return true; }
+  if (p === '/yaad_core.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); res.end(YAAD_CORE); return true; }
+  if (p === '/api/yaad') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { send(req, res, await yaadApi(q.get('b'))); } catch (e) { send(req, res, { error: e.message }, 502); } return true; }
+  if (p === '/api/yaad/c') { const q = new URLSearchParams((req.url || '').split('?')[1] || '');
+    try { send(req, res, await yaadChart(String(q.get('s') || '').toUpperCase(), q.get('d'))); } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); } return true; }
   if (p === '/m40') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(M40_PAGE); return true; }
   if (p === '/api/m40') { // roz shaam (mvpaper.yml -> m40.js) bani list + pichhli lists ka nateeja, lab_kv 'm40'
     try { const M4 = await import('./m40.js'); let v = M40C.v;

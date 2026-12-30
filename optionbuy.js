@@ -58,7 +58,7 @@ async function prep() {
   // 5 prior sessions of 1m candles (underlying + futures) for 5m/15m structure; today's candles are fetched every tick
   for (const m of S.meta.values()) { const h = await upstox.minutes(m.key, 1, 6); m.hist1m = (h || []).filter((x) => ist(x.t).date < ist(nowMs()).date); if (m.futKey) { const hf = await upstox.minutes(m.futKey, 1, 6); m.histFut1m = (hf || []).filter((x) => ist(x.t).date < ist(nowMs()).date); } }
   // IV history (stocks need own history; indices use India VIX history)
-  const rows = await db.select('ob_iv_hist', 'select=sym,d,atm_iv&order=d.desc&limit=4000').catch(() => []); for (const r of rows) S.meta.get(r.sym)?.ivHist.push(+r.atm_iv);
+  const rows = await db.all('ob_iv_hist', 'select=sym,d,atm_iv&order=d.desc,sym.asc', 4000).catch(() => []); for (const r of rows) S.meta.get(r.sym)?.ivHist.push(+r.atm_iv);
   if (MODE === 'live') for (const m of S.meta.values()) if (m.kind === 'stock') { m.fund = await fundamentals(m.sym); await sleep(150); }
   log('prep done: symbols', [...S.meta.keys()].join(','), 'fut keys', [...S.meta.values()].filter((m) => m.futKey).length, 'disabled', [...S.disabled].join(',') || '-');
 }
@@ -233,7 +233,7 @@ export function buildReport(trades, nStrategies = Object.keys(STRATEGIES).length
   return { at: new Date().toISOString(), n: trades.length, all: statsOf(trades.map((x) => +x.net)), strategies, factors, syms, update: dis };
 }
 async function report() {
-  const rows = await db.select('ob_trades', 'select=strategy,sym,net,reason,closed_at,dir,factors,extra&status=eq.closed&order=closed_at.asc&limit=5000').catch(() => []); const rep = buildReport(rows);
+  const rows = await db.all('ob_trades', 'select=strategy,sym,net,reason,closed_at,dir,factors,extra&status=eq.closed&order=closed_at.asc,id.asc').catch(() => []); const rep = buildReport(rows);
   await db.kvSet('ob_report', rep); // losing strategy band NAHI hoti (ob_disabled sirf manual switch hai); rep.update = jinhe update chahiye log('report', rep.n, 'closed trades;', Object.entries(rep.strategies).map(([k, v]) => `${k} n${v.n} avg ₹${f2(v.avg, 0)} t${f2(v.t)} ${v.verdict}`).join(' | ') || 'no trades yet');
   await db.del('ob_signals', `ts=lt.${new Date(Date.now() - 14 * 86400000).toISOString()}`).catch(() => {}); return rep;
 }

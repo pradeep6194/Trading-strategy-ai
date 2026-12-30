@@ -355,7 +355,7 @@ export async function syncCard(sb, extra = {}) {
   const bt = (await sb.select('lab_kv', 'select=v&k=eq.lvl_backtest').catch(() => []))?.[0]?.v, cv = (await sb.select('lab_kv', 'select=v&k=eq.lvl_conv').catch(() => []))?.[0]?.v;
   for (const S of LV_STRATS) {
     const k = cv?.by?.[S.st], cvTxt = k ? ` · conviction ${k.on ? 'ON' : 'OFF'} (${cv.nDays} din trial: ${k.conv.all.n} trades ₹${Math.round(k.conv.all.net).toLocaleString('en-IN')}${k.on ? '' : `, ${CONV_MIN_TRADES} se kam`})` : '';
-    const P = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.closed&select=d,s,net,gross,cost,pts,r,entry_at&order=entry_at.asc`).catch(() => [])) || []).map(fromRow);
+    const P = ((await sb.all('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.closed&select=d,s,net,gross,cost,pts,r,entry_at&order=entry_at.asc,id.asc`).catch(() => [])) || []).map(fromRow);
     const open = ((await sb.select('lvl_trades', `src=eq.paper&strat=eq.${S.st}&status=eq.open&select=id`).catch(() => [])) || []).length, sm = summary(P), b = bt?.by?.[S.st];
     await sb.upsert('lab_strategies', [{ id: S.id, name: S.name, stage: 'paper', hypothesis: S.hyp, params: { manual: true, rules: S.rules, ins: LV_INS.map((z) => z.s), conv: k ? { on: k.on, n: k.conv.all.n, net: k.conv.all.net, baseN: k.base.all.n, baseNet: k.base.all.net } : null },
       verdict: `PAPER ONLY · discovery engine ke tests paas NAHI kiye (seedha Active, aapke kehne par) · ${sm.all.n} paper trades${b ? ` · backtest ${bt.nDays || b.days} din (${b.all.n} trades): ₹${Math.round(b.all.net).toLocaleString('en-IN')}` : ''}${cvTxt}`,
@@ -369,7 +369,7 @@ async function live() {
   if (dow === 0 || dow === 6) { log('weekend, band'); return; }
   const prev = (await sb.select('lab_kv', 'select=v&k=eq.lvl_paper').catch(() => []))?.[0]?.v;
   const liveFrom = prev?.d === today && prev.liveFrom ? prev.liveFrom : Math.max(now(), at('09:15'));
-  const old = ((await sb.select('lvl_trades', 'src=eq.paper&select=*&order=entry_at.asc').catch((e) => (log('lvl_trades', e.message), []))) || []);
+  const old = ((await sb.all('lvl_trades', 'src=eq.paper&select=*&order=entry_at.asc,id.asc').catch((e) => (log('lvl_trades', e.message), []))) || []);
   const stale = old.filter((t) => t.status === 'open' && t.d !== today); if (stale.length) await sb.upsert('lvl_trades', stale.map((t) => ({ ...t, status: 'void', reason: 'no_exit_data', updated_at: new Date().toISOString() })), 'id');
   const publish = (v) => sb.upsert('lab_kv', [{ k: 'lvl_paper', v, updated_at: new Date().toISOString() }], 'k').catch((e) => log('report fail', e.message));
   const CH = await import('./convhist.js'), cvk = (await sb.select('lab_kv', 'select=v&k=eq.lvl_conv').catch(() => []))?.[0]?.v;
