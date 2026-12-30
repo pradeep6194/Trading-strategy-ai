@@ -69,6 +69,29 @@ th.r,td.r{text-align:right}
 .wx{color:var(--mut);padding:0 2px}.wx:hover{color:var(--dn)}
 .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--mut);margin-right:4px;vertical-align:1px}.dot.on{background:var(--up)}
 @media(max-width:700px){.fkeys{display:none}}
+/* stock view (security page) */
+.sv{position:fixed;inset:0;z-index:40;background:var(--bg);display:none;flex-direction:column}.sv.on{display:flex}
+.svt{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--ln);background:var(--pn)}
+.svt .bk{font-size:16px;padding:2px 8px;border:1px solid var(--ln);border-radius:4px}
+.svt .sy{font-size:16px;font-weight:800;letter-spacing:.08em}.svt .nm{color:var(--mut);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.svn{display:flex;gap:4px;overflow-x:auto;padding:6px 12px;border-bottom:1px solid var(--ln);scrollbar-width:none}.svn::-webkit-scrollbar{display:none}
+.svn button{font-size:10px;letter-spacing:.08em;padding:3px 8px;border:1px solid var(--ln);border-radius:3px;color:var(--mut);white-space:nowrap}.svn button:hover{color:var(--tx)}
+.svb{flex:1;overflow:auto;padding:8px;display:grid;gap:8px;grid-template-columns:repeat(12,1fr);align-content:start;max-width:1700px;width:100%;margin:0 auto}
+.svb .pn{scroll-margin-top:8px}
+#v1{grid-column:span 12}#v2{grid-column:span 8}#v3{grid-column:span 4}#v4{grid-column:span 5}#v5{grid-column:span 3}#v6{grid-column:span 4}#v7{grid-column:span 6}#v8{grid-column:span 6}
+@media(max-width:1100px){.svb{grid-template-columns:1fr 1fr}#v1,#v2{grid-column:span 2}#v3,#v4,#v5,#v6,#v7,#v8{grid-column:span 1}}
+@media(max-width:700px){.svb{grid-template-columns:1fr;padding:6px}#v1,#v2,#v3,#v4,#v5,#v6,#v7,#v8{grid-column:auto}}
+.hero{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}.hero .px{font-size:26px;font-weight:800}.hero .ch{font-size:14px;font-weight:700}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.tag{font-size:10px;padding:1px 6px;border-radius:3px;border:1px solid var(--ln);color:var(--mut)}
+.st{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:8px}.st div{background:var(--pn2);border:1px solid var(--ln);border-radius:3px;padding:4px 6px;min-width:0}
+.st small{display:block;font-size:9px;color:var(--mut);letter-spacing:.06em;white-space:nowrap}.st b{font-size:12.5px;white-space:nowrap}
+@media(max-width:1100px){.st{grid-template-columns:repeat(4,1fr)}}@media(max-width:700px){.st{grid-template-columns:repeat(3,1fr)}.hero .px{font-size:22px}}
+.rng{position:relative;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--dn),#556,var(--up));margin:16px 0 4px}.rng i{position:absolute;top:-4px;width:3px;height:14px;background:var(--tx);border-radius:1px}
+.rngl{display:flex;justify-content:space-between;font-size:10px;color:var(--mut)}
+.sv svg.ch2{width:100%;height:300px;display:block}@media(max-width:700px){.sv svg.ch2{height:240px}}
+.oc td,.oc th{padding:3px 3px;font-size:10.5px}.oc .atm td{background:rgba(76,201,240,.1)}.oc .k{text-align:center;font-weight:700;color:var(--am)}
+.oib{display:inline-block;height:4px;vertical-align:middle;border-radius:1px;opacity:.6}
+.lvl td{padding:3px 4px}
 </style><script src="/jv.js" defer></script></head><body>
 <div class="top">
   <div class="bar">
@@ -90,10 +113,13 @@ th.r,td.r{text-align:right}
   <section class="pn" id="p7"><div class="ph"><span class="k">7</span><h2>NEWS</h2><span class="x"><span class="seg" id="nseg"><button data-f="head">KHABAR</button><button data-f="fo">F&amp;O FILINGS</button><button data-f="all">SAB FILINGS</button></span></span></div><div class="pb" id="b7"><span class="mut">Load ho raha hai…</span></div></section>
 </main>
 <nav class="fkeys" aria-label="Panels"><button data-p="1"><b>1</b>CHART</button><button data-p="2"><b>2</b>WATCH</button><button data-p="3"><b>3</b>PICKS</button><button data-p="4"><b>4</b>BREADTH</button><button data-p="5"><b>5</b>PAPER</button><button data-p="6"><b>6</b>MOVERS</button><button data-p="7"><b>7</b>NEWS</button><button data-h="1"><b>/</b>COMMAND</button><button data-h="2"><b>?</b>HELP</button></nav>
+<div class="sv" id="sv" role="dialog" aria-label="Stock page"><div class="svt"><button class="bk" id="svx" aria-label="Wapas">‹</button><div style="min-width:0"><div class="sy" id="svs"></div><div class="nm" id="svm"></div></div><span class="x mut" style="margin-left:auto;font-size:10px" id="svu"></span></div>
+<div class="svn" id="svn"><button data-v="1">BHAV</button><button data-v="2">CHART</button><button data-v="3">OPTIONS</button><button data-v="4">LEVELS</button><button data-v="5">SAATHI</button><button data-v="6">MERI STRATEGIES</button><button data-v="7">PAPER TRADES</button><button data-v="8">KHABAR</button></div>
+<div class="svb" id="svb"></div></div>
 <div class="help" id="help"><div><h3>NABZ · KEYS</h3><table>
-<tr><td>/</td><td>Command box par jao</td></tr><tr><td>TCS ⏎</td><td>TCS ka chart (koi bhi F&amp;O stock ya NIFTY, BANKNIFTY, SENSEX, FINNIFTY, VIX)</td></tr>
+<tr><td>/</td><td>Command box par jao</td></tr><tr><td>TCS ⏎</td><td>TCS ka poora stock page (koi bhi F&amp;O stock). NIFTY, BANKNIFTY, SENSEX, FINNIFTY, VIX = chart</td></tr><tr><td>Tap</td><td>Kisi bhi stock par tap = uska poora page. Wapas = ‹ ya phone ka back</td></tr>
 <tr><td>+TCS / -TCS</td><td>Watchlist mein jodo / hatao</td></tr><tr><td>1 – 7</td><td>Panel par jao</td></tr><tr><td>[ / ]</td><td>Pichhla / agla index chart</td></tr>
-<tr><td>R</td><td>Sab abhi taaza karo</td></tr><tr><td>Esc</td><td>Band karo</td></tr></table>
+<tr><td>R</td><td>Sab abhi taaza karo</td></tr><tr><td>Esc</td><td>Stock page / help band karo</td></tr></table>
 <p class="note">Sirf jaankari. Yahan se koi order nahi jaata aur koi paper record nahi badalta. Phone par panel ke naam par tap karke use chhota/bada karo.</p></div></div>
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -163,9 +189,9 @@ function watch(){const m=M(),el=$('#b2'),d=D.mkt;$('#wn').textContent=W.length+'
  if(!m.size){el.innerHTML=`<div class="mut">Stocks load ho rahe hain${d&&d.total?` (${d.done||0}/${d.total})`:''}…</div>`;return}
  el.innerHTML=`<table><thead><tr><th>SYMBOL</th><th class="r">LTP</th><th class="r">CHG%</th><th>OI</th>${edit?'<th></th>':''}</tr></thead><tbody>${W.map(s=>{const r=m.get(s);const p=prevL.get(s),fl=r&&p!=null&&r[1]!==p?(r[1]>p?'flu':'fld'):'';
   return `<tr class="tap ${fl}" data-s="${E(s)}"><td class="b">${E(s)}${r?`<div class="mut" style="font-size:9.5px">${E(r[4])}</div>`:''}</td><td class="r num">${r?nf(r[1]):`<span class="mut">${d.phase==='ready'?'F&amp;O list mein nahi':'load ho raha…'}</span>`}</td><td class="r num ${r?sg(r[2]):''}">${r?pc(r[2]):''}</td><td>${r&&r[3]?`<span class="bu ${r[3]}">${r[3]}</span>`:''}</td>${edit?`<td class="r"><button class="wx" data-x="${E(s)}" title="Hatao">✕</button></td>`:''}</tr>`}).join('')}</tbody></table>
- <div class="note">${edit?'✕ dabakar hatao. Jodne ke liye command box mein +SYMBOL likho.':'Tap = chart. +TCS / -TCS se badlo.'} OI: LB long build-up, SB short build-up, SC short covering, LU long unwinding (future).${d&&d.at?' · '+hm(d.at):''}</div>`;
+ <div class="note">${edit?'✕ dabakar hatao. Jodne ke liye command box mein +SYMBOL likho.':'Tap = poora stock page. +TCS / -TCS se badlo.'} OI: LB long build-up, SB short build-up, SC short covering, LU long unwinding (future).${d&&d.at?' · '+hm(d.at):''}</div>`;
  for(const s of W){const r=m.get(s);if(r)prevL.set(s,r[1])}}
-$('#b2').addEventListener('click',e=>{const x=e.target.closest('[data-x]');if(x){W=W.filter(s=>s!==x.dataset.x);saveW();watch();return}const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
+$('#b2').addEventListener('click',e=>{const x=e.target.closest('[data-x]');if(x){W=W.filter(s=>s!==x.dataset.x);saveW();watch();return}const t=e.target.closest('tr[data-s]');if(t)openStock(t.dataset.s)});
 $('#wed').addEventListener('click',()=>{edit=!edit;watch()});
 function heat(v){const a=Math.min(1,Math.abs(v||0)/2.5);return v>=0?`background:rgba(47,227,154,${.08+a*.42})`:`background:rgba(255,84,112,${.08+a*.42})`}
 function breadth(){const d=D.mkt,el=$('#b4');if(!d)return;if(d.error){el.innerHTML=`<div class="err">${E(d.error)}</div>`;return}
@@ -178,7 +204,7 @@ function breadth(){const d=D.mkt,el=$('#b4');if(!d)return;if(d.error){el.innerHT
 function movers(){const d=D.mkt,el=$('#b6');if(!d||!d.n){if(d&&d.error)el.innerHTML=`<div class="err">${E(d.error)}</div>`;return}
  const T=(a)=>`<table><tbody>${a.map(x=>`<tr class="tap" data-s="${E(x.s)}"><td class="b">${E(x.s)}</td><td class="r num">${nf(x.ltp)}</td><td class="r num ${sg(x.pct)}">${pc(x.pct)}</td><td>${x.b?`<span class="bu ${x.b}">${x.b}</span>`:''}</td></tr>`).join('')}</tbody></table>`;
  $('#x6').textContent=d.at?hm(d.at):'';el.innerHTML=`<div class="two"><div><div class="sub up">▲ SABSE ZYADA BADHE</div>${T(d.gain||[])}</div><div><div class="sub dn">▼ SABSE ZYADA GIRE</div>${T(d.lose||[])}</div></div>`}
-$('#b6').addEventListener('click',e=>{const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
+$('#b6').addEventListener('click',e=>{const t=e.target.closest('tr[data-s]');if(t)openStock(t.dataset.s)});
 // ── 3: close fade picks ──
 poll('cf',async()=>{const p=ist();if(open&&p.min<830&&D.cf&&!D.cf.error&&!D.cf.loading){return}D.cf=await J('/api/closefade');picks();if(D.cf.loading||D.cf.error)return 10e3},60e3,600e3);
 function picks(){const d=D.cf,el=$('#b3');if(!d)return;if(d.error){el.innerHTML=`<div class="err">Close fade list nahi aayi: ${E(d.error)}</div>`;return}
@@ -196,7 +222,7 @@ function picks(){const d=D.cf,el=$('#b3');if(!d)return;if(d.error){el.innerHTML=
   if(PP)h+=`<div class="note">Paper ne ${E(PP.d)} ko chune: <b class="ac">${(PP.picks||[]).map(x=>E(x.s)).join(', ')}</b>${PP.net!=null?` · net <span class="${sg(PP.net)}">${rs(PP.net)}</span>`:''}</div>`;
   const pv=RA.paper&&RA.paper.prev;if(pv)h+=`<div class="note">Pichhla ${E(pv.d)}: ${(pv.picks||[]).map(E).join(', ')} → <span class="${sg(pv.net)} b">${rs(pv.net)}</span></div>`}
  el.innerHTML=h+`<div class="note">Sirf jaankari. Poori list, rules aur news ki ginti Close fade page par.</div>`}
-$('#b3').addEventListener('click',e=>{const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
+$('#b3').addEventListener('click',e=>{const t=e.target.closest('tr[data-s]');if(t)openStock(t.dataset.s)});
 // ── 5: paper strategies ──
 poll('sum',async()=>{D.sum=await J('/api/summary');paper()},120e3,600e3);
 function paper(){const d=D.sum,el=$('#b5');if(!d)return;if(d.error){el.innerHTML=`<div class="err">${E(d.error)}</div>`;return}
@@ -216,7 +242,7 @@ function news(){const d=D.news,el=$('#b7');if(!d)return;if(d.error){el.innerHTML
  const R=(N.rows||[]).filter(r=>f==='all'||r.fo);
  el.innerHTML=(R.map(r=>`<div class="nw"><span class="t num">${E(String(r.t).slice(11,16))}</span><div><span class="s${r.fo?' fo':''}" ${r.fo?`data-s="${E(r.s)}"`:''}>${E(r.s)}</span> <span class="c">${E(r.cat)}</span><div class="x">${E(r.txt)}</div></div></div>`).join('')||'<div class="mut">Abhi koi khaas filing nahi.</div>')+
  `<div class="note">NSE corporate filings, ${E(N.from||'')} 3:30 PM se ab tak, routine (analyst meet, trading window, newspaper waghera) chhod kar. Stock par tap = chart. ${N.stale?'<span class="am">Naya nahi aaya, purana dikha rahe hain.</span> ':''}${d.at?'Li: '+hm(d.at):''}</div>`}
-$('#b7').addEventListener('click',e=>{const t=e.target.closest('span[data-s]');if(t)setSym(t.dataset.s)});
+$('#b7').addEventListener('click',e=>{const t=e.target.closest('span[data-s]');if(t)openStock(t.dataset.s)});
 function nseg(f=nf7){document.querySelectorAll('#nseg button').forEach(b=>b.classList.toggle('on',b.dataset.f===f))}
 $('#nseg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;nf7=b.dataset.f;LS.nabzN=nf7;nseg();news()});
 // ── command box + keys ──
@@ -225,10 +251,10 @@ function cmd(v){v=String(v||'').trim().toUpperCase();if(!v)return;
  if(v==='?'||v==='HELP'){$('#help').classList.add('on');return}
  if(/^[1-7]$/.test(v)){go(v);return}
  const m=v.match(/^([+-])\s*([A-Z0-9&-]{1,20})$/);if(m){if(m[1]==='+'){if(!W.includes(m[2]))W.unshift(m[2])}else W=W.filter(s=>s!==m[2]);saveW();watch();go(2);return}
- const s=v.replace(/\s+/g,''),al={BNF:'BANKNIFTY',BANK:'BANKNIFTY',NIFTY50:'NIFTY',FIN:'FINNIFTY',INDIAVIX:'VIX',BSE:'SENSEX'};setSym(al[s]||s);go(1)}
+ const s=v.replace(/\s+/g,''),al={BNF:'BANKNIFTY',BANK:'BANKNIFTY',NIFTY50:'NIFTY',FIN:'FINNIFTY',INDIAVIX:'VIX',BSE:'SENSEX'};const z=al[s]||s;if(IDX.includes(z)){setSym(z);go(1)}else{setSym(z);openStock(z)}}
 $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){cmd(e.target.value);e.target.value='';e.target.blur()}else if(e.key==='Escape')e.target.blur()});
 document.addEventListener('keydown',e=>{const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||e.ctrlKey||e.metaKey||e.altKey)return;
- if(e.key==='/'){e.preventDefault();$('#q').focus();return}if(e.key==='?'){$('#help').classList.toggle('on');return}if(e.key==='Escape'){$('#help').classList.remove('on');return}
+ if(SVS.s&&e.key!=='Escape')return;if(e.key==='/'){e.preventDefault();$('#q').focus();return}if(e.key==='?'){$('#help').classList.toggle('on');return}if(e.key==='Escape'){if($('#help').classList.contains('on'))$('#help').classList.remove('on');else if(SVS.s){history.replaceState(null,'',location.pathname+location.search);hideStock()}return}if(SVS.s)return;
  if(/^[1-7]$/.test(e.key)){go(e.key);return}if(e.key==='r'||e.key==='R'){runAll(true);return}
  if(e.key==='['||e.key===']'){const i=IDX.indexOf(sym),j=i<0?0:(i+(e.key===']'?1:-1)+IDX.length)%IDX.length;setSym(IDX[j])}});
 $('#help').addEventListener('click',e=>{if(e.target.id==='help')e.currentTarget.classList.remove('on')});
@@ -237,5 +263,96 @@ document.querySelector('.fkeys').addEventListener('click',e=>{const b=e.target.c
 let SHUT;try{SHUT=JSON.parse(LS.nabzShut||'[]')}catch{SHUT=[]}
 for(const id of SHUT)$('#'+id)?.classList.add('shut');
 document.querySelectorAll('.ph').forEach(h=>h.addEventListener('click',e=>{if(innerWidth>700||e.target.closest('button,a'))return;const p=h.parentElement;p.classList.toggle('shut');SHUT=[...document.querySelectorAll('.pn.shut')].map(x=>x.id);LS.nabzShut=JSON.stringify(SHUT)}));
-cseg();nseg();runAll(true);
+
+// ── stock page: kisi bhi stock par tap -> poora page (bhav, chart, options, levels, saathi, strategies, khabrein) ──
+const SVS={s:null,d:null,f:null,tab:'d',t:0};
+function openStock(s){s=String(s||'').toUpperCase().trim();if(!s)return;if(IDX.includes(s)){setSym(s);go(1);return}if(location.hash!=='#s/'+s)location.hash='#s/'+encodeURIComponent(s);else showStock(s)}
+function closeStock(){if(location.hash.startsWith('#s/'))history.length>1?history.back():(location.hash='');else hideStock()}
+function hideStock(){$('#sv').classList.remove('on');document.body.style.overflow='';SVS.s=null}
+function routeHash(){const m=location.hash.match(/^#s\/(.+)$/);if(m)showStock(decodeURIComponent(m[1]).toUpperCase());else hideStock()}
+addEventListener('hashchange',routeHash);
+async function showStock(s){const fresh=SVS.s!==s;SVS.s=s;$('#sv').classList.add('on');document.body.style.overflow='hidden';$('#svs').textContent=s;
+ if(fresh){SVS.d=null;SVS.f=null;$('#svm').textContent='';$('#svb').innerHTML=`<section class="pn" id="v1"><div class="pb mut">${E(s)} ka page load ho raha hai…</div></section>`;$('#svb').scrollTop=0}
+ await loadStock(s)}
+async function loadStock(s){SVS.t=Date.now();const [d,f]=await Promise.all([J('/api/deck/s/'+encodeURIComponent(s)),J('/api/flow/s/'+encodeURIComponent(s)).catch(()=>null)]);if(SVS.s!==s)return;SVS.d=d;SVS.f=f&&!f.error?f:null;renderStock()}
+setInterval(()=>{if(SVS.s&&!document.hidden&&open&&Date.now()-SVS.t>30e3)loadStock(SVS.s)},5e3);
+const big=v=>v==null||!isFinite(v)?'–':Math.abs(v)>=1e7?nf(v/1e7,2)+' Cr':Math.abs(v)>=1e5?nf(v/1e5,2)+' L':Number(v).toLocaleString('en-IN');
+const pn=(id,k,t,x,b)=>`<section class="pn" id="${id}"><div class="ph"><span class="k">${k}</span><h2>${t}</h2><span class="x">${x||''}</span></div><div class="pb">${b}</div></section>`;
+function renderStock(){const d=SVS.d,f=SVS.f,el=$('#svb');if(!d)return;if(d.error){el.innerHTML=pn('v1','!','STOCK','',`<div class="err">${E(d.error)}</div>`);return}
+ const q=d.quote&&!d.quote.error?d.quote:{},eq=q.eq||{},fu=q.fut||{},fl=d.flow||{},st=d.stats||{},L=eq.ltp??fl.ltp,prev=eq.prev??(fl.chg!=null&&L!=null?L-fl.chg:null),ch=prev?L-prev:fl.chg,chp=prev?ch/prev*100:fl.pct;
+ $('#svm').textContent=[d.nm,d.sec].filter(Boolean).join(' · ');$('#svu').textContent=(d.live?'● LIVE ':'')+hm(d.at);
+ const basis=fu.ltp&&L?fu.ltp-L:null,oiP=fu.oi&&fu.poi?(fu.oi/fu.poi-1)*100:fl.oiP,vx=st.avgVol20&&eq.vol?eq.vol/st.avgVol20:null;
+ const cf=cfOf(d.s),tg=[fl.b?`<span class="bu ${fl.b}">${{LB:'LONG BUILD-UP',SB:'SHORT BUILD-UP',SC:'SHORT COVERING',LU:'LONG UNWINDING'}[fl.b]}</span>`:'',fl.rk?`<span class="tag">Flow rank #${fl.rk} · ${fl.sd==='b'?'<span class="up">bull</span>':'<span class="dn">bear</span>'} side${fl.rule?' · '+E(fl.rule):''}</span>`:'',...cf.map(x=>`<span class="tag am">${E(x)}</span>`),W.includes(d.s)?'<span class="tag ac">Watchlist mein</span>':''].join('');
+ const S=(k,v,c='')=>`<div><small>${k}</small><b class="num ${c}">${v}</b></div>`;
+ const v1=`<div class="hero"><span class="px num ${sg(ch)}">${nf(L)}</span><span class="ch num ${sg(ch)}">${ch==null?'':(ch>0?'+':'')+nf(ch)} (${pc(chp)})</span><span class="mut">${E(d.date||'')}</span></div><div class="tags">${tg}</div>
+ <div class="st">${S('OPEN',nf(eq.o))}${S('HIGH',nf(eq.h??fl.hi),'up')}${S('LOW',nf(eq.l??fl.lo),'dn')}${S('PREV CLOSE',nf(prev))}${S('VWAP',nf(eq.vwap??fl.vw))}${S('VOLUME',big(eq.vol)+(vx?` <span class="${vx>=1.5?'am':'mut'}">${nf(vx,1)}x</span>`:''))}
+ ${S('FUT LTP',nf(fu.ltp))}${S('BASIS',basis==null?'–':(basis>0?'+':'')+nf(basis)+' ('+nf(basis/L*100)+'%)',sg(basis))}${S('FUT OI',big(fu.oi))}${S('OI CHG',pc(oiP),sg(oiP))}${S('LOT',d.lot??'–')}${S('1 LOT',d.lot&&(fu.ltp||L)?rs(d.lot*(fu.ltp||L)):'–')}
+ ${S('5 DIN',pc(st.ch5),sg(st.ch5))}${S('1 MAHINA',pc(st.ch21),sg(st.ch21))}${S('3 MAHINE',pc(st.ch63),sg(st.ch63))}${S('1 SAAL',pc(st.ch250),sg(st.ch250))}${S('SMA 50',nf(st.sma50),L>st.sma50?'up':'dn')}${S('SMA 200',nf(st.sma200),L>st.sma200?'up':'dn')}</div>
+ ${st.hi52?`<div class="rng"><i style="left:calc(${Math.max(0,Math.min(100,st.pos52))}% - 1px)"></i></div><div class="rngl"><span>52W LOW ${nf(st.lo52)}</span><span>${st.pos52}% upar</span><span>52W HIGH ${nf(st.hi52)}</span></div>`:''}
+ ${q.error?`<div class="note err">Live bhav: ${E(q.error)}</div>`:''}`;
+ const v2=`<div id="svc"></div><div class="note" id="svcn"></div>`;
+ el.innerHTML=pn('v1','1','BHAV','',v1)+pn('v2','2','CHART',`<span class="seg" id="svseg"><button data-t="d" class="${SVS.tab==='d'?'on':''}">AAJ 5 MIN</button><button data-t="y" class="${SVS.tab==='y'?'on':''}">1 SAAL</button></span>`,v2)
+  +pn('v3','3','OPTION CHAIN',d.oc&&d.oc.expiry?E(d.oc.expiry):'',ocHtml(d.oc))+pn('v4','4','KEY LEVELS','',lvHtml2(f,L))+pn('v5','5','SECTOR KE SAATHI',E(d.sec||''),peersHtml(d,chp))
+  +pn('v6','6','MERI STRATEGIES MEIN','',myHtml(d))+pn('v7','7','PAPER TRADES',d.trades&&d.trades.n!=null?`${d.trades.n} trade`:'',trHtml(d.trades))+pn('v8','8','KHABAR','',nwHtml(d.news));
+ svChart()}
+function cfOf(s){const o=[],c=D.cf;if(!c||c.error)return o;const SC=c.score;if(SC&&SC.rows){const r=SC.rows.find(x=>x.s===s);if(r){const NW=SC.news&&SC.news.ok,k=NW?r.nrk:r.srk,top=NW?r.ntop:r.top;o.push(`Close fade score #${k}${top?' (top '+SC.k+')':''}`)}}
+ const RA=c.rally;if(RA&&RA.rows){const r=RA.rows.find(x=>x.s===s);if(r)o.push(`Rally cf15 #${r.rk}`);if(RA.paper&&RA.paper.cur&&(RA.paper.cur.picks||[]).some(x=>x.s===s))o.push('Paper ne aaj chuna')}return o}
+function ocHtml(o){if(!o)return'<div class="mut">Option chain nahi aaya.</div>';if(o.error)return`<div class="err">${E(o.error)}</div>`;
+ const mx=Math.max(1,...o.near.flatMap(r=>[r.ce?.oi||0,r.pe?.oi||0])),bar=(v,c)=>`<span class="oib" style="width:${Math.round((v||0)/mx*40)}px;background:${c}"></span>`;
+ return `<div class="kv"><div><small>PCR (OI)</small><b class="${o.pcr>1?'up':o.pcr<0.7?'dn':''}">${nf(o.pcr)}</b></div><div><small>MAX PAIN</small><b>${nf(o.maxPain,0)}</b></div><div><small>ATM IV</small><b>${o.iv==null?'–':nf(o.iv,1)+'%'}</b></div><div><small>ATM STRADDLE</small><b>${nf(o.straddle)}</b></div></div>
+ <div class="mut" style="margin-bottom:4px">Call OI ki deewar (rukawat): <b class="dn">${(o.callWalls||[]).map(w=>nf(w.k,0)).join(', ')||'–'}</b> · Put OI ki deewar (sahara): <b class="up">${(o.putWalls||[]).map(w=>nf(w.k,0)).join(', ')||'–'}</b></div>
+ <table class="oc"><thead><tr><th class="r">CALL OI</th><th class="r">CALL</th><th style="text-align:center">STRIKE</th><th>PUT</th><th>PUT OI</th></tr></thead><tbody>${o.near.map(r=>`<tr class="${r.k===o.atm?'atm':''}"><td class="r num">${bar(r.ce?.oi,'var(--dn)')} ${big(r.ce?.oi)}</td><td class="r num">${nf(r.ce?.ltp)}</td><td class="k num">${nf(r.k,0)}</td><td class="num">${nf(r.pe?.ltp)}</td><td class="num">${big(r.pe?.oi)} ${bar(r.pe?.oi,'var(--up)')}</td></tr>`).join('')}</tbody></table>
+ <div class="note">Sabse paas ki expiry. Bada call OI upar rukawat, bada put OI neeche sahara maana jaata hai. Sirf jaankari.</div>`}
+function lvHtml2(f,L){const w=f&&f.lv7;if(!w)return'<div class="mut">Levels abhi nahi bane (market data load ho raha ho to thodi der mein).</div>';if(w.err||w.loading)return`<div class="mut">${E(w.err||'Levels load ho rahe hain…')}</div>`;
+ const R=(w.list||[]).slice(0,14);if(!R.length)return'<div class="mut">Levels nahi mile.</div>';let put=false;
+ const rows=R.map(x=>{let pre='';if(!put&&L!=null&&x.p<L){put=true;pre=`<tr><td colspan="3" style="border:0;padding:4px 0"><span class="tag ac">◂ ABHI ${nf(L)}</span></td></tr>`}const dd=L?(x.p/L-1)*100:null;return pre+`<tr><td class="${x.p>L?'dn':'up'}">${E(x.k)}</td><td class="r num">${nf(x.p)}</td><td class="r num mut">${pc(dd)}</td></tr>`}).join('');
+ return `<table class="lvl"><tbody>${rows}${!put&&L!=null?`<tr><td colspan="3"><span class="tag ac">◂ ABHI ${nf(L)}</span></td></tr>`:''}</tbody></table><div class="note">Pichhle ${w.n||7} din ke 5-min candle se: PDH/PDL/PDC pichhla din, POC/VAH/VAL volume profile, R/S baar-baar ruke bhav. Upar ke level laal, neeche ke hare.</div>`}
+function peersHtml(d,chp){const P=d.peers||[];if(!P.length)return'<div class="mut">Is sector ka koi aur F&O stock nahi.</div>';
+ const w=320,h=240,cx=w/2,cy=h/2,R=Math.min(w,h)/2-34,col=v=>v>0?`rgba(47,227,154,${.25+Math.min(1,Math.abs(v)/3)*.6})`:`rgba(255,84,112,${.25+Math.min(1,Math.abs(v||0)/3)*.6})`;
+ let g='';P.forEach((p,i)=>{const a=-Math.PI/2+i*2*Math.PI/P.length,x=cx+R*Math.cos(a),y=cy+R*Math.sin(a);g+=`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#1a2433"/>`});
+ P.forEach((p,i)=>{const a=-Math.PI/2+i*2*Math.PI/P.length,x=cx+R*Math.cos(a),y=cy+R*Math.sin(a);g+=`<g class="pe" data-s="${E(p.s)}" style="cursor:pointer"><rect x="${x-34}" y="${y-13}" width="68" height="26" rx="4" fill="${col(p.pct)}" stroke="#0c1118"/><text x="${x}" y="${y-1}" text-anchor="middle" font-size="9.5" fill="#fff" font-weight="700">${E(p.s.slice(0,10))}</text><text x="${x}" y="${y+10}" text-anchor="middle" font-size="9" fill="#fff">${pc(p.pct)}</text></g>`});
+ g+=`<rect x="${cx-42}" y="${cy-16}" width="84" height="32" rx="5" fill="#101722" stroke="#4cc9f0"/><text x="${cx}" y="${cy-2}" text-anchor="middle" font-size="11" fill="#4cc9f0" font-weight="800">${E(d.s.slice(0,11))}</text><text x="${cx}" y="${cy+11}" text-anchor="middle" font-size="9.5" fill="${chp>0?'#2fe39a':'#ff5470'}">${pc(chp)}</text>`;
+ const avg=P.reduce((a,p)=>a+(p.pct||0),0)/P.length;
+ return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;max-height:300px;display:block" id="svpm">${g}</svg><div class="note">${E(d.sec)} ke ${P.length} F&amp;O stock (sabse badi chaal wale). Saathiyon ka aam badlav <span class="${sg(avg)}">${pc(avg)}</span>, ye stock <span class="${sg(chp)}">${pc(chp)}</span>. Tap = us stock ka page.</div>`}
+function myHtml(d){const cf=cfOf(d.s),fl=d.flow||{},t=d.trades||{},o=[];
+ if(fl.rk)o.push(`<div>Market flow mein aaj rank <b class="ac">#${fl.rk}</b> (${fl.sd==='b'?'bull':'bear'} side)${fl.rule?', '+E(fl.rule):''}.</div>`);
+ if(cf.length)o.push(`<div>Close fade: <b class="am">${cf.map(E).join(' · ')}</b></div>`);else if(D.cf&&!D.cf.error&&!D.cf.loading)o.push('<div class="mut">Aaj ki close fade lists mein nahi.</div>');
+ if(t.n)o.push(`<div>Paper trades: <b>${t.n}</b> (${t.win} jeet) · kul net <b class="${sg(t.net)}">${rs(t.net)}</b></div>`);else if(t.rows)o.push('<div class="mut">Abhi tak is stock mein koi paper trade nahi.</div>');
+ return o.join('<div style="height:6px"></div>')||'<div class="mut">Koi jaankari nahi.</div>'}
+function trHtml(t){if(!t)return'';if(t.error)return`<div class="err">${E(t.error)}</div>`;const R=t.rows||[];if(!R.length)return`<div class="mut">${E(t.note||'Is stock mein koi paper trade nahi.')}</div>`;
+ return `<table><thead><tr><th>DIN</th><th>STRATEGY</th><th class="r">ENTRY → EXIT</th><th class="r">NET</th></tr></thead><tbody>${R.map(x=>`<tr title="${E(x.reason)}"><td class="num">${E(String(x.exit_at||x.entry_at||'').slice(5))}</td><td><span style="display:inline-block;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom">${E(x.name)}</span>${x.source!=='paper'?' <span class="mut">('+E(x.source)+')</span>':''}</td><td class="r num">${nf(x.entry)} → ${nf(x.exit)}</td><td class="r num ${sg(x.net)}">${rs(x.net)}</td></tr>`).join('')}</tbody></table>`}
+function nwHtml(n){if(!n)return'';if(n.error)return`<div class="err">${E(n.error)}</div>`;const R=n.rows||[];if(!R.length)return'<div class="mut">Pichhle 2 hafte mein koi khabar nahi mili.</div>';
+ return R.map(r=>`<div class="nw"><span class="t num">${r.t?new Date(r.t).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short'}):''}</span><div>${r.url?`<a href="${E(r.url)}" target="_blank" rel="noopener noreferrer">${E(r.title)}</a>`:E(r.title)} <span class="x">· ${E(r.src)}</span></div></div>`).join('')+`<div class="note">${E(n.src||'')} se, sirf headline.</div>`}
+// chart: aaj 5 min (VWAP + levels) ya 1 saal daily (SMA 50/200)
+function svChart(){const box=$('#svc');if(!box)return;const d=SVS.d,f=SVS.f;let C,o;
+ if(SVS.tab==='y'){C=Array.isArray(d.daily)?d.daily:[];if(!C.length){box.innerHTML=`<div class="mut">${E(d.daily&&d.daily.error||'Daily candle nahi mile')}</div>`;return}
+  const sma=n=>C.map((k,i)=>i>=n-1?C.slice(i-n+1,i+1).reduce((a,z)=>a+z[4],0)/n:null);o={series:[{p:sma(50),c:'#f7b84b'},{p:sma(200),c:'#a78bfa'}],xlab:i=>{const t=new Date(C[i][0]+19800e3);return t.getUTCDate()<=7&&(t.getUTCMonth()%2===0)?t.toLocaleDateString('en-IN',{month:'short',timeZone:'UTC'})+" '"+String(t.getUTCFullYear()).slice(2):null}};
+  $('#svcn').textContent='1 saal ke daily candle · peeli line 50 din ka average, baingani 200 din ka.'}
+ else{C=f&&f.c?f.c:[];if(!C.length){box.innerHTML='<div class="mut">Aaj ke candle abhi nahi (market data load ho raha ho to thodi der mein).</div>';return}
+  const vw=f.vws&&f.vws.length===C.length?f.vws:null,lv=(f.lv7&&f.lv7.list||[]).filter(x=>/PDH|PDL|PDC|POC|R|S/.test(x.k)).slice(0,10);
+  o={series:vw?[{p:vw,c:'#4cc9f0'}]:[],lines:lv.map(x=>({v:x.p,k:x.k})),xlab:i=>{const t=new Date(C[i][0]+19800e3),m=t.getUTCMinutes(),h=t.getUTCHours();return m===0?h+':00':null},slot:true};
+  $('#svcn').textContent='Aaj ke 5-min candle · neeli line VWAP · dotted lines pichhle 7 din ke levels (PDH/PDL, POC, R/S).'}
+ box.innerHTML='<svg class="ch2" role="img" aria-label="chart"></svg>';chartC(box.firstChild,C,o)}
+function chartC(sv,C,o){const w=sv.clientWidth||600,h=sv.clientHeight||300,pr=62,top=8,bot=18,vh=C.some(k=>k[5]>0)?36:0,ph=h-top-bot-vh,n=o.slot?Math.max(75,C.length):C.length,cw=(w-pr)/n;
+ const xi=(k,j)=>{if(!o.slot)return j;const d=new Date(k[0]+19800e3),s=Math.round((d.getUTCHours()*60+d.getUTCMinutes()-555)/5);return s>=0&&s<n?s:j};
+ const vals=C.flatMap(k=>[k[2],k[3]]).concat(...(o.series||[]).map(s=>s.p.filter(v=>v!=null)));let hi=Math.max(...vals),lo=Math.min(...vals);
+ const lines=(o.lines||[]).filter(x=>x.v<=hi+(hi-lo)*.25&&x.v>=lo-(hi-lo)*.25);for(const x of lines){hi=Math.max(hi,x.v);lo=Math.min(lo,x.v)}const pad=(hi-lo)*.05||1;hi+=pad;lo-=pad;
+ const y=v=>top+(hi-v)/(hi-lo)*ph,vm=Math.max(...C.map(k=>k[5]||0))||1;let g='';
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;g+=`<line x1="0" x2="${w-pr}" y1="${y(v)}" y2="${y(v)}" stroke="#1a2433"/><text x="${w-pr+4}" y="${y(v)+3}" fill="#6f7f92" font-size="10">${nf(v,v>1000?0:2)}</text>`}
+ C.forEach((k,j)=>{const l=o.xlab&&o.xlab(j);if(l){const x=xi(k,j)*cw;g+=`<line x1="${x}" x2="${x}" y1="${top}" y2="${h-bot}" stroke="#141c28"/><text x="${x+2}" y="${h-5}" fill="#6f7f92" font-size="9.5">${E(l)}</text>`}});
+ for(const x of lines)g+=`<line x1="0" x2="${w-pr}" y1="${y(x.v)}" y2="${y(x.v)}" stroke="#a78bfa" stroke-dasharray="2 4" opacity=".55"/><text x="3" y="${y(x.v)-2}" fill="#a78bfa" font-size="9" opacity=".8">${E(x.k)}</text>`;
+ C.forEach((k,j)=>{const x=xi(k,j)*cw+cw/2,up=k[4]>=k[1],c=up?'#2fe39a':'#ff5470',bw=Math.max(1,cw*.62);g+=`<line x1="${x}" x2="${x}" y1="${y(k[2])}" y2="${y(k[3])}" stroke="${c}"/><rect x="${x-bw/2}" y="${Math.min(y(k[1]),y(k[4]))}" width="${bw}" height="${Math.max(1,Math.abs(y(k[1])-y(k[4])))}" fill="${up?'#0c1118':c}" stroke="${c}"/>`;if(vh&&k[5])g+=`<rect x="${x-bw/2}" y="${h-bot-k[5]/vm*vh}" width="${bw}" height="${k[5]/vm*vh}" fill="${c}" opacity=".3"/>`});
+ for(const s of o.series||[]){const pts=s.p.map((v,j)=>v==null?null:`${(xi(C[j],j)*cw+cw/2).toFixed(1)},${y(v).toFixed(1)}`).filter(Boolean);if(pts.length>1)g+=`<polyline fill="none" stroke="${s.c}" stroke-width="1.4" points="${pts.join(' ')}"/>`}
+ const L=C[C.length-1][4],ly=y(L);g+=`<rect x="${w-pr+1}" y="${ly-8}" width="${pr-2}" height="16" rx="2" fill="#4cc9f0"/><text x="${w-pr+4}" y="${ly+4}" fill="#080b11" font-size="10.5" font-weight="700">${nf(L,L>1000?1:2)}</text>`;
+ g+=`<g class="hv" visibility="hidden"><line class="hl" y1="${top}" y2="${h-bot}" stroke="#6f7f92" stroke-dasharray="2 3"/><rect class="hb" y="${top}" height="30" width="186" rx="3" fill="#101722" stroke="#1a2433"/><text class="t1" y="${top+12}" fill="#dbe4ee" font-size="10"></text><text class="t2" y="${top+25}" fill="#6f7f92" font-size="10"></text></g>`;
+ sv.setAttribute('viewBox',`0 0 ${w} ${h}`);sv.innerHTML=g;const q=c=>sv.querySelector(c);
+ const show=ev=>{const r=sv.getBoundingClientRect(),px=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left,i=Math.floor(px/cw),j=C.findIndex((k,jj)=>xi(k,jj)===i);if(j<0||px>w-pr){q('.hv').setAttribute('visibility','hidden');return}const k=C[j],x=i*cw+cw/2,bx=Math.min(Math.max(2,x+6),w-pr-188);
+  q('.hv').setAttribute('visibility','visible');q('.hl').setAttribute('x1',x);q('.hl').setAttribute('x2',x);q('.hb').setAttribute('x',bx);q('.t1').setAttribute('x',bx+6);q('.t2').setAttribute('x',bx+6);
+  q('.t1').textContent=`${o.slot?hm(k[0]):new Date(k[0]).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'2-digit',timeZone:'Asia/Kolkata'})}  O ${nf(k[1])}  C ${nf(k[4])}`;q('.t2').textContent=`H ${nf(k[2])}  L ${nf(k[3])}${k[5]?'  V '+big(k[5]):''}`};
+ sv.onmousemove=show;sv.ontouchstart=show;sv.ontouchmove=show;sv.onmouseleave=()=>q('.hv').setAttribute('visibility','hidden')}
+$('#svb').addEventListener('click',e=>{const t=e.target.closest('#svseg button');if(t){SVS.tab=t.dataset.t;document.querySelectorAll('#svseg button').forEach(b=>b.classList.toggle('on',b===t));svChart();return}const p=e.target.closest('[data-s]');if(p)openStock(p.dataset.s)});
+$('#svn').addEventListener('click',e=>{const b=e.target.closest('button');if(b)$('#v'+b.dataset.v)?.scrollIntoView({behavior:'smooth',block:'start'})});
+$('#svx').addEventListener('click',closeStock);
+addEventListener('resize',()=>{if(SVS.s&&SVS.d)setTimeout(svChart,150)});
+cseg();nseg();runAll(true);routeHash();
 </script></body></html>

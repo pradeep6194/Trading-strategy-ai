@@ -5,10 +5,14 @@
 //   /api/deck/mkt    F&O stocks ka breadth (flow state se, jo /flow page bhi padhta hai): badhe/gire, build-up, sector, top movers, saare stocks ka chhota bhav
 //   /api/deck/news   NSE corporate filings (pichhle trading din 3:30 se ab tak, routine chhod kar) + bazaar ki headlines (RSS); 5 min cache
 //   /api/deck/c?s=   aaj (ya pichhle session) ke 5-min candle: index Upstox se, stock flow state se; 60 s cache
+//   /api/deck/s/SYM  ek stock ka poora page (Pradeep 30 Dec: "stock par click karu to poora khule"): 1 saal ke daily candle, 52 hafte ki range,
+//                    future (bhav, OI, basis, lot), option chain ka saar (PCR, max pain, OI ki deewarein, ATM IV), sector ke saathi, paper trades, khabrein
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { ist } from './ob_lib.js';
 import { refresh, flowState, snapshot, upstoxGet, quoteMap, candles, SECTOR, mockDay } from './flow.js';
+import { parseChain, chainMetrics, atmIV, atmRow } from './ob_lib.js';
+import { sb } from './sb.js';
 
 const MOCK = process.env.FLOW_MOCK === '1';
 export const DECK_IDX = [
@@ -133,6 +137,79 @@ async function chart(sym, now) {
   CC.set(sym, { at: now, v }); return v;
 }
 
+// ───────── /api/deck/s/SYM: stock page. Har hissa alag try: ek fail ho to baaki dikhe ─────────
+const SV = new Map(); // `${sym}|${part}` -> { at, v }
+async function memo(k, ttl, f) { const c = SV.get(k), now = Date.now(); if (c && now - c.at < ttl) return c.v; const v = await f(); SV.set(k, { at: Date.now(), v }); while (SV.size > 300) SV.delete(SV.keys().next().value); return v; }
+const part = async (f) => { try { return await f(); } catch (e) { return { error: e.message }; } };
+const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+export function dailyStats(D, ltp) { // D: [[t,o,h,l,c,v]] purane se naye
+  if (!D.length) return null; const Y = D.slice(-250), L = ltp ?? D[D.length - 1][4], hi = Math.max(...Y.map((k) => k[2])), lo = Math.min(...Y.map((k) => k[3]));
+  const v20 = D.slice(-21, -1).map((k) => k[5]).filter((v) => v > 0), cl = (n) => (D.length > n ? D[D.length - 1 - n][4] : null), ch = (n) => { const c = cl(n); return c ? rd((L / c - 1) * 100) : null; };
+  const sma = (n) => (D.length >= n ? rd(D.slice(-n).reduce((a, k) => a + k[4], 0) / n) : null);
+  return { hi52: rd(hi), lo52: rd(lo), pos52: hi > lo ? rd(((L - lo) / (hi - lo)) * 100, 0) : null, avgVol20: v20.length ? Math.round(v20.reduce((a, v) => a + v, 0) / v20.length) : null,
+    ch5: ch(5), ch21: ch(21), ch63: ch(63), ch250: ch(Math.min(250, D.length - 1)), sma20: sma(20), sma50: sma(50), sma200: sma(200) };
+}
+export function chainSummary(ch) { // parseChain ka nateeja -> page ka chhota saar
+  if (!ch?.rows?.length) return null; const M = chainMetrics(ch), a = atmRow(ch), iv = atmIV(ch), i = ch.rows.indexOf(a);
+  const near = ch.rows.slice(Math.max(0, i - 4), i + 5).map((r) => ({ k: r.k, ce: r.ce ? { ltp: rd(r.ce.ltp), oi: r.ce.oi, doi: r.ce.oi - r.ce.poi } : null, pe: r.pe ? { ltp: rd(r.pe.ltp), oi: r.pe.oi, doi: r.pe.oi - r.pe.poi } : null }));
+  return { expiry: ch.expiry, spot: rd(ch.spot), atm: a.k, pcr: rd(M.pcr), maxPain: M.maxPain, iv: Number.isFinite(iv) ? rd(iv * 100, 1) : null,
+    straddle: a.ce && a.pe ? rd(a.ce.ltp + a.pe.ltp) : null, callWalls: M.callWalls, putWalls: M.putWalls, near };
+}
+async function optChain(x, now) {
+  return memo(x.s + '|oc', mktOpen(now) ? 120e3 : 900e3, async () => {
+    const today = ist(now).date;
+    const c = (await upstoxGet(`/v2/option/contract?instrument_key=${enc(x.eq)}`)).data || [];
+    const exp = [...new Set(c.map((z) => String(z.expiry || '').slice(0, 10)).filter((e) => e >= today))].sort().find((e) => Date.parse(e + 'T15:30:00+05:30') > now);
+    if (!exp) return { error: 'expiry nahi mili' };
+    const ch = parseChain((await upstoxGet(`/v2/option/chain?instrument_key=${enc(x.eq)}&expiry_date=${exp}`)).data || [], now);
+    return chainSummary(ch) || { error: 'option chain khaali mila' };
+  });
+}
+async function stockNews(x) {
+  return memo(x.s + '|news', 600e3, async () => {
+    const q = encodeURIComponent(`"${String(x.nm || x.s).replace(/\b(LIMITED|LTD\.?)\b/gi, '').trim()}" OR "${x.s}" share when:14d`);
+    const r = await fetch(`https://news.google.com/rss/search?q=${q}&hl=en-IN&gl=IN&ceid=IN:en`, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('khabrein: HTTP ' + r.status); return { src: 'Google News', rows: parseRss(await r.text(), 'Google News', 15) };
+  });
+}
+async function stockTrades(sym) {
+  if (MOCK || !process.env.SUPABASE_URL) return { rows: [], note: 'database nahi (mock)' };
+  return memo(sym + '|tr', 120e3, async () => {
+    const [t, s] = await Promise.all([sb.select('lab_trades', `symbol=eq.${enc(sym)}&select=strategy_id,entry_at,exit_at,entry,exit,qty,net,reason,source&order=exit_at.desc&limit=20`), sb.select('lab_strategies', 'select=id,name,stage')]);
+    const nm = Object.fromEntries(s.map((z) => [z.id, z]));
+    const rows = t.map((z) => ({ ...z, name: nm[z.strategy_id]?.name || z.strategy_id, stage: nm[z.strategy_id]?.stage || null, reason: String(z.reason || '').slice(0, 140) }));
+    const pp = rows.filter((z) => z.source === 'paper');
+    return { rows, n: pp.length, net: Math.round(pp.reduce((a, z) => a + Number(z.net || 0), 0)), win: pp.filter((z) => z.net > 0).length };
+  });
+}
+export async function stockView(sym, now = Date.now()) {
+  await refresh(now); const S = flowState, x = S.st.get(sym);
+  if (!x) { const e = new Error(S.phase === 'ready' ? `${sym} F&O list mein nahi mila` : 'Market data abhi load ho raha hai, thodi der mein dobara kholo'); e.code = 404; throw e; }
+  if (!S.snap || S.phase === 'loading') S.snap = snapshot();
+  const me = S.snap.st.find((r) => r.s === sym) || null, sec = SECTOR[sym] || '';
+  const peers = S.snap.st.filter((r) => r.s !== sym && sec && r.sec === sec).sort((a, b) => Math.abs(b.pct || 0) - Math.abs(a.pct || 0)).slice(0, 10).map((r) => ({ s: r.s, ltp: r.ltp, pct: r.pct, b: r.b || null }));
+  const [daily, quote, oc, trades, news] = await Promise.all([
+    part(() => memo(sym + '|d', 6 * 36e5, async () => {
+      if (MOCK) { const R = []; let p = x.prev || 1000; for (let i = 300; i > 0; i--) { const o = p, c = o * (1 + Math.sin(i / 9) * 0.01 + (((i * 7919) % 13) - 6) / 600); R.push([Date.parse(addDays(ist(now).date, -i)), rd(o), rd(Math.max(o, c) * 1.01), rd(Math.min(o, c) * 0.99), rd(c), 1e6 + ((i * 104729) % 9e5)]); p = c; } return R; }
+      const to = ist(now).date; return candles((await upstoxGet(`/v3/historical-candle/${enc(x.eq)}/days/1/${to}/${addDays(to, -400)}`)).data?.candles).sort((a, b) => a[0] - b[0]).map((k) => k.slice(0, 6));
+    })),
+    part(() => memo(sym + '|q', mktOpen(now) ? 15e3 : 300e3, async () => {
+      if (MOCK) { const L = x.ltp; return { eq: { ltp: L, vol: 1234567, vwap: rd(L * 0.998), o: x.c?.[0]?.[1], h: Math.max(...x.c.map((k) => k[2])), l: Math.min(...x.c.map((k) => k[3])), prev: x.prev }, fut: { ltp: rd(L * 1.004), oi: x.oi, poi: x.poi, vol: 45678 } }; }
+      const m = await quoteMap([x.eq, x.fut].filter(Boolean)), q = m.get(x.eq), f = m.get(x.fut), o = q?.ohlc || {};
+      return { eq: q ? { ltp: q.last_price, vol: q.volume, vwap: q.average_price, o: o.open, h: o.high, l: o.low, prev: Number.isFinite(+q.net_change) ? rd(q.last_price - q.net_change) : null } : null,
+        fut: f ? { ltp: f.last_price, oi: f.oi, poi: x.poi ?? null, vol: f.volume, hi: f.oi_day_high, lo: f.oi_day_low } : null };
+    })),
+    part(async () => (MOCK ? (chainSummary(parseChain((await import('./gamma.js')).mockChain(x.ltp, addDays(ist(now).date, 7), { step: x.ltp > 2000 ? 20 : 5 }), now)) || { error: 'mock mein option chain nahi' }) : optChain(x, now))),
+    part(() => stockTrades(sym)),
+    part(() => (MOCK ? Promise.resolve({ src: 'mock', rows: [{ t: new Date(now - 72e5).toISOString(), title: `${sym} shares in focus after order win`, src: 'mock', url: null }] }) : stockNews(x)))
+  ]);
+  const D = Array.isArray(daily) ? daily : [];
+  return { s: sym, nm: x.nm || sym, sec, lot: x.lot ?? null, date: S.date, live: !!S.live && mktOpen(now), at: new Date(now).toISOString(),
+    flow: me ? { ltp: me.ltp, pct: me.pct, chg: me.chg, vw: me.vw, oiP: me.oiP, b: me.b || null, rk: me.rk, sd: me.sd, lo: me.lo, hi: me.hi, rule: me.rule || null } : null,
+    quote, stats: D.length ? dailyStats(D, quote?.eq?.ltp ?? me?.ltp) : null, daily: D.length ? D.slice(-260) : { error: daily?.error || 'daily candle nahi mile' },
+    oc, peers, trades, news };
+}
+
 function send(req, res, obj, status = 200) {
   const body = Buffer.from(JSON.stringify(obj)), gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
@@ -146,6 +223,8 @@ export async function handleDeck(req, res) {
   try {
     if (p === '/api/deck') { send(req, res, { ...(await idxQuotes(now)), open: mktOpen(now) }); return true; }
     if (p === '/api/deck/mkt') { await refresh(now); const S = flowState; if (!S.snap || S.phase === 'loading') S.snap = snapshot(); send(req, res, breadth(S.snap)); return true; }
+    const sm = p.match(/^\/api\/deck\/s\/([A-Za-z0-9&%-]{1,30})$/);
+    if (sm) { send(req, res, await stockView(decodeURIComponent(sm[1]).toUpperCase(), now)); return true; }
     if (p === '/api/deck/news') { send(req, res, await news(now)); return true; }
     if (p === '/api/deck/c') { const s = String(q.get('s') || 'NIFTY').toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20) || 'NIFTY'; send(req, res, await chart(s, now)); return true; }
     send(req, res, { error: 'nahi mila' }, 404); return true;
