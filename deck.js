@@ -3,7 +3,7 @@
 // Naye API (baaki panel pehle se bane API padhte hain: /api/closefade, /api/summary):
 //   /api/deck        NIFTY, BANKNIFTY, SENSEX, INDIA VIX, FINNIFTY ka bhav (Upstox quote; market khula ho to 15 s cache, band ho to 5 min)
 //   /api/deck/mkt    F&O stocks ka breadth (flow state se, jo /flow page bhi padhta hai): badhe/gire, build-up, sector, top movers, saare stocks ka chhota bhav
-//   /api/deck/news   NSE corporate filings (pichhle trading din 3:30 se ab tak), routine chhod kar; 5 min cache
+//   /api/deck/news   NSE corporate filings (pichhle trading din 3:30 se ab tak, routine chhod kar) + bazaar ki headlines (RSS); 5 min cache
 //   /api/deck/c?s=   aaj (ya pichhle session) ke 5-min candle: index Upstox se, stock flow state se; 60 s cache
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -53,25 +53,61 @@ export function breadth(snap) {
     rows: st.map((x) => [x.s, x.ltp, x.pct, x.b || null, x.sec || '']) };
 }
 
-// News: NSE filings, routine chhod kar (cfnews.js ka NEWS_ROUT). F&O stock wali upar nishaan ke saath.
+// News: (1) NSE filings, routine chhod kar (cfnews.js ka NEWS_ROUT), F&O stock wali nishaan ke saath. NSE kai baar server ko 403 deta hai,
+// isliye (2) bazaar ki khabrein (headlines) RSS se bhi: pehle jo feed chale. Dono alag, ek fail ho to doosra dikhe.
 const NC = { at: 0, v: null, p: null };
 export function newsRows(ann, rout, fo, max = 60) {
   return (ann || []).filter((r) => r && r[0] && !rout.test(r[1] || '')).sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, max)
     .map((r) => ({ t: r[0], s: r[3] || '', cat: r[1] || '', txt: r[2] || '', fo: fo.has(r[3]) }));
+}
+export const HEAD_FEEDS = [
+  { src: 'Google News', url: 'https://news.google.com/rss/search?q=(Nifty%20OR%20Sensex%20OR%20%22stock%20market%22)%20India%20when:2d&hl=en-IN&gl=IN&ceid=IN:en' },
+  { src: 'Economic Times', url: 'https://economictimes.indiatimes.com/markets/stocks/news/rssfeeds/2146842.cms' },
+  { src: 'Moneycontrol', url: 'https://www.moneycontrol.com/rss/marketreports.xml' }
+];
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const unx = (x) => String(x || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENT[e.toLowerCase()] ?? m).replace(/\s+/g, ' ').trim();
+// RSS 2.0 -> [{ t: ISO, title, src, url }] naya pehle. url sirf http(s).
+export function parseRss(xml, src, max = 40) {
+  const out = [];
+  for (const it of String(xml || '').split(/<item[\s>]/i).slice(1)) {
+    const tag = (k) => { const m = it.match(new RegExp(`<${k}[^>]*>([\\s\\S]*?)</${k}>`, 'i')); return m ? unx(m[1]) : ''; };
+    let title = tag('title'); const so = tag('source') || src, url = tag('link'), ms = Date.parse(tag('pubDate'));
+    if (!title) continue; if (so && title.endsWith(' - ' + so)) title = title.slice(0, -(so.length + 3));
+    out.push({ t: Number.isFinite(ms) ? new Date(ms).toISOString() : null, title: title.slice(0, 220), src: so.slice(0, 40), url: /^https?:\/\//.test(url) ? url : null });
+  }
+  return out.sort((a, b) => (b.t || '').localeCompare(a.t || '')).slice(0, max);
+}
+async function headlines() {
+  const errs = [];
+  for (const f of HEAD_FEEDS) {
+    try { const r = await fetch(f.url, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', Accept: 'application/rss+xml,application/xml,text/xml,*/*' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('HTTP ' + r.status); const rows = parseRss(await r.text(), f.src); if (!rows.length) throw new Error('khaali');
+      return { src: f.src, rows };
+    } catch (e) { errs.push(`${f.src}: ${e.message}`); }
+  }
+  return { error: errs.join(' · ') };
+}
+async function filings(N, fo) {
+  const { nseCookie, annFetch } = await import('./newsnse.js'), d = ist(Date.now()).date, from = prevWd(d), ck = await nseCookie();
+  const ann = await annFetch(null, dmy(from), dmy(d), ck), cut = `${from} 15:30:00`;
+  return { from, rows: newsRows(ann.filter((r) => r[0] > cut), N.NEWS_ROUT, fo) };
 }
 const prevWd = (d) => { let t = Date.parse(d + 'T12:00:00Z'); do t -= 864e5; while ([0, 6].includes(new Date(t).getUTCDay())); return new Date(t).toISOString().slice(0, 10); };
 const dmy = (d) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
 async function news(now) {
   if (NC.v && now - NC.at < 300e3) return NC.v;
   const N = await import('./cfnews.js'), fo = new Set(Object.keys(SECTOR));
-  if (MOCK) { const d = ist(now).date; NC.v = { at: new Date(now).toISOString(), from: prevWd(d), rows: newsRows([[`${d} 14:05:11`, 'Outcome of Board Meeting', 'Board approved interim dividend of Rs 5 per share', 'RELIANCE'], [`${d} 12:40:02`, 'Analysts/Institutional Investor Meet/Con. Call Updates', 'Schedule of analyst meet', 'TCS'], [`${d} 11:02:45`, 'Acquisition', 'Company acquires 51% stake in a renewable energy firm', 'NTPC'], [`${d} 09:31:10`, 'Press Release', 'Bags order worth Rs 1,200 crore', 'SMALLCO']], N.NEWS_ROUT, fo) }; NC.at = now; return NC.v; }
+  if (MOCK) { const d = ist(now).date; NC.v = { at: new Date(now).toISOString(), nse: { from: prevWd(d), rows: newsRows([[`${d} 14:05:11`, 'Outcome of Board Meeting', 'Board approved interim dividend of Rs 5 per share', 'RELIANCE'], [`${d} 12:40:02`, 'Analysts/Institutional Investor Meet/Con. Call Updates', 'Schedule of analyst meet', 'TCS'], [`${d} 11:02:45`, 'Acquisition', 'Company acquires 51% stake in a renewable energy firm', 'NTPC'], [`${d} 09:31:10`, 'Press Release', 'Bags order worth Rs 1,200 crore', 'SMALLCO']], N.NEWS_ROUT, fo) },
+    head: { src: 'mock', rows: [{ t: new Date(now - 36e5).toISOString(), title: 'Sensex, Nifty end lower as banks drag', src: 'mock', url: null }] } }; NC.at = now; return NC.v; }
   if (!NC.p) NC.p = (async () => {
-    const { nseCookie, annFetch } = await import('./newsnse.js'), d = ist(Date.now()).date, from = prevWd(d), ck = await nseCookie();
-    const ann = await annFetch(null, dmy(from), dmy(d), ck), cut = `${from} 15:30:00`;
-    const v = { at: new Date().toISOString(), from, rows: newsRows(ann.filter((r) => r[0] > cut), N.NEWS_ROUT, fo) };
+    const [a, b] = await Promise.allSettled([filings(N, fo), headlines()]);
+    const v = { at: new Date().toISOString(), nse: a.status === 'fulfilled' ? a.value : { error: a.reason?.message || 'NSE nahi mila' }, head: b.status === 'fulfilled' ? b.value : { error: b.reason?.message } };
+    if (v.nse.error && NC.v?.nse?.rows) v.nse = { ...NC.v.nse, stale: v.nse.error };
+    if (v.head.error && NC.v?.head?.rows) v.head = { ...NC.v.head, stale: v.head.error };
     NC.v = v; NC.at = Date.now(); return v;
   })().finally(() => { NC.p = null; });
-  try { return await NC.p; } catch (e) { if (NC.v) return { ...NC.v, stale: e.message }; throw e; }
+  return NC.p;
 }
 
 // Chart: 5-min candle [t,o,h,l,c,v]. Index: Upstox intraday (aaj), khaali ho to pichhle 7 din ka 5-min aur aakhri din. Stock: flow state.

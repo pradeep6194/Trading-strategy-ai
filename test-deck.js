@@ -1,7 +1,7 @@
 // test-deck.js — NABZ deck (deck.js): index quote, breadth, news filter, aakhri din ke candle
 process.env.FLOW_MOCK = '1';
 import assert from 'node:assert/strict';
-const { idxRow, breadth, newsRows, lastDay, DECK_IDX, mktOpen } = await import('./deck.js');
+const { idxRow, breadth, newsRows, lastDay, DECK_IDX, mktOpen, parseRss } = await import('./deck.js');
 let n = 0; const t = (name, f) => { f(); n++; console.log('  ok  ', name); };
 t('idxRow: pct pichhle close se', () => { const r = idxRow(DECK_IDX[0], { last_price: 101, net_change: 1, ohlc: { open: 100, high: 102, low: 99 } }); assert.equal(r.prev, 100); assert.equal(r.pct, 1); assert.equal(r.h, 102); });
 t('idxRow: quote nahi to ltp null', () => assert.equal(idxRow(DECK_IDX[4], null).ltp, null));
@@ -16,4 +16,6 @@ t('newsRows: routine hata, naya pehle, F&O nishaan', () => {
   assert.deepEqual(R.map((r) => r.s), ['TINY', 'NTPC']); assert.equal(R[1].fo, true); assert.equal(R[0].fo, false); });
 t('lastDay: sirf aakhri din', () => { const d1 = Date.parse('2026-12-29T04:00:00Z'), d2 = Date.parse('2026-12-30T04:00:00Z'); assert.equal(lastDay([[d1, 1, 1, 1, 1], [d2, 2, 2, 2, 2], [d2 + 3e5, 3, 3, 3, 3]]).length, 2); });
 t('mktOpen: Wed 10:00 IST khula, Sun band', () => { assert.equal(mktOpen(Date.parse('2026-12-30T04:30:00Z')), true); assert.equal(mktOpen(Date.parse('2027-01-03T04:30:00Z')), false); });
+t('parseRss: CDATA, entity, source hata, sirf http link, naya pehle', () => { const R = parseRss('<rss><item><title>Nifty &amp; Sensex fall - Mint</title><link>https://a.in/x</link><pubDate>Wed, 30 Dec 2026 10:00:00 GMT</pubDate><source url="u">Mint</source></item><item><title><![CDATA[Banks drag]]></title><link>javascript:x</link><pubDate>Wed, 30 Dec 2026 11:00:00 GMT</pubDate></item><item><link>https://b</link></item></rss>', 'ET');
+  assert.equal(R.length, 2); assert.equal(R[0].title, 'Banks drag'); assert.equal(R[0].url, null); assert.equal(R[0].src, 'ET'); assert.equal(R[1].title, 'Nifty & Sensex fall'); assert.equal(R[1].src, 'Mint'); });
 console.log(`deck: ${n} checks pass`);

@@ -86,7 +86,7 @@ th.r,td.r{text-align:right}
   <section class="pn" id="p4"><div class="ph"><span class="k">4</span><h2>BREADTH · F&amp;O</h2><span class="x" id="x4"></span></div><div class="pb" id="b4"><span class="mut">Load ho raha hai…</span></div></section>
   <section class="pn" id="p5"><div class="ph"><span class="k">5</span><h2>PAPER STRATEGIES</h2><span class="x"><a href="/" class="ac">LAB ▸</a></span></div><div class="pb" id="b5"><span class="mut">Load ho raha hai…</span></div></section>
   <section class="pn" id="p6"><div class="ph"><span class="k">6</span><h2>MOVERS</h2><span class="x" id="x6"></span></div><div class="pb" id="b6"><span class="mut">Load ho raha hai…</span></div></section>
-  <section class="pn" id="p7"><div class="ph"><span class="k">7</span><h2>NEWS · NSE FILINGS</h2><span class="x"><span class="seg" id="nseg"><button data-f="fo" class="on">F&amp;O</button><button data-f="all">SAB</button></span></span></div><div class="pb" id="b7"><span class="mut">Load ho raha hai…</span></div></section>
+  <section class="pn" id="p7"><div class="ph"><span class="k">7</span><h2>NEWS</h2><span class="x"><span class="seg" id="nseg"><button data-f="head">KHABAR</button><button data-f="fo">F&amp;O FILINGS</button><button data-f="all">SAB FILINGS</button></span></span></div><div class="pb" id="b7"><span class="mut">Load ho raha hai…</span></div></section>
 </main>
 <nav class="fkeys" aria-label="Panels"><button data-p="1"><b>1</b>CHART</button><button data-p="2"><b>2</b>WATCH</button><button data-p="3"><b>3</b>PICKS</button><button data-p="4"><b>4</b>BREADTH</button><button data-p="5"><b>5</b>PAPER</button><button data-p="6"><b>6</b>MOVERS</button><button data-p="7"><b>7</b>NEWS</button><button data-h="1"><b>/</b>COMMAND</button><button data-h="2"><b>?</b>HELP</button></nav>
 <div class="help" id="help"><div><h3>NABZ · KEYS</h3><table>
@@ -207,12 +207,16 @@ function paper(){const d=D.sum,el=$('#b5');if(!d)return;if(d.error){el.innerHTML
 $('#b5').addEventListener('click',e=>{const t=e.target.closest('tr[data-id]');if(t)location.href='/#s/'+encodeURIComponent(t.dataset.id)});
 // ── 7: news ──
 poll('news',async()=>{D.news=await J('/api/deck/news');news()},300e3,900e3);
-function news(){const d=D.news,el=$('#b7');if(!d)return;if(d.error){el.innerHTML=`<div class="err">Filings nahi aayi (NSE): ${E(d.error)}</div>`;return}
- const R=(d.rows||[]).filter(r=>nf7==='all'||r.fo);
+function news(){const d=D.news,el=$('#b7');if(!d)return;if(d.error){el.innerHTML=`<div class="err">News nahi aayi: ${E(d.error)}</div>`;return}
+ const N=d.nse||{},H=d.head||{};let f=nf7;if(!LS.nabzN&&N.error)f='head';nseg(f);
+ if(f==='head'){el.innerHTML=(H.error&&!H.rows?`<div class="err">Khabrein nahi aayi: ${E(H.error)}</div>`:(H.rows||[]).map(r=>`<div class="nw"><span class="t num">${r.t?hm(r.t):''}</span><div>${r.url?`<a href="${E(r.url)}" target="_blank" rel="noopener noreferrer">${E(r.title)}</a>`:E(r.title)} <span class="x">· ${E(r.src)}</span></div></div>`).join('')||'<div class="mut">Abhi koi khabar nahi.</div>')+
+  `<div class="note">Bazaar ki khabrein (${E(H.src||'')}), sirf headline. ${H.stale?'<span class="am">Naya nahi aaya, purana dikha rahe hain.</span> ':''}${d.at?'Li: '+hm(d.at):''}</div>`;return}
+ if(N.error&&!N.rows){el.innerHTML=`<div class="err">NSE filings nahi aayi: ${E(N.error)}</div><div class="note">NSE kabhi-kabhi server ko rok deta hai. KHABAR tab mein bazaar ki headlines hain; Close fade page par filings ki ginti alag se aati hai.</div>`;return}
+ const R=(N.rows||[]).filter(r=>f==='all'||r.fo);
  el.innerHTML=(R.map(r=>`<div class="nw"><span class="t num">${E(String(r.t).slice(11,16))}</span><div><span class="s${r.fo?' fo':''}" ${r.fo?`data-s="${E(r.s)}"`:''}>${E(r.s)}</span> <span class="c">${E(r.cat)}</span><div class="x">${E(r.txt)}</div></div></div>`).join('')||'<div class="mut">Abhi koi khaas filing nahi.</div>')+
- `<div class="note">NSE corporate filings, ${E(d.from||'')} 3:30 PM se ab tak, routine (analyst meet, trading window, newspaper waghera) chhod kar. ${d.stale?'<span class="am">Naya nahi aaya, purana dikha rahe hain.</span> ':''}${d.at?'Li: '+hm(d.at):''}</div>`}
-$('#b7').addEventListener('click',e=>{const t=e.target.closest('[data-s]');if(t)setSym(t.dataset.s)});
-function nseg(){document.querySelectorAll('#nseg button').forEach(b=>b.classList.toggle('on',b.dataset.f===nf7))}
+ `<div class="note">NSE corporate filings, ${E(N.from||'')} 3:30 PM se ab tak, routine (analyst meet, trading window, newspaper waghera) chhod kar. Stock par tap = chart. ${N.stale?'<span class="am">Naya nahi aaya, purana dikha rahe hain.</span> ':''}${d.at?'Li: '+hm(d.at):''}</div>`}
+$('#b7').addEventListener('click',e=>{const t=e.target.closest('span[data-s]');if(t)setSym(t.dataset.s)});
+function nseg(f=nf7){document.querySelectorAll('#nseg button').forEach(b=>b.classList.toggle('on',b.dataset.f===f))}
 $('#nseg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;nf7=b.dataset.f;LS.nabzN=nf7;nseg();news()});
 // ── command box + keys ──
 function go(n){const p=$('#p'+n);if(!p)return;p.classList.remove('shut');p.scrollIntoView({behavior:'smooth',block:'start'});p.classList.add('hl');setTimeout(()=>p.classList.remove('hl'),900)}
