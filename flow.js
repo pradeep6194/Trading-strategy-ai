@@ -347,6 +347,20 @@ async function cfDaily(list, D) {
   if (CFD.size > 400) CFD.clear();
   return m;
 }
+// close-fade score ke 10 ke saath news number (cfnews.js): NSE filings + results meetings, 5 min cache (din ke hisaab se)
+let CFN = null;
+async function cfNewsAttach(score, dm, live, now) {
+  try {
+    const N = await import('./cfnews.js'), d = S.date, prevD = [...(dm?.values() || [])].map((z) => z?.[z.length - 1]?.[0]).filter(Boolean).sort().pop() || null;
+    if (MOCK) { score.news = { ok: false, note: 'mock' }; return; }
+    if (!CFN || CFN.d !== d || now - CFN.t > 5 * 60e3) { const v = await N.fetchNews(d, prevD); CFN = { d, t: now, v }; }
+    const p = ist(now), cut = live ? `${String(Math.floor(p.min / 60)).padStart(2, '0')}:${String(p.min % 60).padStart(2, '0')}:59` : '15:28:00';
+    for (const r of score.rows) r.news = N.newsFor(r.s, CFN.v.ann, CFN.v.bm, prevD, d, null, cut < '15:28:00' ? cut : '15:28:00');
+    const R = N.newsRank(score.rows); const m = new Map(R.map((r) => [r.s, r.nrk]));
+    for (const r of score.rows) { r.nrk = m.get(r.s); r.ntop = r.nrk <= score.k; }
+    score.news = { ok: true, at: CFN.v.at, note: N.RULE_NOTE };
+  } catch (e) { score.news = { ok: false, error: e.message }; }
+}
 const OFR = new Map(); // search stock -> { c, cAt, cOk, daily, dDay, q, qAt, p } (max 12 yaad)
 const mktOpen = (now) => { const dw = new Date(now + 19800e3).getUTCDay(), m = Math.floor(((now + 19800e3) % 864e5) / 60e3); return dw > 0 && dw < 6 && m >= 555 && m <= 931; };
 async function ofRest(OFM, x, now, key = x.fut, needQ = true) { // key = future (x.fut) ya share (x.eq)
@@ -887,7 +901,8 @@ export async function handleFlow(req, res) {
       if (S.phase !== 'ready') { send(req, res, { loading: true, done: S.done, total: S.total, err: S.err, note: CFM.CF_NOTE }); return true; }
       const live = S.live && isOpen(now) && S.date === pi.date;
       const stks = [...S.st.values()], nm = live ? pi.min : 930;
-      let score = null; try { score = CFM.cfScore(stks, nm, await cfDaily(CFM.cfTop10(stks, nm).map((r) => S.st.get(r.s)).filter(Boolean), S.date)); } catch (e) { if (/401/.test(e.message)) throw e; score = { error: e.message }; }
+      let score = null, dm = null; try { dm = await cfDaily(CFM.cfTop10(stks, nm).map((r) => S.st.get(r.s)).filter(Boolean), S.date); score = CFM.cfScore(stks, nm, dm); } catch (e) { if (/401/.test(e.message)) throw e; score = { error: e.message }; }
+      if (score?.rows?.length) await cfNewsAttach(score, dm, live, now);
       send(req, res, { date: S.date, live, nowMin: nm, at: new Date(live ? (S.tickAt || S.quotedAt || now) : S.quotedAt || now).toISOString(), n: S.st.size, note: CFM.CF_NOTE, lists: CFM.cfLists(stks, nm), score });
     } catch (e) { send(req, res, { error: e.message }, 502); } return true; }
   if (p === '/yaad') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(YAAD_PAGE); return true; }

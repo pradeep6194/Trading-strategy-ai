@@ -82,9 +82,15 @@ async function load(){
   const SC=D.score;let sc='';
   if(SC&&SC.error) sc=`<div class="card mut">Gap-up score abhi nahi bana: ${E(SC.error)}</div>`;
   else if(SC&&SC.rows&&SC.rows.length){
-    const tr=SC.rows.map(r=>`<tr${r.top?' style="background:rgba(58,215,255,.08)"':''}><td>${r.top?'<b class="cy">#'+r.srk+'</b>':'#'+r.srk}</td><td><b>${E(r.s)}</b></td><td class="mut">${r.rk}</td><td class="${r.pct<0?'rr':'g'}">${r.pct>0?'+':''}${r.pct}%</td><td class="${r.score>0?'g':'rr'}"><b>${r.score>0?'+':''}${r.score}</b></td><td>${nf(r.cur)}</td><td class="cy">${nf(r.fut)}</td><td>${r.lot??'–'}</td></tr>`).join('');
-    sc=`<div class="card" style="border-color:#3ad7ff"><div class="wh"><b>GAP-UP SCORE · TOP ${SC.k}</b><span class="mut">3:00 wali list ke 10 (sector max 2) mein se</span></div>
-      <table><thead><tr><th>SCORE #</th><th>STOCK</th><th>RANK</th><th>GIRA</th><th>SCORE</th><th>AB (CASH)</th><th>FUTURE</th><th>LOT</th></tr></thead><tbody>${tr}</tbody></table>
+    const NW=SC.news&&SC.news.ok, top=r=>NW?r.ntop:r.top;
+    const nwc=r=>{const n=r.news;if(!n)return'<td class="mut">–</td>';const t=n.cats&&n.cats.length?n.cats.join(', '):'';return `<td title="${E(t)}">${n.n}${n.nx?` <span class="cy">(${n.nx})</span>`:''}${t?`<div class="mut" style="font-size:9.5px;max-width:150px">${E(t)}</div>`:''}</td>`;};
+    const rsc=r=>{const x=r.news&&r.news.res;return x==='aaj'?'<td class="rr"><b>AAJ</b></td>':x==='kal'?'<td class="cy">kal</td>':'<td class="mut">–</td>';};
+    const tr=[...SC.rows].sort((a,b)=>NW?a.nrk-b.nrk:a.srk-b.srk).map(r=>`<tr${top(r)?' style="background:rgba(58,215,255,.08)"':''}>${NW?`<td>${top(r)?'<b class="cy">#'+r.nrk+'</b>':'#'+r.nrk}</td>`:''}<td>${!NW&&r.top?'<b class="cy">#'+r.srk+'</b>':'#'+r.srk}</td><td><b>${E(r.s)}</b></td><td class="mut">${r.rk}</td><td class="${r.pct<0?'rr':'g'}">${r.pct>0?'+':''}${r.pct}%</td><td class="${r.score>0?'g':'rr'}"><b>${r.score>0?'+':''}${r.score}</b></td>${nwc(r)}${rsc(r)}<td>${nf(r.cur)}</td><td class="cy">${nf(r.fut)}</td><td>${r.lot??'–'}</td></tr>`).join('');
+    const nn=NW?`<div class="mut" style="margin-top:6px;font-size:10.5px">NEWS = pichhle din 3:30 se ab (3:28 tak) company ki NSE filings ki ginti; bracket mein routine chhod kar (analyst meet, newspaper, trading window waghera). RESULTS = board meeting (results) aaj / kal. ${E(SC.news.note)} Filings ${new Date(SC.news.at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})} par li.</div>`
+      :`<div class="mut" style="margin-top:6px;font-size:10.5px">News number abhi nahi mila${SC.news&&SC.news.error?': '+E(SC.news.error):''}. Ranking sirf score se.</div>`;
+    sc=`<div class="card" style="border-color:#3ad7ff"><div class="wh"><b>GAP-UP SCORE · TOP ${SC.k}${NW?' · NEWS KE SAATH':''}</b><span class="mut">3:00 wali list ke 10 (sector max 2) mein se</span></div>
+      <table><thead><tr>${NW?'<th>NEWS #</th>':''}<th>SCORE #</th><th>STOCK</th><th>RANK</th><th>GIRA</th><th>SCORE</th><th>NEWS</th><th>RESULTS</th><th>AB (CASH)</th><th>FUTURE</th><th>LOT</th></tr></thead><tbody>${tr}</tbody></table>
+      ${nn}
       <div class="mut" style="margin-top:6px;font-size:10.5px">${E(SC.note)}</div></div>`;}
   $('#m').innerHTML=head+sc+`<div class="grid4">${cards}</div><div class="card"><h2>KAISE PADHEIN</h2><ul class="rules">${(D.note||[]).map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`;
 }
