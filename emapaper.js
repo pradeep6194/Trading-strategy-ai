@@ -9,7 +9,7 @@
 //   - 1 lot (65), Nifty index ke bhav par (futures ka premium nahi), kharcha Rs 950 har trade + Rs 950 har mahine ke rollover par.
 // Backtest (edge-research/ema_bb_rsi_15m/bt.py, 1m se 15-min, 2022-01-17 se 2026-12-16): 629 trades, net Rs 6,65,487, 37.5% jeet, PF 1.26,
 //   max DD Rs 1,16,813, har saal plus (2022 1.41L, 2023 1.25L, 2024 1.13L, 2025 2.11L, 2026 75k). Original version (VIX filter NAHI).
-// Chalna: emalive.yml (market ke dauran har 15-min candle band hote hi, 30 Dec 2026 Pradeep: "Jb trade exacute hua tabhi update hana chahiye") + emapaper.yml (16:05 + 19:15 IST backup). Har run trial se 120 din pehle se aaj tak poora dobara chalta hai (sirf band din) -> idempotent.
+// Chalna: paperlive.js (market ke dauran har 15-min candle band hote hi, 30 Dec 2026 Pradeep: "Jb trade exacute hua tabhi update hana chahiye") + emapaper.yml (16:05 + 19:15 IST backup). Har run trial se 120 din pehle se aaj tak poora dobara chalta hai (sirf band din) -> idempotent.
 export const EMA = { id: 'ema_nifty15', kv: 'ema_nifty15_paper', start: '2026-12-31', end: '2027-03-31', lot: 65, flatCost: 950, rr: 6, rsiHi: 60, rsiLo: 40, warmDays: 120, warmBars: 250 };
 export const EMA_NAME = 'EMA 8/9 x 20/21 · 200 EMA + RSI 60/40 · BB stop · 15-min Nifty · long + short';
 export const EMA_RULES = [
@@ -135,7 +135,7 @@ export function simulateIntra(mins, P = EMA) {
   return { trades, open: pos ? { dr: pos, et: e, ep, st, tg, sigT: e, last: last?.[4], exitNext: false } : null };
 }
 
-// ───────── runner: emalive.yml (har minute, market ke dauran) + emapaper.yml (shaam backup) ─────────
+// ───────── runner: paperlive.js (har minute, market ke dauran) + emapaper.yml (shaam backup) ─────────
 const cache = { hist: null, histDay: null };
 async function run(P = EMA, live = false) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js');
@@ -180,7 +180,7 @@ async function ensureCard(sb, P, open) {
     paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, curve: sm.curve },
     updated_at: new Date().toISOString() }], 'id');
 }
-// live loop (emalive.yml): node emapaper.js live 1220 -> har minute band hone ke ~3 sec baad (9:16 ... 15:30 IST) ek run, stop time tak.
+// live loop (haath se chalane ke liye): node emapaper.js live 1220 -> har minute band hone ke ~3 sec baad (9:16 ... 15:30 IST) ek run, stop time tak.
 async function liveLoop(stopHHMM) {
   const stop = Math.floor(+stopHHMM / 100) * 60 + (+stopHHMM % 100), wait = (ms) => new Promise((r) => setTimeout(r, ms));
   for (;;) {
@@ -193,3 +193,4 @@ async function liveLoop(stopHHMM) {
 }
 if (process.argv[1]?.split('/').pop() === 'emapaper.js') {
   (process.argv[2] === 'live' ? liveLoop(process.argv[3] || '1535') : run()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
+export { run as emaRun };

@@ -75,7 +75,7 @@ async function run() {
   const kv = (await sb.select('lab_kv', 'select=v&k=eq.mv_paper').catch(() => []))?.[0]?.v || { done: {} };
   const last = today < MVP.end ? today : MVP.end;
   const want = []; for (let d = MVP.start; d <= last; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) {
-    const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w === 0 || w === 6) continue; if (d === today && nowMin < 935) continue; if (!kv.done[d]) want.push(d); }
+    const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w === 0 || w === 6) continue; if (d === today && nowMin < 916) continue; if (!kv.done[d]) want.push(d); }   // 15:15 band ke baad turant (30 Dec)
   console.log('baaki din:', want.join(',') || 'koi nahi');
   // aaj ka din historical endpoint nahi deta: aaj ke liye intraday endpoint (khaali / galti par purana tarika)
   const h5u = (key, d) => d === today ? `https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(key)}/minutes/5` : `https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${d}/${d}`;

@@ -1,0 +1,31 @@
+name: paper-live
+
+# PAPER ONLY (30 Dec 2026 Pradeep: "Sab kuch turant", "Or ye sb strategy ke liye karo"). paperlive.js: market ke dauran ek lamba job —
+# EMA 8/9 x 20/21 Nifty (emapaper.js) aur BTST (btstpaper.js) har minute; close-fade (cfpaper.js), fade5 (fade5paper.js), VWAP palat (mvpaper.js)
+# apne tay samay par. Start ticker.yml se; ~5h40m par khud agla run dispatch (handoff). Shaam ke purane workflows backup rehte hain. Koi order nahi.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: paperlive
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node paperlive.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
