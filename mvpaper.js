@@ -17,6 +17,7 @@ export const MVP_RULES = [
   '09:30 par "Aaj chalenge" list ke top 5 stock.',
   'Pehli 15 min green: 5-min candle VWAP aur 09:30 bhav dono ke neeche band = SHORT. Red: dono ke upar band = LONG.',
   'Signal candle 11:00 tak. Entry agli 5-min candle ke open par. Stop 1.5%. Baaki 15:15 par band.',
+  '31 Dec 2026 se turant: har minute (1-min) check, signal wale minute par entry, stop chhoote hi exit. Backtest band 5-min candle par tha.',
   'Har trade ~Rs 1 lakh. Kharcha: charges + 5 bps slippage har taraf. PAPER ONLY, 1 mahina (22 Dec - 22 Jan).'];
 const istMin = (t) => { const d = new Date(+t + 19800e3); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
 const hm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
@@ -65,6 +66,44 @@ export function summary(T) { // T: [{ d, net }] din ke kram mein
   return { n: T.length, net: Math.round(eq), win: T.length ? Math.round((T.filter((t) => t.net > 0).length / T.length) * 1000) / 10 : null, pf: gl > 0 ? r2(gw / gl) : null, ddRs: Math.round(dd), curve };
 }
 
+// ───────── live (paperlive.js, 30 Dec 2026 Pradeep: "Sab kuch turant") ─────────
+// Top 5 = fade5paper ke 09:30 rank (lab_kv mv_fade5.live.top) ke pehle 5. Har minute 1-min candles: pehli 15 min ka rang (09:15 open vs 09:29 close),
+// signal jis minute ka close VWAP (09:15 se, 1-min) aur 09:30 bhav dono ke paar ho (11:00 tak) -> usi minute ke close par entry; stop 1.5% chhoote hi;
+// baaki 15:15 (15:14 minute ka close). Backtest 5-min band candle par tha; ye turant wala niyam alag hai.
+export function liveDay(m1, P = MVP) {   // m1: [[ms,o,h,l,c,v]] aaj ke band 1-min, sorted -> trade (khula ho to open: true) ya null
+  const B = m1.map((k) => ({ m: istMin(k[0]), o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] || 0 })).filter((b) => b.m >= 555 && b.m <= 929);
+  const f = B.find((b) => b.m === 555), z = B.find((b) => b.m === 569); if (!f || !z) return null;
+  const dr = z.c > f.o ? 1 : z.c < f.o ? -1 : 0; if (!dr) return null; const c0 = z.c;
+  let pv = 0, vv = 0, sig = -1;
+  for (let i = 0; i < B.length; i++) { const b = B[i]; pv += ((b.h + b.l + b.c) / 3) * b.v; vv += b.v; const vw = vv > 0 ? pv / vv : null;
+    if (b.m < 570 || b.m + 1 > P.cut || vw == null) continue;
+    if ((dr === 1 && b.c < vw && b.c < c0) || (dr === -1 && b.c > vw && b.c > c0)) { sig = i; break; } }
+  if (sig < 0) return null;
+  const d = -dr, ep = B[sig].c, sp = ep * (1 - (d * P.stop) / 100);
+  for (let k = sig + 1; k < B.length; k++) { const b = B[k]; if (b.m >= P.exit) break;
+    if (d === 1 && b.l <= sp) return { side: 'long', d, inAt: hm(B[sig].m + 1), entry: ep, stop: r2(sp), exit: r2(Math.min(b.o, sp)), why: 'stop', outAt: hm(b.m + 1) };
+    if (d === -1 && b.h >= sp) return { side: 'short', d, inAt: hm(B[sig].m + 1), entry: ep, stop: r2(sp), exit: r2(Math.max(b.o, sp)), why: 'stop', outAt: hm(b.m + 1) };
+    if (b.m === P.exit - 1) return { side: d === 1 ? 'long' : 'short', d, inAt: hm(B[sig].m + 1), entry: ep, stop: r2(sp), exit: r2(b.c), why: 'eod', outAt: hm(P.exit) }; }
+  return { side: d === 1 ? 'long' : 'short', d, inAt: hm(B[sig].m + 1), entry: ep, stop: r2(sp), open: true, last: B[B.length - 1].c };
+}
+export async function liveTick() {
+  const { sb } = await import('./sb.js'), U = await import('./upstox.js'), now = Date.now(), today = new Date(now + 19800e3).toISOString().slice(0, 10);
+  if (today < MVP.start || today > MVP.end) return;
+  const F = (await sb.select('lab_kv', 'select=v&k=eq.mv_fade5'))?.[0]?.v?.live; if (!F || F.d !== today || !F.top?.length) return;   // 09:30 rank abhi nahi
+  const uni = (await sb.select('lab_kv', 'select=v&k=eq.flow_universe'))?.[0]?.v?.list || [], by = new Map(uni.map((x) => [x.s, x]));
+  const kv = (await sb.select('lab_kv', 'select=v&k=eq.mv_paper').catch(() => []))?.[0]?.v || { done: {} }; if (kv.done[today]) return;
+  const L = { d: today, top: F.top.slice(0, MVP.top), trades: {} }, rows = [];
+  for (const s of L.top) { const x = by.get(s); if (!x) continue;
+    try { const m1 = ((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(x.eq)}/minutes/1`)).data?.candles || [])
+        .map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => k[0] + 60e3 <= now - 2e3 && new Date(k[0] + 19800e3).toISOString().slice(0, 10) === today).sort((a, b) => a[0] - b[0]);
+      const t = liveDay(m1); if (!t) continue; L.trades[s] = t;
+      if (!t.open) { const mm = money(t); if (mm) rows.push({ key: `${MVP.id}|${s}|${today}`, strategy_id: MVP.id, symbol: s, entry_at: today, exit_at: today, entry: r2(t.entry), exit: t.exit, qty: mm.q, gross: mm.gross, cost: mm.cost, net: mm.net,
+        reason: `${t.side} · entry ${t.inAt} (1-min, turant) · ${t.why === 'stop' ? 'stop ' + t.outAt : '15:15 band'}`, source: 'paper' }); }
+    } catch (e) { if (/401/.test(e.message)) throw e; } }
+  if (rows.length) await sb.upsert('lab_trades', rows, 'key');
+  await sb.upsert('lab_kv', [{ k: 'mv_paper', v: { ...kv, live: L, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], 'k');
+  await ensureCard(sb, true, Object.entries(L.trades).filter(([, t]) => t.open).map(([s, t]) => ({ s, side: t.side, entry: t.entry, at: t.inAt, stop: t.stop })));
+}
 // ───────── runner (GitHub Actions mvpaper.yml): node mvpaper.js ─────────
 async function run() {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js');
@@ -94,17 +133,18 @@ async function run() {
     }
     if (items.length < 100) { console.log(d, 'chhutti / data nahi (' + items.length + ' stocks)'); if (items.length === 0 && d < today) kv.done[d] = { holiday: true }; continue; }
     const R = dayRun(items, d);
+    if (kv.live?.d === d) { R.trades = Object.entries(kv.live.trades || {}).filter(([, t]) => !t.open).map(([s, t]) => ({ s, ...t, sigAt: t.inAt, ...money(t) })).filter((t) => t.q); R.live = true; }   // live (turant) fills hi record
     const rows = R.trades.map((t) => ({ key: `${MVP.id}|${t.s}|${d}`, strategy_id: MVP.id, symbol: t.s, entry_at: d, exit_at: d, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
-      reason: `${t.side} · signal ${t.sigAt} · entry ${t.inAt} · ${t.why === 'stop' ? 'stop ' + t.outAt : '15:15 band'}`, source: 'paper' }));
+      reason: `${t.side} · ${R.live ? '' : 'signal ' + t.sigAt + ' · '}entry ${t.inAt}${R.live ? ' (1-min, turant)' : ''} · ${t.why === 'stop' ? 'stop ' + t.outAt : '15:15 band'}`, source: 'paper' }));
     await ensureCard(sb); if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-    kv.done[d] = { top: R.top, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), miss };
+    kv.done[d] = { top: R.top, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), miss, ...(R.live ? { live: true } : {}) }; if (kv.live?.d === d) delete kv.live;
     console.log(d, 'top', R.top.join(','), 'trades', rows.length, 'net', kv.done[d].net);
     await sb.upsert('lab_kv', [{ k: 'mv_paper', v: { ...kv, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], 'k');
   }
   await ensureCard(sb, true);
 }
 export const BT = { n: 897, netBps: 5.1, pf: null, win: 44, note: 'Backtest 5-min (Dec 2025 - Dec 2026, 0.10% kharcha): Dec-Jun 506 trades -0.004%/trade, Jul-Dec 391 trades +0.12%/trade.' };
-async function ensureCard(sb, sync = false) {
+async function ensureCard(sb, sync = false, open = null) {
   const T = sync ? ((await sb.select('lab_trades', `strategy_id=eq.${MVP.id}&source=eq.paper&select=entry_at,net&order=entry_at.asc`).catch(() => [])) || []).map((r) => ({ d: r.entry_at, net: +r.net })) : [];
   const sm = summary(T), today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
   await sb.upsert('lab_strategies', [{ id: MVP.id, name: MVP_NAME, stage: 'paper', frozen_at: MVP.start,
@@ -112,7 +152,7 @@ async function ensureCard(sb, sync = false) {
     params: { manual: true, rules: MVP_RULES, top: MVP.top, stop: MVP.stop, cut: '11:00', exit: '15:15', start: MVP.start, end: MVP.end },
     verdict: `PAPER ONLY · 1 mahina trial ${MVP.start} se ${MVP.end}${today > MVP.end ? ' (KHATAM)' : ''} · discovery engine ke tests paas NAHI kiye (aapke kehne par) · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
-    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),
+    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: open ? open.length : 0, ...(open ? { live: open } : {}), curve: sm.curve } } : {}),
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'mvpaper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
