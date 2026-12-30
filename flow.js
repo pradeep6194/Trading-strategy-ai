@@ -346,6 +346,18 @@ async function cfDaily(list, D) {
   if (CFD.size > 400) CFD.clear();
   return m;
 }
+// rally cf15 paper record (cf_fade1515_vt) ke chune picks, lab_kv se, 60 sec cache (30 Dec: close fade page par dikhane ke liye)
+let CFR = null;
+async function cfRallyPaper(d, now) {
+  if (MOCK || !SB()) return null;
+  if (!CFR || now - CFR.t > 60e3) { const v = (await sb.select('lab_kv', 'select=v&k=eq.cf_fade1515_vt'))?.[0]?.v || null; CFR = { t: now, v }; }
+  const v = CFR.v; if (!v) return null;
+  const P = v.pend?.[d], D = v.done?.[d];
+  const cur = P ? { d, picks: P.picks.map((x) => ({ s: x.s, sig: x.sig, entry: x.entry, lot: x.lot })) } : D && !D.holiday ? { d, picks: (D.picks || []).map((s) => ({ s })), net: D.net, exit: D.exit } : null;
+  const ld = Object.keys(v.done || {}).filter((x) => x < d && !v.done[x]?.holiday).sort().pop();
+  const prev = ld ? { d: ld, picks: v.done[ld].picks || [], net: v.done[ld].net, exit: v.done[ld].exit, cashNet: v.done[ld].vt?.cashNet ?? null } : null;
+  return { cur, prev };
+}
 // close-fade score ke 10 ke saath news number (cfnews.js): NSE filings + results meetings, 5 min cache (din ke hisaab se)
 let CFN = null;
 async function cfNewsAttach(score, dm, live, now) {
@@ -872,7 +884,8 @@ export async function handleFlow(req, res) {
       const stks = [...S.st.values()], nm = live ? pi.min : 930;
       let score = null, dm = null; try { dm = await cfDaily(CFM.cfTop10(stks, nm).map((r) => S.st.get(r.s)).filter(Boolean), S.date); score = CFM.cfScore(stks, nm, dm); } catch (e) { if (/401/.test(e.message)) throw e; score = { error: e.message }; }
       if (score?.rows?.length) await cfNewsAttach(score, dm, live, now);
-      send(req, res, { date: S.date, live, nowMin: nm, at: new Date(live ? (S.tickAt || S.quotedAt || now) : S.quotedAt || now).toISOString(), n: S.st.size, note: CFM.CF_NOTE, lists: CFM.cfLists(stks, nm), score });
+      let rally = null; try { rally = { ...CFM.cfRally(stks, nm), note: CFM.CF_RALLY_NOTE }; try { rally.paper = await cfRallyPaper(S.date, now); } catch (e) { rally.paper = { error: e.message }; } } catch (e) { rally = { error: e.message }; }
+      send(req, res, { date: S.date, live, nowMin: nm, at: new Date(live ? (S.tickAt || S.quotedAt || now) : S.quotedAt || now).toISOString(), n: S.st.size, note: CFM.CF_NOTE, lists: CFM.cfLists(stks, nm), score, rally });
     } catch (e) { send(req, res, { error: e.message }, 502); } return true; }
   if (p === '/m40') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(M40_PAGE); return true; }
   if (p === '/api/m40') { // roz shaam (mvpaper.yml -> m40.js) bani list + pichhli lists ka nateeja, lab_kv 'm40'

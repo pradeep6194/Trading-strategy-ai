@@ -44,3 +44,24 @@ export function cfScore(stocks, nowMin, dmap) {
   const R = scoreRank(T.map((r) => ({ r, f: scoreFeatures((by.get(r.s)?.c || []).filter((k) => k && +k[1] > 0), r.cur, dmap.get(r.s) || [], null) })));
   return { k: SCORE_K, note: CF_SCORE_NOTE, rows: R.map((z) => ({ ...z.r, score: z.score, srk: z.srk, top: z.srk <= SCORE_K, gotDaily: (dmap.get(z.r.s) || []).length > 0 })) };
 }
+// Rally cf15 (Pradeep 30 Dec 2026 "Is wale stocks 3:15 pr close fade page pr bhi dikhao"): paper record cf_fade1515_vt (cfpaper.js CF4) ka niyam.
+// 14:45 wali 5-min candle ke open se 15:15 tak (15:10 candle ka close) % chaal, sabse zyada gire 5, sector ki had nahi.
+// 15:15 se pehle: abhi ke bhav tak (kachchi list, badal sakti hai). 15:15 ke baad: 15:10 candle ke close par pakki (paper isi par chunta hai).
+export const RALLY_K = 5, RALLY_REF = 885, RALLY_END = 910;
+export const CF_RALLY_NOTE = 'Rally cf15 (paper record "Close-fade 3:15", cf_fade1515_vt): 2:45 wali candle ke open se 3:15 tak sabse zyada gire 5 F&O stock, sector ki had nahi. Paper inke FUTURE 3:15 par leta hai, agle din 09:15 open par bechta hai. 3:15 se pehle list kachchi hai; 3:15 ke baad pakki. Jis stock ka 20 din ka ATR na ho (naya stock) ya kal ke band se 25% se zyada farak ho, use paper chhod deta hai, isliye kabhi ek naam alag ho sakta hai. Future ka bhav abhi ka hai, 3:15 wala nahi. Sirf jaankari, koi order nahi.';
+export function cfRally(stocks, nowMin, k = RALLY_K) {
+  const started = nowMin >= RALLY_REF + 5, final = nowMin >= RALLY_END + 5;
+  const out = { k, started, final, rows: [], n: 0 }; if (!started) return out;
+  for (const x of stocks) {
+    const C = (x.c || []).filter((z) => z && +z[1] > 0); if (!C.length) continue;
+    const a = C.find((z) => istMin(z[0]) === RALLY_REF); if (!a) continue;   // paper bhi 14:45 candle ke bina stock nahi leta
+    let cur;
+    if (final) { const b = C.find((z) => istMin(z[0]) === RALLY_END); if (!b) continue; cur = +b[4]; }
+    else { const last = C[C.length - 1]; cur = x.ltp > 0 ? x.ltp : +last[4]; }
+    const ref = +a[1]; if (!(ref > 0) || !(cur > 0)) continue;
+    const pct = (cur / ref - 1) * 100; if (Math.abs(pct) > 20) continue;
+    out.rows.push({ s: x.s, pct: r2(pct), ref: r2(ref), cur: r2(cur), fut: x.fltp > 0 ? r2(x.fltp) : null, lot: x.lot || null, val: x.lot > 0 && x.fltp > 0 ? Math.round(x.lot * x.fltp) : null });
+  }
+  out.n = out.rows.length; out.rows.sort((p, q) => p.pct - q.pct); out.rows = out.rows.slice(0, k).map((r, i) => ({ rk: i + 1, ...r }));
+  return out;
+}
