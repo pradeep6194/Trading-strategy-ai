@@ -215,7 +215,9 @@ async function run(CF, NAME, RULES, BT) {
       kv.lotCost = LOT_COST; await save(); console.log(CF.id, 'kharcha', old, '->', LOT_COST, 'purane trades/log badle'); }
   } else if (kv.lotCost !== LOT_COST) kv.lotCost = LOT_COST;
   const last = today < CF.end ? today : CF.end;
-  const want = []; for (let d = CF.start; d <= last; d = nextDay(d)) { if (!wkday(d) || kv.done[d]) continue; if (d === today && nowMin < 935) continue; want.push(d); }
+  // 30 Dec 2026 (Pradeep "Sab kuch turant"): entry candle band hote hi picks (15:15 wala 15:16 par, baaki 15:31 par), exit candle aate hi (paperlive.js chalata hai)
+  const entryReady = CF.entryMin ? CF.entryMin + 6 : 931, exitReady = CF.exitMin ? CF.exitMin + 6 : 556;
+  const want = []; for (let d = CF.start; d <= last; d = nextDay(d)) { if (!wkday(d) || kv.done[d]) continue; if (d === today && nowMin < entryReady) continue; want.push(d); }
   console.log('baaki din:', want.join(',') || 'koi nahi');
   const card = (sync) => ensureCard(sb, CF, NAME, RULES, BT, sync, kv);
   await card(); if (!want.length) { await card(true); return; }
@@ -252,12 +254,12 @@ async function run(CF, NAME, RULES, BT) {
     // 2) agla trading din ka 09:15 open
     let e = null, opens = null, ats = {}, o930 = {};
     for (let x = nextDay(d); x <= today; x = nextDay(x)) {
-      if (!wkday(x)) continue; if (x === today && nowMin < (CF.exitMin || 555) + 10) break;
+      if (!wkday(x)) continue; if (x === today && nowMin < exitReady) break;
       const o = {}; let got = 0; ats = {}; o930 = {};
       for (const p of P.picks) { try { const ck = (CF.fut ? 'F|' : '') + p.s + '|' + x, KY = CF.fut ? p.key : p.eq || by.get(p.s)?.eq; if (!KY) continue; if (!C5.has(ck)) C5.set(ck, await h5(KY, x)); const c = C5.get(ck); const k = exitPrice(c, p.entry, CF, istMin); if (k) { o[p.s] = k.px; ats[p.s] = k.at; got++; const op = c.find((z) => istMin(z[0]) === 555), h = c.find((z) => istMin(z[0]) === 565); if (op && h) o930[p.s] = { open: +op[1], c930: +h[4] }; } } catch (er) { if (/401/.test(er.message)) throw er; } }
       if (got) { e = x; opens = o; break; }
       // kisi pick ka bhav nahi (jaise stock F&O list se bahar ho gaya) par bazaar khula tha: din band karo, us pick ko skip likho (warna record wahin atka rehta)
-      { const rk = 'REF|' + x; if (!C5.has(rk)) C5.set(rk, await h5(uni[0].eq, x).catch(() => [])); if (C5.get(rk).length && (x < today || nowMin >= (CF.exitMin || 555) + 10)) { e = x; opens = o; break; } }
+      { const rk = 'REF|' + x; if (!C5.has(rk)) C5.set(rk, await h5(uni[0].eq, x).catch(() => [])); if (C5.get(rk).length && (x < today || nowMin >= exitReady)) { e = x; opens = o; break; } }
       if (x === today) break; // aaj ka data abhi nahi
     }
     if (!e) { console.log(CF.id, d, 'exit ka din abhi nahi'); continue; }
@@ -352,7 +354,7 @@ async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
     params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, fut: !!CF.fut, lotCost: CF.flatCost || null, score: CF.score || null, mode: CF.mode || 'atr', secMax: CF.secMax || null, pdc: !!CF.pdc, entry: CF.entryMin ? '15:15 (future)' : '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end, ...(kv ? { daxLog: daxLog(kv.done) } : {}) },
     verdict: `PAPER ONLY · 1 mahina trial ${CF.start} se ${CF.end}${today > CF.end ? ' (KHATAM)' : ''} · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
-    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),
+    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: Object.values(kv?.pend || {}).reduce((a, P) => a + (P?.picks?.length || 0), 0), curve: sm.curve } } : {}),
     updated_at: new Date().toISOString() }], 'id');
 }
 // Sirf dekhna (kuch likhta nahi): node cfpaper.js picks 2026-12-24 -> us din ke dono records ke picks log mein

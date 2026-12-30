@@ -6,7 +6,7 @@
 //   - Stop loss entry ka 50% (entry wali candle ke baad ki candles se; agli subah gap bhi). Exit agle trading din 9:25 (9:20 wali candle ka close).
 //   - Dono side ek saath ho sakti hain. Har side din mein ek baar. 1 lot, kharcha flat Rs 60 per trade (Pradeep: buy + sell dono milakar), slippage nahi.
 // Backtest (Oct 2024 - Dec 2026, 5-min data, Rs60): 352 trades, slippage ke saath +Rs85,157 (max gira daur -Rs82,935), bina slippage +Rs1,43,371 (-Rs54,213).
-// Chalna: btstlive.yml (market ke dauran har minute, 1-min; 30 Dec 2026 "Sab kuch turant") + btstpaper.yml (15:45 IST + 19:10 IST backup + 12:30 IST agle din ka catch-up, weekdays). lab_kv btst_paper = kaunsa din ho chuka + khuli positions. Chhoota din agli run mein.
+// Chalna: paperlive.js (market ke dauran har minute, 1-min; 30 Dec 2026 "Sab kuch turant") + btstpaper.yml (15:45 IST + 19:10 IST backup, weekdays). lab_kv btst_paper = kaunsa din ho chuka + khuli positions. Chhoota din agli run mein.
 import zlib from 'node:zlib';
 export const BTST = { id: 'btst_overnight', start: '2026-12-28', end: '2027-03-31', lo: 50, hi: 75, mid: 62.5, mult: 1.5, stopFrac: 0.5, cost: 60, capital: 50000, lot: 65 };
 export const BTST_NAME = 'Overnight Edge BTST · Nifty weekly options · 9:20 mark, 1.5x buy-stop, agli subah 9:25 exit';
@@ -144,7 +144,7 @@ function tradeRow(P, p, D, x, tag = '') {
   return { key: `${P.id}|${p.d}|${p.type}`, strategy_id: P.id, symbol: p.sym, entry_at: p.d, exit_at: D, entry: p.entry, exit: r2(x.px), qty: p.lot, gross: m.gross, cost: m.cost, net: m.net,
     reason: `${p.type} · 9:20 bhav ${r2(p.mark)} · buy ${p.entry} (${p.d} ${p.at}) · stop ${p.stop} · exit ${D} ${hm(x.m)} ${x.why}${tag}`, source: 'paper' };
 }
-// ───────── live (btstlive.yml, 30 Dec 2026 Pradeep: "Sab kuch turant"): market ke dauran har minute, 1-min candles ─────────
+// ───────── live (paperlive.js, 30 Dec 2026 Pradeep: "Sab kuch turant"): market ke dauran har minute, 1-min candles ─────────
 // 9:20 par strike chuno (5-min 9:15 candle, pehle jaisa). Phir har band minute: buy-stop 1.5x chhua -> turant entry; 50% stop chhua -> turant exit;
 // kal ki position: gap/stop turant, warna 9:24 wale minute ke close par (9:25). lab_kv btst_live = aaj ke fills; shaam ka run inhi ko use karta hai.
 export function liveSide(bars1, pick, prev, P = BTST) {   // -> { ent, closed } (bars1: aaj ke band 1-min, m = minute)
@@ -221,3 +221,4 @@ async function ensureCard(sb, P, open) {
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'btstpaper.js') { (process.argv[2] === 'live' ? liveLoop(process.argv[3] || '1535') : run()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
+export { liveTick as btstLiveTick, run as btstRun };

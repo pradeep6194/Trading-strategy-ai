@@ -36,8 +36,16 @@ export function dayFade(items, d, P = FP) {
   return { top, trades, k: R.k };
 }
 
+// 30 Dec 2026 (Pradeep "Sab kuch turant"): 09:30 entry turant dikhe -> entry mode (paperlive.js 09:31 / 09:36 par): aaj ke picks + entry bhav, card par khuli position.
+// Exit 15:15 par: paperlive 15:16 par normal run chalata hai (din ka hisaab wahi purana).
+export function liveEntries(items, d, P = FP) {
+  const R = rank(items, d, 570), top = R.rows.slice(0, P.top).map((r) => r.s), by = new Map(items.map((x) => [x.s, x])), pos = [];
+  for (const s of top) { const it = by.get(s), r5 = ret5(it.dl, d), x = slots(it.c5)[P.inI]; if (r5 == null || Math.abs(r5) < P.thr || !x) continue;
+    pos.push({ s, side: r5 > 0 ? 'short' : 'long', r5: r2(r5), entry: x[0], at: '09:30' }); }
+  return { top, pos };
+}
 // ───────── runner (GitHub Actions mvpaper.yml, mvpaper.js ke baad): node fade5paper.js ─────────
-async function run() {
+async function run(entryMode = false) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js');
   const istDay = (ms) => new Date(ms + 19800e3).toISOString().slice(0, 10), istMin = (ms) => { const t = new Date(ms + 19800e3); return t.getUTCHours() * 60 + t.getUTCMinutes(); };
   const now = Date.now(), today = istDay(now), nowMin = istMin(now);
@@ -46,9 +54,10 @@ async function run() {
   const kv = (await sb.select('lab_kv', 'select=v&k=eq.mv_fade5').catch(() => []))?.[0]?.v || { done: {} };
   const last = today < FP.end ? today : FP.end;
   const want = []; for (let d = FP.start; d <= last; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) {
-    const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w === 0 || w === 6) continue; if (d === today && nowMin < 935) continue; if (!kv.done[d]) want.push(d); }
+    const w = new Date(d + 'T12:00:00Z').getUTCDay(); if (w === 0 || w === 6) continue; if (d === today && nowMin < 916) continue; if (!kv.done[d]) want.push(d); }   // 15:15 band candle ke baad turant (30 Dec)
+  if (entryMode) { if (want.length || kv.done[today] || nowMin < 571) { console.log('entry mode: abhi nahi'); return; } want.push(today); }
   console.log('baaki din:', want.join(',') || 'koi nahi');
-  await ensureCard(sb); if (!want.length) { await ensureCard(sb, true); return; }
+  await ensureCard(sb, false, kv); if (!want.length) { await ensureCard(sb, true, kv); return; }
   const hist = (key, d) => `https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${d}/${d}`;
   const h5 = async (key, d) => { let c = []; const intra = `https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(key)}/minutes/5`;
     try { c = (await U.upstoxJson(d === today ? intra : hist(key, d))).data?.candles || []; } catch (e) { if (/401/.test(e.message) || d !== today) throw e; }
@@ -65,6 +74,9 @@ async function run() {
       } catch (e) { if (/401/.test(e.message)) throw e; miss++; }
     }
     if (items.length < 100) { console.log(d, 'chhutti / data nahi (' + items.length + ' stocks)'); if (items.length === 0 && d < today) kv.done[d] = { holiday: true }; continue; }
+    if (entryMode) { const L = liveEntries(items, d); kv.live = { d, ...L, at: new Date().toISOString() };
+      await sb.upsert('lab_kv', [{ k: 'mv_fade5', v: { ...kv, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], 'k');
+      console.log(d, 'entry', L.pos.map((p) => p.s + ' ' + p.side + ' @' + p.entry).join(', ') || '-'); await ensureCard(sb, true, kv); return; }
     const R = dayFade(items, d);
     // selective filter (intra.js selpaper) ke liye 09:30 ka context: breadth (09:25 candle close > kal ka close) aur Nifty. Purane trial par koi asar nahi.
     let ctx = null; try { const pc = (it) => it.dl[it.dl.length - 1]?.[3], c925 = (it) => it.c5.find((k) => istMin(k[0]) === 565)?.[4];
@@ -74,14 +86,14 @@ async function run() {
     const rows = R.trades.map((t) => ({ key: `${FP.id}|${t.s}|${d}`, strategy_id: FP.id, symbol: t.s, entry_at: d, exit_at: d, entry: t.entry, exit: t.exit, qty: t.q, gross: t.gross, cost: t.cost, net: t.net,
       reason: `${t.side} · 5 din ${t.r5 > 0 ? '+' : ''}${t.r5}% · entry 09:30 · 15:15 band`, source: 'paper' }));
     if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-    kv.done[d] = { top: R.top, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), miss, ctx };
+    kv.done[d] = { top: R.top, n: rows.length, net: Math.round(rows.reduce((a, r) => a + r.net, 0)), miss, ctx }; if (kv.live?.d === d) delete kv.live;
     console.log(d, 'trades', rows.length, 'net', kv.done[d].net);
     await sb.upsert('lab_kv', [{ k: 'mv_fade5', v: { ...kv, at: new Date().toISOString() }, updated_at: new Date().toISOString() }], 'k');
   }
-  await ensureCard(sb, true);
+  await ensureCard(sb, true, kv);
 }
 export const FBT = { n: 2047, netBps: 7.7, win: 53.7, note: 'Backtest 15-min (0.12% kharcha): 2023-24 3073 trades +0.112%/trade, 2025-26 2047 trades +0.077%/trade (pakka nahi; 2026 pehli chhamahi minus).' };
-async function ensureCard(sb, sync = false) {
+async function ensureCard(sb, sync = false, kv = null) {
   const T = sync ? ((await sb.select('lab_trades', `strategy_id=eq.${FP.id}&source=eq.paper&select=entry_at,net&order=entry_at.asc`).catch(() => [])) || []).map((r) => ({ d: r.entry_at, net: +r.net })) : [];
   const sm = summary(T), today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
   await sb.upsert('lab_strategies', [{ id: FP.id, name: FP_NAME, stage: 'paper', frozen_at: FP.start,
@@ -89,7 +101,7 @@ async function ensureCard(sb, sync = false) {
     params: { manual: true, rules: FP_RULES, top: FP.top, thr: FP.thr, entry: '09:30', exit: '15:15', start: FP.start, end: FP.end },
     verdict: `PAPER ONLY · 1 mahina trial ${FP.start} se ${FP.end}${today > FP.end ? ' (KHATAM)' : ''} · discovery engine ke tests paas NAHI kiye (aapke kehne par) · ${FBT.note}`,
     wf: { n: FBT.n, netBps: FBT.netBps, win: FBT.win },
-    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: 0, curve: sm.curve } } : {}),
+    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: kv?.live?.d === today ? kv.live.pos.length : 0, ...(kv?.live?.d === today ? { live: kv.live.pos } : {}), curve: sm.curve } } : {}),
     updated_at: new Date().toISOString() }], 'id');
 }
-if (process.argv[1]?.split('/').pop() === 'fade5paper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
+if (process.argv[1]?.split('/').pop() === 'fade5paper.js') { run(process.argv[2] === 'entry').then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
