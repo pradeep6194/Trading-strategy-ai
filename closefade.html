@@ -51,7 +51,7 @@ select{background:#0b141a;color:var(--tx);border:1px solid var(--ln);font:inheri
 @media(max-width:560px){.tb th:nth-child(8),.tb tr:not(:has(.w)) td:nth-child(8){display:none}.tb td.w{max-width:none}.tb td,.tb th{padding:5px 3px}}
 @media(max-width:760px){main{padding:8px}nav{margin-left:0}.brand{font-size:13px}}
 </style><script src="/jv.js" defer></script></head><body>
-<header><div class="brand">◢ CLOSE-FADE<small>2:00 · 2:30 · 2:45 · 3:00 SE AB TAK SABSE ZYADA GIRE F&amp;O STOCK · SIRF JAANKARI</small></div>
+<header><div class="brand">◢ CLOSE-FADE<small>2:00 · 2:30 · 2:45 · 3:00 SE AB TAK SABSE ZYADA GIRE F&amp;O STOCK · RALLY CF15 3:15 · SIRF JAANKARI</small></div>
 <nav><a href="/jarvis" style="color:#3ad7ff">🤖 JARVIS</a><a href="/yaad" title="Har paper trade ka faisla dobara, us waqt ki yaad ke saath">🧠 YAAD</a><a href="/movers">AAJ CHALENGE</a><a href="/m40">PEHLE 40 MIN</a><a href="/flow">MARKET FLOW</a><a href="/orderflow">ORDER FLOW</a><a href="/">STRATEGY LAB</a></nav><span id="upd" class="mut"></span></header>
 <main id="m"><div class="card mut">Load ho raha hai…</div></main>
 <style>
@@ -92,7 +92,22 @@ async function load(){
       <table><thead><tr>${NW?'<th>NEWS #</th>':''}<th>SCORE #</th><th>STOCK</th><th>RANK</th><th>GIRA</th><th>SCORE</th><th>NEWS</th><th>RESULTS</th><th>AB (CASH)</th><th>FUTURE</th><th>LOT</th></tr></thead><tbody>${tr}</tbody></table>
       ${nn}
       <div class="mut" style="margin-top:6px;font-size:10.5px">${E(SC.note)}</div></div>`;}
-  $('#m').innerHTML=head+sc+`<div class="grid4">${cards}</div><div class="card"><h2>KAISE PADHEIN</h2><ul class="rules">${(D.note||[]).map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`;
+  const RA=D.rally;let ra='';
+  if(RA&&RA.error) ra=`<div class="card mut">Rally cf15 list abhi nahi bani: ${E(RA.error)}</div>`;
+  else if(RA){
+    const PP=RA.paper&&RA.paper.cur, ps=new Set((PP&&PP.picks||[]).map(x=>x.s));
+    const st=!RA.started?'<span class="mut">2:50 ke baad list banegi</span>':RA.final?'<span class="g">3:15 par pakki</span>':'<span class="or">kachchi · 3:15 tak badal sakti hai</span>';
+    const tr=RA.rows.map(r=>`<tr${ps.has(r.s)?' style="background:rgba(58,215,255,.08)"':''}><td>${r.rk}</td><td><b>${E(r.s)}</b>${ps.has(r.s)?' <span class="cy">✓</span>':''}</td><td class="${r.pct<0?'rr':'g'}"><b>${r.pct>0?'+':''}${r.pct}%</b></td><td class="hd">${nf(r.ref)}</td><td>${nf(r.cur)}</td><td class="cy">${nf(r.fut)}</td><td>${r.lot??'–'}</td><td class="hd mut">${r.val?'₹'+(r.val/1e5).toFixed(1)+'L':'–'}</td></tr>`).join('');
+    let pl='';
+    if(RA.paper&&RA.paper.error) pl=`Paper record ke picks nahi padh paaye: ${E(RA.paper.error)}`;
+    else if(PP) pl=`Paper record ne ${dd(PP.d)} ko chune: <b class="cy">${PP.picks.map(x=>E(x.s)+(x.sig!=null?' '+x.sig+'%':'')).join(', ')}</b>${PP.net!=null?` · futures net ₹${nf(PP.net)} (exit ${dd(PP.exit)})`:''}.`;
+    else if(RA.paper) pl=`Paper record ke ${dd(D.date)} ke picks shaam ki paper run ke baad yahan aayenge.`;
+    const pv=RA.paper&&RA.paper.prev; if(pv) pl+=`${pl?'<br>':''}Pichhla din ${dd(pv.d)}: ${pv.picks.map(E).join(', ')} → futures net <b class="${pv.net>=0?'g':'rr'}">₹${nf(pv.net)}</b>${pv.cashNet!=null?` (cash ₹${nf(pv.cashNet)})`:''}, exit ${dd(pv.exit)} 09:15.`;
+    ra=`<div class="card" style="border-color:#ffb020"><div class="wh"><b style="color:#ffb020">RALLY CF15 · 3:15 PICKS · TOP ${RA.k}</b>${st}</div>
+      ${RA.started?`<table><thead><tr><th>#</th><th>STOCK</th><th>GIRA</th><th class="hd">2:45 BHAV</th><th>${RA.final?'3:15 BHAV':'AB (CASH)'}</th><th>FUTURE AB</th><th>LOT</th><th class="hd">1 LOT</th></tr></thead><tbody>${tr||'<tr><td colspan="8" class="mut">Data nahi</td></tr>'}</tbody></table>`:''}
+      ${pl?`<div style="margin-top:6px;font-size:11px">${pl}</div>`:''}
+      <div class="mut" style="margin-top:6px;font-size:10.5px">${E(RA.note)}</div></div>`;}
+  $('#m').innerHTML=head+sc+ra+`<div class="grid4">${cards}</div><div class="card"><h2>KAISE PADHEIN</h2><ul class="rules">${(D.note||[]).map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`;
 }
 load();
 </script></body></html>
