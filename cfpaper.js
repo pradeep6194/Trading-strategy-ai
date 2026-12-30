@@ -346,7 +346,8 @@ async function showCandles(arg) {
   const ist = (ms) => new Date(ms + 19800e3).toISOString().slice(0, 16).replace('T', ' ');
   for (const s of list.split(',')) { const u = by.get(s); if (!u) { console.log('CANDLE', s, 'universe mein nahi'); continue; }
     for (const [k, nm] of [[u.eq, 'cash'], [u.fut, 'future']]) for (const day of [d1, d2]) {
-      const c = ((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(k)}/minutes/5/${day}/${day}`)).data?.candles || []).map((z) => [Date.parse(z[0]), ...z.slice(1)]).sort((a, b) => a[0] - b[0]);
+      const todayIst = new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
+      const c = ((await U.upstoxJson(day === todayIst ? `https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(k)}/minutes/5` : `https://api.upstox.com/v3/historical-candle/${encodeURIComponent(k)}/minutes/5/${day}/${day}`)).data?.candles || []).map((z) => [Date.parse(z[0]), ...z.slice(1)]).sort((a, b) => a[0] - b[0]);
       for (const z of c) { const t = ist(z[0]).slice(11); if ((day === d1 && t >= '15:00') || (day === d2 && t <= '09:40')) console.log(`CANDLE ${s} ${nm} ${k} ${ist(z[0])} O ${z[1]} H ${z[2]} L ${z[3]} C ${z[4]} V ${z[5]}`); } } }
 }
 async function showPicks(d) {
