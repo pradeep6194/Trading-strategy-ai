@@ -113,7 +113,7 @@ function tick(){$('#clk').textContent=new Date().toLocaleTimeString('en-IN',{tim
 setInterval(tick,1000);tick();
 // ── polling (tab chhupa ho to ruk jaata hai) ──
 const P={};function poll(k,fn,live,closed){P[k]={fn,live,closed,t:0,busy:false}}
-async function run(k,force){const p=P[k];if(!p||p.busy)return;const ms=open?p.live:p.closed;if(!force&&Date.now()-p.t<ms)return;p.busy=true;try{await p.fn()}catch(e){console.warn(k,e)}finally{p.t=Date.now();p.busy=false}}
+async function run(k,force){const p=P[k];if(!p||p.busy)return;const ms=open?p.live:p.closed;if(!force&&Date.now()-p.t<(p.retry||ms))return;p.busy=true;let r;try{r=await p.fn()}catch(e){console.warn(k,e);r=30e3}finally{p.t=Date.now();p.retry=typeof r==='number'?Math.min(r,ms):0;p.busy=false}} // fn number lautaye = itne ms baad dobara (data load ho raha ho)
 const runAll=f=>{if(document.hidden)return;for(const k in P)run(k,f)};
 setInterval(()=>runAll(false),3000);document.addEventListener('visibilitychange',()=>runAll(false));
 // ── 0: index strip ──
@@ -125,7 +125,7 @@ $('#strip').addEventListener('click',e=>{const t=e.target.closest('.tk[data-s]')
 function cseg(){$('#cseg').innerHTML=IDX.map(s=>`<button data-s="${s}" class="${s===sym?'on':''}">${SH[s]}</button>`).join('')+(IDX.includes(sym)?'':`<button class="on" data-s="${E(sym)}">${E(sym)}</button>`)}
 $('#cseg').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setSym(b.dataset.s)});
 function setSym(s){s=String(s||'').toUpperCase().trim();if(!s)return;sym=s;LS.nabzS=s;cseg();strip();D.ch=null;$('#b1').innerHTML='<div class="mut">'+E(s)+' load ho raha hai…</div>';run('ch',true)}
-poll('ch',async()=>{const s=sym,d=await J('/api/deck/c?s='+encodeURIComponent(s));if(s!==sym)return;D.ch=d;chart()},60e3,600e3);
+poll('ch',async()=>{const s=sym,d=await J('/api/deck/c?s='+encodeURIComponent(s));if(s!==sym)return;D.ch=d;chart();if(d.error)return 10e3},60e3,600e3);
 function chart(){const d=D.ch,el=$('#b1');if(!d)return;if(d.error){el.innerHTML=`<div class="err">${E(sym)}: ${E(d.error)}</div>`;return}
  const C=d.c||[];if(!C.length){el.innerHTML=`<div class="mut">${E(d.s)}: abhi koi candle nahi.</div>`;return}
  const iq=D.idx&&D.idx.rows&&D.idx.rows.find(x=>x.s===d.s),mr=D.mkt&&D.mkt.rows&&D.mkt.rows.find(r=>r[0]===d.s);
@@ -154,7 +154,7 @@ function draw(C,prev){const sv=$('#cv');if(!sv)return;const w=sv.clientWidth||60
  sv.onmousemove=show;sv.ontouchstart=show;sv.ontouchmove=show;sv.onmouseleave=()=>{const hv=sv.querySelector('#hv');hv&&hv.setAttribute('visibility','hidden')}}
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>D.ch&&chart(),150)});
 // ── 2/4/6: market (breadth + watchlist + movers) ──
-poll('mkt',async()=>{D.mkt=await J('/api/deck/mkt');watch();breadth();movers();syms()},20e3,300e3);
+poll('mkt',async()=>{D.mkt=await J('/api/deck/mkt');watch();breadth();movers();syms();if(!D.mkt.n)return 8e3},20e3,300e3);
 const M=()=>new Map(((D.mkt&&D.mkt.rows)||[]).map(r=>[r[0],r]));
 function syms(){const r=(D.mkt&&D.mkt.rows)||[];if(!r.length||$('#syms').children.length)return;$('#syms').innerHTML=IDX.concat(r.map(x=>x[0]).sort()).map(s=>`<option value="${E(s)}">`).join('')}
 function watch(){const m=M(),el=$('#b2'),d=D.mkt;$('#wn').textContent=W.length+' stock';$('#wed').style.color=edit?'var(--ac)':'';
@@ -179,7 +179,7 @@ function movers(){const d=D.mkt,el=$('#b6');if(!d||!d.n){if(d&&d.error)el.innerH
  $('#x6').textContent=d.at?hm(d.at):'';el.innerHTML=`<div class="two"><div><div class="sub up">▲ SABSE ZYADA BADHE</div>${T(d.gain||[])}</div><div><div class="sub dn">▼ SABSE ZYADA GIRE</div>${T(d.lose||[])}</div></div>`}
 $('#b6').addEventListener('click',e=>{const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
 // ── 3: close fade picks ──
-poll('cf',async()=>{const p=ist();if(open&&p.min<830&&D.cf&&!D.cf.error){return}D.cf=await J('/api/closefade');picks()},60e3,600e3);
+poll('cf',async()=>{const p=ist();if(open&&p.min<830&&D.cf&&!D.cf.error&&!D.cf.loading){return}D.cf=await J('/api/closefade');picks();if(D.cf.loading||D.cf.error)return 10e3},60e3,600e3);
 function picks(){const d=D.cf,el=$('#b3');if(!d)return;if(d.error){el.innerHTML=`<div class="err">Close fade list nahi aayi: ${E(d.error)}</div>`;return}
  if(d.loading){el.innerHTML=`<div class="mut">Stocks load ho rahe hain (${d.done||0}/${d.total||0})…</div>`;return}
  let h=`<div class="mut" style="margin-bottom:4px">${E(d.date||'')} · ${d.live?'<span class="up">live</span>':'pichhla session'} · ${d.at?hm(d.at):''}</div>`;
