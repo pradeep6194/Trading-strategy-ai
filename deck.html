@@ -339,7 +339,7 @@ function netRender(){const el=$('#njb');if(!el||!SVS.s)return;const n=SVS.net[SV
  $('#njx').textContent=A.length?A.length+' rishte':'';
  const chips=`<div class="nf"><button data-nf="" class="${F?'':'on'}">SAB ${A.length}</button>${Object.entries(NT).map(([t,[l]])=>`<button data-nf="${t}" class="${F===t?'on':''}" style="${F===t?'':'color:'+NT[t][1]}">${l} ${cnt(t)}</button>`).join('')}</div>`;
  if(!A.length){el.innerHTML=chips+`<div class="mut">Data nahi mila. ${netCov(n)}</div>`;return}
- const G=V.slice(0,12),w=360,h=360,cx=w/2,cy=h/2,RX=w/2-46,RY=h/2-20;let g='';
+ const G=F?V.slice(0,12):(()=>{const by=Object.keys(NT).map(t=>A.filter(x=>x.t===t)),o=[];for(let i=0;o.length<12&&i<12;i++)for(const L of by)if(L[i]&&o.length<12)o.push(L[i]);return o})(),w=360,h=360,cx=w/2,cy=h/2,RX=w/2-46,RY=h/2-20;let g='';
  G.forEach((x,i)=>{const a=-Math.PI/2+i*2*Math.PI/G.length,X=cx+RX*Math.cos(a),Y=cy+RY*Math.sin(a);g+=`<line x1="${cx}" y1="${cy}" x2="${X}" y2="${Y}" stroke="${NT[x.t][1]}" stroke-opacity=".45"${x.via==='Google News'?' stroke-dasharray="3 3"':''}/>`});
  G.forEach((x,i)=>{const a=-Math.PI/2+i*2*Math.PI/G.length,X=cx+RX*Math.cos(a),Y=cy+RY*Math.sin(a),c=NT[x.t][1],lab=(x.s||x.n).slice(0,13);
   g+=`<g ${x.s?`data-s="${E(x.s)}"`:`data-nn="${A.indexOf(x)}"`} style="cursor:pointer"><rect x="${X-40}" y="${Y-13}" width="80" height="26" rx="4" fill="${x.s?c:'#0c1118'}" fill-opacity="${x.s?.85:1}" stroke="${c}"/><text x="${X}" y="${Y-1}" text-anchor="middle" font-size="9" fill="${x.s?'#0b0f15':'#e6edf5'}" font-weight="700">${E(lab)}</text><text x="${X}" y="${Y+9}" text-anchor="middle" font-size="7.5" fill="${x.s?'#0b0f15':c}">${NT[x.t][0]}${x.s?' ▸':''}</text></g>`});
