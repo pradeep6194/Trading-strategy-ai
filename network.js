@@ -64,25 +64,30 @@ function clean(x) {
   if (s.length < 2 || s.length > 48 || BAD.test(s) || BAD.test(s.split(/\s+/)[0]) && s.split(/\s+/).length === 1) return null;
   if (/^\d/.test(s) || /^(Rs|INR|₹)/i.test(s)) return null; return s;
 }
-const VERB = /^(.{2,60}?)\s+(?:bags?|wins?|secures?|receives?|gets?|lands?|grabs?|clinches?|bagged|won|secured|received|signs?|inks?|bags|emerges)\b/i;
+const VERB = /^(.{2,60}?)\s+(?:bags?|wins?|secures?|receives?|gets?|lands?|grabs?|clinches?|bagged|won|secured|received|signs?|inks?|emerges|(?:to\s+)?(?:deliver|supply|ship)|delivers|delivered|supplies|ships|shipped|hands?\s+over|handed\s+over)\b/i;
 const PAT = [
   { t: 'order', re: new RegExp(`\\b(?:orders?|contracts?|work orders?|LoAs?|letters? of award|deals?|mandates?|projects?)\\b[^|:;]*?\\bfrom\\s+(?:the\\s+)?${CAP}`) },
-  { t: 'order', re: new RegExp(`\\b(?:orders?|contracts?)\\s+with\\s+(?:the\\s+)?${CAP}`) },
+  { t: 'contract', re: new RegExp(`\\b(?:orders?|contracts?)\\s+with\\s+(?:the\\s+)?${CAP}`) },
+  { t: 'winorder', re: /^x/ },
   { t: 'award', re: new RegExp(`\\b(?:awards?|awarded|places?|placed|gives?|hands?)\\b[^|:;]*?\\b(?:orders?|contracts?|deals?)\\s+(?:to|on|with)\\s+(?:the\\s+)?${CAP}`) },
   { t: 'pair', re: new RegExp(`^${CAP}\\s*(?:,|and|&)\\s*${CAP}\\s+(?:sign|ink|form|announce|enter|seal)`) },
-  { t: 'supply', re: new RegExp(`\\b(?:to\\s+supply|supplies|supplying|supply)\\b[^|:;]*?\\bto\\s+(?:the\\s+)?${CAP}`) },
+  { t: 'supply', re: new RegExp(`\\b(?:to\\s+supply|supplies|supplying|supply(?!\\s+chain)|deliver|delivers|delivered|ships|shipped|hands?\\s+over|handed\\s+over)\\b[^|:;]*?\\bto\\s+(?:the\\s+)?${CAP}`) },
   { t: 'partnership', re: new RegExp(`\\b(?:partners?|partnership|ties?[ -]up|tie-ups?|teams? up|collaborat\\w*|MoUs?|joint venture|JV|agreements?|pacts?|alliance|joins hands)\\s+(?:\\w+\\s+){0,2}?with\\s+(?:the\\s+)?${CAP}`) },
   { t: 'acquisition', re: new RegExp(`\\b(?:acquires?|acquiring|to acquire|buys|to buy|acquisition of|takeover of|merger with|to merge with|merges with)\\s+(?:a\\s+|an\\s+)?(?:\\d+(?:\\.\\d+)?%\\s+(?:stake\\s+in\\s+)?)?(?:stake\\s+in\\s+)?(?:the\\s+)?${CAP}`) }
 ];
 // Ek headline -> [{ n, t: customer|supplier|deal, k }] is stock ke hisaab se. isUs(naam) batata hai naam isi stock ka hai ya nahi.
 export function parseHead(title, isUs) {
-  const out = [], T = String(title || '').replace(/\s+/g, ' ').trim(), subj0 = (T.match(VERB) || [])[1], subj = subj0 ? clean(subj0.replace(/^.*?:\s*/, '').replace(/\s*\(.*$/, '')) : null;
+  const out = [], T = String(title || '').replace(/\s+/g, ' ').trim().replace(/\b(Orders?|Contracts?|Deals?|Work Orders?|Supply|Supplies|Supplying|Deliver|Delivers|Delivered|Ships|Shipped|Hands Over|Handed Over|From|With|To|For|Partners?|Partnership|Ties Up|Tie-Up|Teams Up|Joint Venture|Agreements?|Pacts?|Alliance|Acquires?|Acquisition Of|Stake In|Buys|Awards?|Awarded|Places?|Placed)\b/g, (m) => m.toLowerCase()), subj0 = (T.match(VERB) || [])[1], subj = subj0 ? clean(subj0.replace(/^.*?:\s*/, '').replace(/\s*\(.*$/, '')) : null;
+  const wo = T.match(new RegExp(`^${CAP}\\s+(?:bags?|wins?|secures?|receives?|gets?|lands?|bagged|won|secured|received)\\s+(?:(?:a|an|the|fresh|new|repeat|another|big|mega)\\s+)?${CAP}\\s+(?:orders?|contracts?|deals?)\\b`));
+  if (wo) { const a = clean(wo[1]), b = clean(wo[2]); if (a && b) { if (isUs(b) && !isUs(a)) out.push({ n: a, t: 'supplier', k: 'isse order mila' }); else if (isUs(a) && !isUs(b)) out.push({ n: b, t: 'customer', k: 'order diya' }); } }
   for (const p of PAT) {
+    if (p.t === 'winorder') continue;
     const m = T.match(p.re); if (!m) continue;
     if (p.t === 'pair') { const a = clean(m[1]), b = clean(m[2]); if (a && b) { if (isUs(a) && !isUs(b)) out.push({ n: b, t: 'deal', k: 'partnership' }); else if (isUs(b) && !isUs(a)) out.push({ n: a, t: 'deal', k: 'partnership' }); } continue; }
     if (p.t === 'award') { const aw = clean((T.match(new RegExp(`^${CAP}\\s+(?:awards?|awarded|places?|placed|gives?|hands?)\\b`)) || [])[1]), x = clean(m[1]); if (!x) continue;
       if (isUs(x) && aw && !isUs(aw)) out.push({ n: aw, t: 'customer', k: 'order diya' }); else if (aw && isUs(aw) && !isUs(x)) out.push({ n: x, t: 'supplier', k: 'isse order mila' }); continue; }
     const x = clean(m[1]); if (!x) continue;
+    if (p.t === 'contract') { if (!isUs(x)) out.push({ n: x, t: 'deal', k: 'contract' }); else if (subj && !isUs(subj)) out.push({ n: subj, t: 'deal', k: 'contract' }); continue; }
     const xUs = isUs(x), sUs = subj ? isUs(subj) : false;
     if (p.t === 'order' || p.t === 'supply') {
       if (!xUs && (sUs || !subj)) out.push({ n: x, t: 'customer', k: p.t === 'order' ? 'order diya' : 'maal liya' });
