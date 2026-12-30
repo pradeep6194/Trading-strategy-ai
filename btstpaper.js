@@ -51,6 +51,12 @@ export function morningExit(bars, stop, exitM = 560) {   // 5-min: 9:20 candle k
   return null;
 }
 // expiry: sabse nazdeek >= din; agar wahi din hai to agli
+// Nifty ki candles mein from..lastFull ke trading din. Upstox historical endpoint pichhle din ki candles agli subah tak nahi deta,
+// isliye raat 12 ke baad (aur subah tak) chali run mein lastFull khaali aata hai. wait = jo din abhi nahi mila (chhutti bhi ho sakti hai).
+export function tradingDays(bars, from, lastFull) {
+  const days = [...new Set(bars.filter((b) => b.d >= from && b.d <= lastFull).map((b) => b.d))].sort();
+  return { days, wait: days.length && days[days.length - 1] >= lastFull ? null : (days.length ? days[days.length - 1] + ' ke baad' : from + ' se') + ' ' + lastFull + ' tak' };
+}
 export function expiryFor(d, exps) { const e = [...new Set(exps)].sort().filter((x) => x >= d); return e[0] === d ? e[1] || null : e[0] || null; }
 export function money(entry, exit, lot, P = BTST) { const gross = (exit - entry) * lot; return { gross: r2(gross), cost: P.cost, net: r2(gross - P.cost) }; }
 export function summary(T, P = BTST) {
@@ -95,7 +101,8 @@ async function run(P = BTST) {
   const idx = [];
   if (from < now.d) idx.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${enc(NIFTY)}/minutes/5/${lastFull < now.d ? lastFull : new Date(Date.parse(now.d + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10)}/${from}`)).data?.candles || []).map(parse));
   if (lastFull === now.d) idx.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${enc(NIFTY)}/minutes/5`)).data?.candles || []).map(parse));
-  const days = [...new Set(idx.filter((b) => b.d >= from && b.d <= lastFull).map((b) => b.d))].sort();
+  const { days, wait } = tradingDays(idx, from, lastFull);
+  if (wait) console.log('Nifty ki 5-min candles nahi mili:', wait, '(Upstox pichhla din agli subah deta hai, ya chhutti). Ye din agli run mein.');
   if (!expL) expL = await U.upstoxJson(`https://api.upstox.com/v2/expired-instruments/expiries?instrument_key=${enc(NIFTY)}`).then((j) => j.data || []).catch(() => []);
   const allExp = [...new Set([...C.map((c) => c.exp), ...expL])];
   for (const D of days) {

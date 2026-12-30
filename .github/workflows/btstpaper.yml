@@ -8,6 +8,9 @@ on:
   schedule:
     - cron: '15 10 * * 1-5'   # 15:45 IST
     - cron: '40 13 * * 1-5'   # 19:10 IST backup
+    # GitHub schedule ghanton late chal sakta hai (28 Dec: 15:45 wali run raat 2:19 baje). Raat 12 ke baad Upstox pichhle din ki
+    # candles subah tak nahi deta, to wo run kuch nahi karti. 12:30 IST wali run pichhla din pakka pakad leti hai.
+    - cron: '0 7 * * 1-5'     # 12:30 IST catch-up
 
 concurrency:
   group: btstpaper
