@@ -67,6 +67,9 @@ function clean(x) {
 const VERB = /^(.{2,60}?)\s+(?:bags?|wins?|secures?|receives?|gets?|lands?|grabs?|clinches?|bagged|won|secured|received|signs?|inks?|bags|emerges)\b/i;
 const PAT = [
   { t: 'order', re: new RegExp(`\\b(?:orders?|contracts?|work orders?|LoAs?|letters? of award|deals?|mandates?|projects?)\\b[^|:;]*?\\bfrom\\s+(?:the\\s+)?${CAP}`) },
+  { t: 'order', re: new RegExp(`\\b(?:orders?|contracts?)\\s+with\\s+(?:the\\s+)?${CAP}`) },
+  { t: 'award', re: new RegExp(`\\b(?:awards?|awarded|places?|placed|gives?|hands?)\\b[^|:;]*?\\b(?:orders?|contracts?|deals?)\\s+(?:to|on|with)\\s+(?:the\\s+)?${CAP}`) },
+  { t: 'pair', re: new RegExp(`^${CAP}\\s*(?:,|and|&)\\s*${CAP}\\s+(?:sign|ink|form|announce|enter|seal)`) },
   { t: 'supply', re: new RegExp(`\\b(?:to\\s+supply|supplies|supplying|supply)\\b[^|:;]*?\\bto\\s+(?:the\\s+)?${CAP}`) },
   { t: 'partnership', re: new RegExp(`\\b(?:partners?|partnership|ties?[ -]up|tie-ups?|teams? up|collaborat\\w*|MoUs?|joint venture|JV|agreements?|pacts?|alliance|joins hands)\\s+(?:\\w+\\s+){0,2}?with\\s+(?:the\\s+)?${CAP}`) },
   { t: 'acquisition', re: new RegExp(`\\b(?:acquires?|acquiring|to acquire|buys|to buy|acquisition of|takeover of|merger with|to merge with|merges with)\\s+(?:a\\s+|an\\s+)?(?:\\d+(?:\\.\\d+)?%\\s+(?:stake\\s+in\\s+)?)?(?:stake\\s+in\\s+)?(?:the\\s+)?${CAP}`) }
@@ -75,7 +78,11 @@ const PAT = [
 export function parseHead(title, isUs) {
   const out = [], T = String(title || '').replace(/\s+/g, ' ').trim(), subj0 = (T.match(VERB) || [])[1], subj = subj0 ? clean(subj0.replace(/^.*?:\s*/, '').replace(/\s*\(.*$/, '')) : null;
   for (const p of PAT) {
-    const m = T.match(p.re); if (!m) continue; const x = clean(m[1]); if (!x) continue;
+    const m = T.match(p.re); if (!m) continue;
+    if (p.t === 'pair') { const a = clean(m[1]), b = clean(m[2]); if (a && b) { if (isUs(a) && !isUs(b)) out.push({ n: b, t: 'deal', k: 'partnership' }); else if (isUs(b) && !isUs(a)) out.push({ n: a, t: 'deal', k: 'partnership' }); } continue; }
+    if (p.t === 'award') { const aw = clean((T.match(new RegExp(`^${CAP}\\s+(?:awards?|awarded|places?|placed|gives?|hands?)\\b`)) || [])[1]), x = clean(m[1]); if (!x) continue;
+      if (isUs(x) && aw && !isUs(aw)) out.push({ n: aw, t: 'customer', k: 'order diya' }); else if (aw && isUs(aw) && !isUs(x)) out.push({ n: x, t: 'supplier', k: 'isse order mila' }); continue; }
+    const x = clean(m[1]); if (!x) continue;
     const xUs = isUs(x), sUs = subj ? isUs(subj) : false;
     if (p.t === 'order' || p.t === 'supply') {
       if (!xUs && (sUs || !subj)) out.push({ n: x, t: 'customer', k: p.t === 'order' ? 'order diya' : 'maal liya' });
@@ -83,7 +90,8 @@ export function parseHead(title, isUs) {
     } else if (!xUs) out.push({ n: x, t: 'deal', k: p.t });
     else if (subj && !sUs) out.push({ n: subj, t: 'deal', k: p.t });
   }
-  return out;
+  const sp = out.flatMap((o) => String(o.n).split(/\s+and\s+/).map((n) => clean(n)).filter(Boolean).map((n) => ({ ...o, n })));
+  const seen = new Set(); return sp.filter((o) => { const k = o.t + norm(o.n); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 async function gnews(q) {
   const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
