@@ -68,12 +68,13 @@ th.r,td.r{text-align:right}
 .help td{border:0;padding:3px 4px}.help td:first-child{color:var(--am);white-space:nowrap}
 .wx{color:var(--mut);padding:0 2px}.wx:hover{color:var(--dn)}
 .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--mut);margin-right:4px;vertical-align:1px}.dot.on{background:var(--up)}
+@media(max-width:700px){.fkeys{display:none}}
 </style><script src="/jv.js" defer></script></head><body>
 <div class="top">
   <div class="bar">
     <a class="brand" href="/deck" aria-label="NABZ market deck"><i></i>NABZ<small>market deck</small></a>
     <span id="mk" class="pill off">—</span><span id="clk" class="num">--:--:--</span>
-    <label class="cmd" title="Symbol likho aur Enter: chart. +TCS / -TCS: watchlist. ? : help"><b>›</b><input id="q" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Symbol likho (TCS, NIFTY) · +TCS watchlist · ? help" list="syms" aria-label="Command"></label>
+    <label class="cmd" title="Symbol likho aur Enter: chart. +TCS / -TCS: watchlist. ? : help"><b>›</b><input id="q" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Symbol likho: TCS, NIFTY · +TCS · ?" list="syms" aria-label="Command"></label>
     <datalist id="syms"></datalist>
     <a class="lk" href="/">◂ LAB</a><a class="lk" href="/closefade">CLOSE FADE</a><a class="lk" href="/flow">FLOW</a>
   </div>
@@ -154,14 +155,14 @@ function draw(C,prev){const sv=$('#cv');if(!sv)return;const w=sv.clientWidth||60
  sv.onmousemove=show;sv.ontouchstart=show;sv.ontouchmove=show;sv.onmouseleave=()=>{const hv=sv.querySelector('#hv');hv&&hv.setAttribute('visibility','hidden')}}
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>D.ch&&chart(),150)});
 // ── 2/4/6: market (breadth + watchlist + movers) ──
-poll('mkt',async()=>{D.mkt=await J('/api/deck/mkt');watch();breadth();movers();syms();if(!D.mkt.n)return 8e3},20e3,300e3);
+poll('mkt',async()=>{D.mkt=await J('/api/deck/mkt');watch();breadth();movers();syms();if(!D.mkt.n||D.mkt.phase!=='ready')return 8e3},20e3,300e3);
 const M=()=>new Map(((D.mkt&&D.mkt.rows)||[]).map(r=>[r[0],r]));
 function syms(){const r=(D.mkt&&D.mkt.rows)||[];if(!r.length||$('#syms').children.length)return;$('#syms').innerHTML=IDX.concat(r.map(x=>x[0]).sort()).map(s=>`<option value="${E(s)}">`).join('')}
 function watch(){const m=M(),el=$('#b2'),d=D.mkt;$('#wn').textContent=W.length+' stock';$('#wed').style.color=edit?'var(--ac)':'';
  if(d&&d.error&&!m.size){el.innerHTML=`<div class="err">Stocks ka bhav nahi aaya: ${E(d.error)}</div>`;return}
  if(!m.size){el.innerHTML=`<div class="mut">Stocks load ho rahe hain${d&&d.total?` (${d.done||0}/${d.total})`:''}…</div>`;return}
  el.innerHTML=`<table><thead><tr><th>SYMBOL</th><th class="r">LTP</th><th class="r">CHG%</th><th>OI</th>${edit?'<th></th>':''}</tr></thead><tbody>${W.map(s=>{const r=m.get(s);const p=prevL.get(s),fl=r&&p!=null&&r[1]!==p?(r[1]>p?'flu':'fld'):'';
-  return `<tr class="tap ${fl}" data-s="${E(s)}"><td class="b">${E(s)}${r?`<div class="mut" style="font-size:9.5px">${E(r[4])}</div>`:''}</td><td class="r num">${r?nf(r[1]):'<span class="mut">F&amp;O mein nahi</span>'}</td><td class="r num ${r?sg(r[2]):''}">${r?pc(r[2]):''}</td><td>${r&&r[3]?`<span class="bu ${r[3]}">${r[3]}</span>`:''}</td>${edit?`<td class="r"><button class="wx" data-x="${E(s)}" title="Hatao">✕</button></td>`:''}</tr>`}).join('')}</tbody></table>
+  return `<tr class="tap ${fl}" data-s="${E(s)}"><td class="b">${E(s)}${r?`<div class="mut" style="font-size:9.5px">${E(r[4])}</div>`:''}</td><td class="r num">${r?nf(r[1]):`<span class="mut">${d.phase==='ready'?'F&amp;O list mein nahi':'load ho raha…'}</span>`}</td><td class="r num ${r?sg(r[2]):''}">${r?pc(r[2]):''}</td><td>${r&&r[3]?`<span class="bu ${r[3]}">${r[3]}</span>`:''}</td>${edit?`<td class="r"><button class="wx" data-x="${E(s)}" title="Hatao">✕</button></td>`:''}</tr>`}).join('')}</tbody></table>
  <div class="note">${edit?'✕ dabakar hatao. Jodne ke liye command box mein +SYMBOL likho.':'Tap = chart. +TCS / -TCS se badlo.'} OI: LB long build-up, SB short build-up, SC short covering, LU long unwinding (future).${d&&d.at?' · '+hm(d.at):''}</div>`;
  for(const s of W){const r=m.get(s);if(r)prevL.set(s,r[1])}}
 $('#b2').addEventListener('click',e=>{const x=e.target.closest('[data-x]');if(x){W=W.filter(s=>s!==x.dataset.x);saveW();watch();return}const t=e.target.closest('tr[data-s]');if(t)setSym(t.dataset.s)});
@@ -169,7 +170,7 @@ $('#wed').addEventListener('click',()=>{edit=!edit;watch()});
 function heat(v){const a=Math.min(1,Math.abs(v||0)/2.5);return v>=0?`background:rgba(47,227,154,${.08+a*.42})`:`background:rgba(255,84,112,${.08+a*.42})`}
 function breadth(){const d=D.mkt,el=$('#b4');if(!d)return;if(d.error){el.innerHTML=`<div class="err">${E(d.error)}</div>`;return}
  if(!d.n){el.innerHTML=`<div class="mut">${d.phase==='error'?'Galti: '+E(d.err):'Load ho raha hai'}${d.total?` (${d.done||0}/${d.total})`:''}…</div>`;return}
- $('#x4').innerHTML=`<span class="dot ${d.live?'on':''}"></span>${d.live?'LIVE':E(d.date||'')}`;const b=d.build||{};
+ $('#x4').innerHTML=`<span class="dot ${d.live?'on':''}"></span>${d.live?'LIVE':E(d.date||'')}${d.phase!=='ready'&&d.total?` · load ${d.done||0}/${d.total}`:''}`;const b=d.build||{};
  el.innerHTML=`<div class="num"><span class="up b">▲ ${d.adv}</span> <span class="mut">/</span> <span class="dn b">▼ ${d.dec}</span>${d.flat?` <span class="mut">· ${d.flat} flat</span>`:''} <span class="mut">· ${d.n} stock · aam</span> <span class="${sg(d.avg)}">${pc(d.avg)}</span></div>
  <div class="adbar"><u style="width:${d.adv/d.n*100}%"></u><span style="flex:1"></span><s style="width:${d.dec/d.n*100}%"></s></div>
  <div class="kv"><div><small>LONG BUILD</small><b class="up">${b.LB||0}</b></div><div><small>SHORT COVER</small><b class="up">${b.SC||0}</b></div><div><small>SHORT BUILD</small><b class="dn">${b.SB||0}</b></div><div><small>LONG UNWIND</small><b class="dn">${b.LU||0}</b></div></div>
