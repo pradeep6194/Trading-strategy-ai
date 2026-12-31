@@ -1,6 +1,7 @@
 // optver.js — PAPER ONLY. Stock strategies ke OPTION versions ke liye saajha helpers (Pradeep 31 Dec 2026: "Inke option versions bhi banao or papar pr chalao").
 // Koi order nahi. Rally cf15 (cfpaper.js CF7) aur Trapped iceberg return (icepaper.js ICEO) dono long hain -> CALL (CE) kharido.
-//   - Strike: ATM = stock ke entry bhav ke sabse paas ka strike (barabar door ho to neeche wala, thoda ITM).
+//   - Strike: ATM = stock ke entry bhav ke sabse paas ka strike (barabar door ho to neeche wala, thoda ITM). ATM mein OI 0 ho to
+//     agla sabse paas wala (3 paas wale strikes mein) jisme OI ho.
 //   - Expiry: sabse nazdeek monthly jisme entry din se kam se kam minDays din bache (Rally 3, Iceberg 7 kyunki 3 din tak hold).
 //   - Bhav: option ki apni 5-min candles (Upstox). Entry candle mein trade na hua ho to us se pehle ka aakhri trade (likha jata hai).
 //   - Kharcha: flat Rs 60 har trade, kharid + bech milakar (Pradeep 28 Dec).
@@ -24,13 +25,27 @@ export async function stockCalls() {
   }
   IC = m; return m;
 }
-// contracts [{K, exp, ...}] -> chuna hua call ya null
-export function chooseCall(contracts, d, spot, minDays = 3) {
+// contracts [{K, exp, ...}] -> chuna hua call ya null. oi = { key: open interest } (abhi ka quote) diya ho to sabse paas ke 3 strikes mein
+// se (paas wala pehle) pehla jisme OI > 0 ho: kuch stocks ke ATM strike mein koi sauda hi nahi hota (jaise SAIL 140 CE, 31 Dec OI 0).
+export function chooseCall(contracts, d, spot, minDays = 3, oi = null) {
   if (!(spot > 0)) return null;
   const ex = [...new Set((contracts || []).map((c) => c.exp))].filter((e) => dDays(d, e) >= minDays).sort()[0]; if (!ex) return null;
-  let b = null;
-  for (const c of contracts) { if (c.exp !== ex || !(c.K > 0)) continue; const z = Math.abs(c.K - spot), bz = b ? Math.abs(b.K - spot) : Infinity; if (z < bz || (z === bz && c.K < b.K)) b = c; }
-  return b;
+  const C = contracts.filter((c) => c.exp === ex && c.K > 0).sort((a, b) => Math.abs(a.K - spot) - Math.abs(b.K - spot) || a.K - b.K);
+  if (!C.length) return null;
+  if (oi) { const z = C.slice(0, 3).find((c) => oi[c.key] > 0); if (z) return z; }
+  return C[0];
+}
+// abhi ka OI (Upstox quotes) -> { key: oi }. Fail ho to null (tab seedha ATM).
+export async function liveOi(U, keys) {
+  try { const m = {}; const K = [...new Set(keys)].filter(Boolean);
+    for (let i = 0; i < K.length; i += 400) { const d = (await U.upstoxJson('https://api.upstox.com/v2/market-quote/quotes?instrument_key=' + K.slice(i, i + 400).map(encodeURIComponent).join(','))).data || {};
+      for (const v of Object.values(d)) if (v?.instrument_token) m[v.instrument_token] = +v.oi || 0; }
+    return m; } catch (e) { if (/401/.test(e.message)) throw e; return null; }
+}
+// call ke paas wale strikes (OI dekhne ke liye)
+export function nearKeys(contracts, d, spot, minDays = 3) {
+  const ex = [...new Set((contracts || []).map((c) => c.exp))].filter((e) => dDays(d, e) >= minDays).sort()[0]; if (!ex || !(spot > 0)) return [];
+  return contracts.filter((c) => c.exp === ex && c.K > 0).sort((a, b) => Math.abs(a.K - spot) - Math.abs(b.K - spot) || a.K - b.K).slice(0, 3).map((c) => c.key);
 }
 export const optName = (o) => o ? `${o.K} CE ${new Date(o.exp + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : '?';
 // c: [[ms,o,h,l,c,v]] ek din ki 5-min candles (purane se naye). Entry minute m (candle shuru) ka CLOSE; candle na ho to us se pehle ka aakhri close.

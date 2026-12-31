@@ -1,4 +1,4 @@
-import { OPT_COST, stockCalls, chooseCall, optName, optAtClose, optAtOpen, optMid, optTrade } from './optver.js';
+import { OPT_COST, stockCalls, chooseCall, liveOi, nearKeys, optName, optAtClose, optAtOpen, optMid, optTrade } from './optver.js';
 // icepaper.js — PAPER ONLY (Pradeep 28 Dec 2026: "Okey ye strategy banao or paper me chalu karo"). Koi order nahi.
 // Strategy "Trapped iceberg return" (reel, gold futures DeepDOM). Order book ke chhupe orders hamare paas nahi, isliye VOLUME se andaza:
 //   - Bhaari candle: 15-min candle ka volume >= 3x (pichhle 20 din mein usi samay ki candle ka ausat) -> "trapped buyer" level L = (H+L+C)/3.
@@ -28,7 +28,7 @@ export const ICEO = { id: 'ice_return_opt', start: '2026-12-31', end: '2027-01-2
 export const ICEO_NAME = 'Trapped iceberg return · OPTION · ATM call (CE) · volume andaza · 15-min · F&O stocks · Rs 60/trade';
 export const ICEO_RULES = [
   'Signal aur exit bilkul "Trapped iceberg return" paper record wale (stock ke 15-min bhav par): wahi trades, 31 Dec se.',
-  'Stock ki jagah CALL (CE): strike = entry ke cash bhav ke sabse paas (ATM), expiry = sabse nazdeek monthly jisme kam se kam 7 din bache.',
+  'Stock ki jagah CALL (CE): strike = entry ke cash bhav ke sabse paas (ATM; us strike mein OI 0 ho to agla paas wala jisme OI ho), expiry = sabse nazdeek monthly jisme kam se kam 7 din bache.',
   'Kharid entry candle ke shuru (option ki 5-min candle ka open). Bech jab stock target/stop chhue (us 15-min candle ke beech ka option bhav) ya 3 din par candle close.',
   'Option candle mein trade na ho to paas ka aakhri bhav (reason mein likha). Bid-ask ka farak nahi joda.',
   'Har trade 1 lot, kharcha flat Rs 60 (kharid + bech). PAPER ONLY, 31 Dec - 29 Jan.'];
@@ -156,7 +156,7 @@ export async function runOpt(sb, U, sim, today, P = ICEO) {
     c = c.map((k) => [Date.parse(k[0]), +k[1], +k[2], +k[3], +k[4], +k[5]]).filter((k) => istDay(k[0]) === d).sort((a, b) => a[0] - b[0]); C.set(ck, c); return c; };
   let IC = null; const calls = async () => (IC ||= await stockCalls());
   const tk = (t) => `${P.id}|${t.s}|${t.ed} ${hm(555 + 15 * t.ek)}`;
-  const pick = async (t) => { const k = tk(t); if (!kv.opt[k]) { const o = chooseCall((await calls())[t.s] || [], t.ed, t.ep, P.optMinDays); kv.opt[k] = o ? { key: o.key, sym: o.sym, K: o.K, exp: o.exp, lot: o.lot } : null; } return kv.opt[k]; };
+  const pick = async (t) => { const k = tk(t); if (!kv.opt[k]) { const cc = (await calls())[t.s] || [], o = chooseCall(cc, t.ed, t.ep, P.optMinDays, await liveOi(U, nearKeys(cc, t.ed, t.ep, P.optMinDays))); kv.opt[k] = o ? { key: o.key, sym: o.sym, K: o.K, exp: o.exp, lot: o.lot } : null; } return kv.opt[k]; };
   const rows = [], skips = [], open = [];
   for (const t of sim.trades.filter((x) => x.ed >= P.start && x.ed <= P.end)) {
     const k = tk(t); if (kv.done[k]) continue;

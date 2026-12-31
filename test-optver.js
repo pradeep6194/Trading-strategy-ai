@@ -6,6 +6,8 @@ let c = O.chooseCall(C, '2026-12-28', 98.75, 3); ok(c && c.exp === '2027-01-25' 
 c = O.chooseCall(C, '2026-12-24', 99.2, 3); ok(c && c.exp === '2026-12-29' && c.K === 100, 'chooseCall: 5 din bache -> Dec, ATM 100');
 c = O.chooseCall(C, '2027-01-20', 101, 7); ok(c && c.exp === '2027-02-23', 'chooseCall: iceberg 7 din -> Feb');
 ok(O.chooseCall(C, '2027-03-01', 100, 3) === null && O.chooseCall(C, '2026-12-24', 0) === null, 'chooseCall: expiry/spot nahi -> null');
+ok(O.chooseCall(C, '2026-12-28', 98.75, 3, { K3: 0, K4: 0, K2: 5 }).K === 95 && O.chooseCall(C, '2026-12-28', 98.75, 3, { K3: 9 }).K === 97.5 && O.chooseCall(C, '2026-12-28', 98.75, 3, {}).K === 97.5, 'chooseCall: ATM mein OI 0 -> paas wala jisme OI (3 tak), warna ATM');
+ok(O.nearKeys(C, '2026-12-28', 98.75, 3).join() === 'K3,K4,K2', 'nearKeys: 3 paas wale');
 const t = (h, m) => Date.parse(`2026-12-31T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`);
 const bars = [[t(15, 0), 10, 11, 9, 10.5, 100], [t(15, 10), 10.5, 11, 10, 10.8, 50], [t(15, 15), 10.8, 11, 10.6, 10.7, 10]];
 let e = O.optAtClose(bars, 910); ok(e.px === 10.8 && e.at === '15:15' && !e.stale, 'optAtClose: 15:10 candle close');

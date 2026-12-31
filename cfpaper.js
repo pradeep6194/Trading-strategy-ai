@@ -12,7 +12,7 @@ import { slots, summary } from './mvpaper.js';
 import { features as scoreFeatures, scoreRank, SCORE_K } from './cfscore.js';
 import { newsFor, newsRank, fetchNews, RULE_NOTE as NEWS_RULE } from './cfnews.js';
 import { readFileSync } from 'fs';
-import { OPT_COST, stockCalls, chooseCall, optName, optAtClose, optAtOpen, optTrade } from './optver.js';
+import { OPT_COST, stockCalls, chooseCall, liveOi, nearKeys, optName, optAtClose, optAtOpen, optTrade } from './optver.js';
 // stock -> sector (241 F&O stocks; jo list mein nahi unpar sector had nahi)
 export const SECTOR = JSON.parse(readFileSync(new URL('./cfsector.json', import.meta.url), 'utf8'));
 
@@ -132,7 +132,7 @@ export const CF7 = { ...CF4, id: 'cf_fade1515_opt', start: '2026-12-31', end: '2
 export const CF7_NAME = 'Rally cf15 · OPTION · ATM call (CE) · 5 stock · 2:45-3:15 girawat · 1 lot · Rs 60/trade';
 export const CF7_RULES = [
   'Roz 15:15 par: Rally cf15 wale hi 5 stock (14:45 se 15:15 tak sabse zyada % gire F&O stock, cash bhav).',
-  'Har stock ka CALL (CE) kharido: strike = 15:15 ke bhav ke sabse paas (ATM), expiry = sabse nazdeek monthly jisme kam se kam 3 din bache.',
+  'Har stock ka CALL (CE) kharido: strike = 15:15 ke bhav ke sabse paas (ATM; us strike mein OI 0 ho to agla paas wala jisme OI ho), expiry = sabse nazdeek monthly jisme kam se kam 3 din bache.',
   'Kharid option ki 15:10-15:15 candle ke close par; agle trading din option ki 09:15 candle ke open par bech. Koi stop nahi.',
   'Option candle mein trade na hua ho to us se pehle ka aakhri bhav (reason mein likha jata hai). Bid-ask ka farak nahi joda.',
   'Har stock 1 lot, kharcha flat Rs 60 har trade (kharid + bech). PAPER ONLY, 31 Dec - 29 Jan.'];
@@ -357,9 +357,10 @@ async function run(CF, NAME, RULES, BT) {
 // option record: har pick ka call chuno (instruments file) aur 15:15 ka option bhav (mil jaye to) pend mein rakho
 async function addOpts(P, d, CF, h5, C5, today) {
   let IC = null; try { IC = await stockCalls(); } catch (e) { console.log(CF.id, 'instruments file nahi mili:', e.message); }
+  const U = await import('./upstox.js'), OI = IC ? await liveOi(U, P.picks.filter((p) => !p.opt).flatMap((p) => nearKeys(IC[p.s] || [], d, p.entry, CF.optMinDays))) : null;
   for (const p of P.picks) {
     try {
-      if (!p.opt && IC) { const o = chooseCall(IC[p.s] || [], d, p.entry, CF.optMinDays); if (o) p.opt = { key: o.key, sym: o.sym, K: o.K, exp: o.exp, lot: o.lot }; }
+      if (!p.opt && IC) { const o = chooseCall(IC[p.s] || [], d, p.entry, CF.optMinDays, OI); if (o) p.opt = { key: o.key, sym: o.sym, K: o.K, exp: o.exp, lot: o.lot, oi: OI ? OI[o.key] ?? null : null }; }
       if (p.opt?.key && p.opt.entry == null) { const ka = 'O|' + p.opt.key + '|' + d; if (!C5.has(ka)) C5.set(ka, await h5(p.opt.key, d)); const en = optAtClose(C5.get(ka), CF.entryMin); if (en) { p.opt.entry = en.px; p.opt.at = en.at; p.opt.stale = en.stale; } }
     } catch (e) { if (/401/.test(e.message)) throw e; console.log(CF.id, p.s, 'option:', e.message.slice(0, 60)); }
   }
