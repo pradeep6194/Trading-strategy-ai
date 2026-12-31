@@ -32,7 +32,7 @@ export const ICEO_RULES = [
   'Kharid entry candle ke shuru (option ki 5-min candle ka open). Bech jab stock target/stop chhue (us 15-min candle ke beech ka option bhav) ya 3 din par candle close.',
   'Option candle mein trade na ho to paas ka aakhri bhav (reason mein likha). Bid-ask ka farak nahi joda.',
   'Har trade 1 lot, kharcha flat Rs 60 (kharid + bech). PAPER ONLY, 31 Dec - 29 Jan.'];
-export const BTO = { n: 2491, netBps: null, win: 23.5, note: 'Backtest (Jan 2022 - Dec 2026, iceberg ke wahi trades, ATM call, Rs 60): option bhav MODEL se (pichhle din ka asli bhavcopy IV + Black-76). Kul +3.4L, 23.5% trade plus; 2026 Jul-Dec -1.3L. Bid-ask 1% har taraf jodne par -9.1L. Stock wala (Rs 950) isi daur mein -16.0L. Koi pakki edge nahi: stock wale ka ghaata zyada kharche se tha, option mein kharcha kam hai.' };
+export const BTO = { n: 1183, netBps: null, win: 26, note: 'Backtest ASLI option bhav par (Upstox 5-min, Oct 2024 - Dec 2026, iceberg ke wahi trades, ATM call, 1 lot, Rs 60): 1,183 trade -> kul -2.4L, 26% trade plus; 2026 Jul-Dec -1.8L. Bid-ask 1% har taraf jodne par -7.6L. Stock (Rs 950) isi daur mein -16.0L. Model (2022 se) +3.4L. Koi edge nahi mila; kam kharche se ghaata chhota hua.' };
 const r2 = (x) => Math.round(x * 100) / 100;
 const istDay = (ms) => new Date(ms + 19800e3).toISOString().slice(0, 10);
 const istMin = (ms) => { const t = new Date(ms + 19800e3); return t.getUTCHours() * 60 + t.getUTCMinutes(); };

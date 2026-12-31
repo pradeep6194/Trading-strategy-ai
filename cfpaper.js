@@ -136,7 +136,7 @@ export const CF7_RULES = [
   'Kharid option ki 15:10-15:15 candle ke close par; agle trading din option ki 09:15 candle ke open par bech. Koi stop nahi.',
   'Option candle mein trade na hua ho to us se pehle ka aakhri bhav (reason mein likha jata hai). Bid-ask ka farak nahi joda.',
   'Har stock 1 lot, kharcha flat Rs 60 har trade (kharid + bech). PAPER ONLY, 31 Dec - 29 Jan.'];
-export const CBT7 = { n: 5787, netBps: null, win: 65, note: 'Backtest (Feb 2022 - 17 Dec 2026, Rally cf15 ke wahi picks, ATM call, Rs 60): stock options ka intraday bhav 2022 se nahi, isliye option bhav MODEL se (har din ke asli bhavcopy IV + Black-76; raat bhar ka hisaab index options ke asli bhav se milaya). Kul +58.7L, 65% trade plus, sabse bada gira daur -1.3L; 2025 +7.7L, 2026 +8.6L. Bid-ask 1% har taraf jodne par kul +32.5L. Asli option bhav (Oct 2024 se) wali jaanch alag chal rahi hai.' };
+export const CBT7 = { n: 2097, netBps: null, win: 54, note: 'Backtest ASLI option bhav par (Upstox 5-min, Oct 2024 - 17 Dec 2026, Rally cf15 ke wahi picks, ATM call, 1 lot, Rs 60): 2,097 trade jinke option bhav mile -> kul +3.1L, 54% trade plus, sabse bada gira daur -2.1L; 2025 +2.3L, 2026 Jan-Jun +0.8L, 2026 Jul-Dec -0.2L. Bid-ask 1% har taraf jodne par -5.1L. Wahi trades cash par (Rs 950) +5.6L. Model (2022 se, IV same maana) +58.7L dikhata tha; asli bhav us se kaafi kam kyunki raat mein option ki IV girti hai.' };
 export const VT_T = 0.00888686592633006, VT_SIZE = 0.73;
 export const VT_SEED = { till: '2026-12-17', r: [-0.004719, 0.005083, -0.007391, 0.005549, -0.001707, 0.012852, -0.00385, -0.003057, 0.006074, 0.00181, -0.000971, -0.000815, -0.001702, 0.003255, -0.003126, 0.00305, 0.006605, -0.007455, 0.001129, 0.004838] };
 export function vtSize(hist) {
