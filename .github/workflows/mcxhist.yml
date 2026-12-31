@@ -30,6 +30,8 @@ jobs:
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
           SYMS: ${{ github.event.inputs.syms }}
           FROM: ${{ github.event.inputs.from }}
+      - name: Print data to log (gzip+base64, for research use outside Actions)
+        run: gzip -9 -c mcxdata/mcx15.json | base64 -w 4000 | sed 's/^/MCXDUMP /'
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
