@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "live | once | bt"
+        description: "live | once | bt | dry"
         required: false
         default: "live"
 
 concurrency:
-  group: ngpaper-${{ github.event.inputs.mode == 'bt' && 'bt' || 'run' }}
+  group: ngpaper-${{ (github.event.inputs.mode == 'bt' || github.event.inputs.mode == 'dry') && github.event.inputs.mode || 'run' }}
   cancel-in-progress: false
 
 jobs:
@@ -28,9 +28,10 @@ jobs:
         with:
           node-version: 22
       - name: Run
-        run: node ngpaper.js ${{ github.event.inputs.mode || 'live' }}
+        run: node ngpaper.js ${{ github.event.inputs.mode == 'dry' && 'once' || github.event.inputs.mode || 'live' }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
           GH_TOKEN: ${{ github.token }}
+          NG_DRY: ${{ github.event.inputs.mode == 'dry' && '1' || '' }}

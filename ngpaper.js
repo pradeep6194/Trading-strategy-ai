@@ -102,8 +102,12 @@ async function minsOf(U, key, from, to, withToday) {
     .sort((a, b) => a[0] - b[0]);
 }
 export async function run(P = NG) {
-  const { sb } = await import('./sb.js'), U = await import('./upstox.js');
+  let { sb } = await import('./sb.js'); const U = await import('./upstox.js');
   const now = Date.now(), today = istDay(now);
+  if (process.env.NG_DRY) {   // jaanch: trial 5 din pehle se maan kar poora hisaab, Supabase mein kuch nahi likhta
+    P = { ...P, start: addD(today, -5) };
+    sb = { select: async () => [], upsert: async (t, rows) => console.log('DRY', t, rows.length, JSON.stringify(rows).slice(0, 700)) };
+  }
   const kv = ((await sb.select('lab_kv', `k=eq.${P.kv}&select=v`).catch(() => [])) || [])[0]?.v || {};
   const S = { pos: kv.pos || null, usedL: !!kv.usedL, usedS: !!kv.usedS, lastMs: kv.lastMs || Date.parse(P.start + 'T09:00:00+05:30') - 1, key: kv.key || null };
   if (today < P.start) { await ensureCard(sb, P, null); console.log('trial ' + P.start + ' se'); return; }
