@@ -18,6 +18,14 @@ for (const s of SYMS) {
   const S = out.syms[s] = { master: live.slice(0, 2), contracts: [], errors: [] };
   if (!live.length) { S.errors.push('master mein FUT nahi'); continue; }
   const ukey = live[0].underlying_key; S.ukey = ukey;
+  // spot/commodity key (MCX_COM|..) ki history: kya Upstox deta hai? (expired MCX futures nahi deta)
+  try { const t0 = await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${enc(ukey)}/minutes/15/2022-01-28/2022-01-03`); S.spotProbe = (t0.data?.candles || []).length; }
+  catch (e) { S.spotProbe = 'err ' + e.message.slice(0, 140); if (/401/.test(e.message)) throw e; }
+  log(s, 'spot probe', S.spotProbe);
+  if (typeof S.spotProbe === 'number' && S.spotProbe > 0) { const bars = [];
+    for (let a = FROM; a <= today; a = addD(a, 28)) { const b = addD(a, 27) < today ? addD(a, 27) : today;
+      try { bars.push(...C(await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${enc(ukey)}/minutes/15/${b}/${a}`))); } catch (e) { S.errors.push(`spot ${a}: ${e.message.slice(0, 100)}`); if (/401/.test(e.message)) throw e; } }
+    bars.sort((x, y) => (x[0] < y[0] ? -1 : 1)); S.spot = bars; log(s, 'spot bars', bars.length, bars[0]?.[0], bars.at(-1)?.[0]); }
   let E = [];
   for (const k of [ukey, `MCX_FO|${s}`, `MCX_COM|${s}`].filter(Boolean)) {
     try { E = ((await U.upstoxJson(`https://api.upstox.com/v2/expired-instruments/expiries?instrument_key=${enc(k)}`)).data || []); S.ekey = k; if (E.length) break; }
@@ -41,5 +49,5 @@ for (const s of SYMS) {
     log(s, f.sym, f.exp, f.live ? 'live' : 'expired', bars.length, bars[0]?.[0], bars.at(-1)?.[0]); }
 }
 fs.writeFileSync('mcxdata/mcx15.json', JSON.stringify(out));
-const sum = Object.fromEntries(Object.entries(out.syms).map(([s, S]) => [s, { ukey: S.ukey, ekey: S.ekey, n: S.contracts.length, bars: S.contracts.reduce((t, c) => t + c.bars.length, 0), first: S.contracts.find((c) => c.bars.length)?.bars[0]?.[0], errs: S.errors.slice(0, 8), master: S.master.map((x) => ({ ts: x.trading_symbol, lot: x.lot_size, tick: x.tick_size, mult: x.qty_multiplier, ukey: x.underlying_key, ut: x.underlying_type })) }]));
+const sum = Object.fromEntries(Object.entries(out.syms).map(([s, S]) => [s, { ukey: S.ukey, ekey: S.ekey, n: S.contracts.length, bars: S.contracts.reduce((t, c) => t + c.bars.length, 0), first: S.contracts.find((c) => c.bars.length)?.bars[0]?.[0], errs: S.errors.slice(0, 8), spotProbe: S.spotProbe, spotBars: S.spot?.length, master: S.master.map((x) => ({ ts: x.trading_symbol, lot: x.lot_size, tick: x.tick_size, mult: x.qty_multiplier, ukey: x.underlying_key, ut: x.underlying_type })) }]));
 console.log(JSON.stringify(sum, null, 1));
