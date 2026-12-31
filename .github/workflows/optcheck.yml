@@ -1,29 +1,23 @@
 name: optcheck
-# TEST ONLY (branch claude/optcheck): pichhli run (52903953091) ka real.json artifact is branch par rakhna (container artifact host tak nahi pahunch sakta).
+# TEST ONLY (branch claude/optcheck): Rally cf15 option ka usi din exit (3:30 / 3:40) asli bhav se. Kuch paper record nahi badalta.
 on:
   push:
     branches: [claude/optcheck]
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 300
     permissions:
-      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - run: node tmpcheck/live.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tmpcheck/samedays.js
         env:
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      - if: false
-        uses: actions/download-artifact@v4
-        with:
-          name: real
-          path: out
-          run-id: 52903953091
-          github-token: ${{ github.token }}
-      - if: false
+      - if: always()
         run: |
-          ls -la out
           git config user.name "github-actions[bot]"; git config user.email "github-actions[bot]@users.noreply.github.com"
-          gzip -9 out/real.json; git add -f out/real.json.gz; git commit -m "TEST ONLY: real option backtest result (real.json.gz)"; git push
+          gzip -9 out/same.json; git add -f out/same.json.gz; git commit -m "TEST ONLY: same-day exit data"; git push
