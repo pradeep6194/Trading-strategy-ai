@@ -1,22 +1,24 @@
 name: optcheck
-# TEST ONLY (branch claude/optcheck): stock option data probe. Kuch likhta nahi, sirf log.
+# TEST ONLY (branch claude/optcheck): pichhli run (52903953091) ka real.json artifact is branch par rakhna (container artifact host tak nahi pahunch sakta).
 on:
   push:
     branches: [claude/optcheck]
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node tmpcheck/realbt.js
-        env:
-          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - uses: actions/download-artifact@v4
         with:
           name: real
-          path: out/
+          path: out
+          run-id: 52903953091
+          github-token: ${{ github.token }}
+      - run: |
+          ls -la out
+          git config user.name "github-actions[bot]"; git config user.email "github-actions[bot]@users.noreply.github.com"
+          gzip -9 out/real.json; git add -f out/real.json.gz; git commit -m "TEST ONLY: real option backtest result (real.json.gz)"; git push
