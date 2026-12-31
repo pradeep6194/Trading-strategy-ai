@@ -138,7 +138,18 @@ http.createServer(async (req, res) => {
         sb.select('lab_strategies', `id=eq.${match[1]}&select=*`),
         sb.select('lab_trades', `strategy_id=eq.${match[1]}&order=exit_at.desc&limit=10`)
       ]);
-      return J(res, { s: strategies[0] || null, t: trades });
+      const s0 = strategies[0] || null, TP = (s0?.paper?.today?.picks || []).filter(x => x.key);
+      // 9:20 wale option (btst_overnight paper.today): abhi ka bhav Upstox se. 1 Jan 2027.
+      if (TP.length) {
+        try {
+          const U = await import('./upstox.js'), q = TP.map(x => encodeURIComponent(x.key)).join(',');
+          const d = (await U.upstoxJson('https://api.upstox.com/v3/market-quote/ltp?instrument_key=' + q).catch(() => U.upstoxJson('https://api.upstox.com/v2/market-quote/ltp?instrument_key=' + q)))?.data || {}, px = {};
+          for (const v of Object.values(d)) if (v?.instrument_token && v.last_price > 0) px[v.instrument_token] = v.last_price;
+          for (const x of TP) if (px[x.key] > 0) x.ltp = px[x.key];
+          s0.paper.today.ltpAt = new Date().toISOString();
+        } catch (e) { s0.paper.today.err = String(e.message).slice(0, 80); }
+      }
+      return J(res, { s: s0, t: trades });
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(page);

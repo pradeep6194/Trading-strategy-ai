@@ -95,6 +95,15 @@ function diagT(v,l){if(!v)return'';const c=[v,l].filter(Boolean),ex=k=>c.map(d=>
  <tr><td>Exit: stop</td>${ex('stop')}</tr><tr><td>Exit: target</td>${ex('target')}</tr><tr><td>Exit: time</td>${ex('time')}</tr>
  <tr><td>Top 3 stocks ka profit share</td>${c.map(d=>`<td>${d.conc}%</td>`).join('')}</tr></table>
  ${l?.months?.length?`<small>Lockbox mahine (trades · avg bps): ${l.months.map(m=>`<span class="${m[2]>=0?'g':'r'}">${E(m[0])} ${m[1]}·${m[2]}</span>`).join(', ')}</small>`:''}</div>`}
+// btst_overnight: aaj 9:20 par chuna CE/PE (₹50-75, 62.5 ke sabse paas), 9:20 bhav, 1.5x buy-stop, abhi ka bhav. Din bhar dikhta hai (1 Jan 2027).
+const p2=x=>x==null?'–':(+x).toFixed(2),dIST=()=>new Date(Date.now()+19800e3).toISOString().slice(0,10);
+function t920(T){const aaj=T.d===dIST(),dl=aaj?'Aaj':new Date(T.d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+ if(!T.done||!T.picks?.length)return`<small class="m">${aaj?'9:20 ke baad yahan dikhega':dl+': koi option nahi chuna gaya'}</small>`;
+ return`<small>${dl} · 9:20 par chuna (9:15 wali 5-min candle ka close)${T.ltpAt?' · bhav '+HMI(T.ltpAt)+' ka':''}</small><table>${T.picks.map(x=>{if(x.none)return`<tr><td>${x.type}: 50-75 mein koi strike nahi</td><td></td></tr>`;
+ const st=x.closed?`Kharida ${p2(x.entry)} (${E(x.at)}) · band ${p2(x.closed.px)} ${E(x.closed.at)} ${E(x.closed.why)}`:x.entry!=null?`<b class="y">Kharida ${p2(x.entry)}</b> (${E(x.at)}) · stop ${p2(x.stop)}`:`${p2(x.trig)} (1.5x) tak nahi gaya, kharida nahi`;
+ const c=x.ltp==null?'':x.ltp>=x.mark?'g':'r';
+ return`<tr><td><b>${E(x.sym)}</b><br><small>9:20 bhav ${p2(x.mark)} · buy-stop ${p2(x.trig)}<br>${st}</small></td><td class="${c}"><small>abhi</small><br><b>${x.ltp!=null?p2(x.ltp):'–'}</b></td></tr>`}).join('')}</table>`}
+let t920T;
 async function detail(id){hdr.innerHTML='<a class="back" href="#">← Wapas</a>';app.className='';app.innerHTML='<p class="m">Load ho raha hai…</p>';const{s,t}=await J('/api/strategy/'+id);if(!s)return app.innerHTML='Nahi mila';
  const[c,l]=L[s.stage]||['y',s.stage],pp=s.paper,w=s.wf||{},m=pp?.n>0?pp:w;
  app.innerHTML=`<div class="box"><span class="badge ${c}">${l}</span> ${E(s.verdict)}<br><small>${E(s.hypothesis)}</small></div>${frBox(s)}
@@ -104,6 +113,7 @@ async function detail(id){hdr.innerHTML='<a class="back" href="#">← Wapas</a>'
  ${w.fac?`<div class="box"><small>Basket (validation period)</small><table><tr><td>Return / saal</td><td>${w.fac.ann}%</td></tr><tr><td>Nifty se upar / saal</td><td class="${w.fac.annEx>=0?'g':'r'}">${w.fac.annEx}%</td></tr><tr><td>t (Nifty se upar)</td><td>${w.fac.t}</td></tr><tr><td>Sharpe</td><td>${w.fac.sharpe}</td></tr><tr><td>Naye stocks khareede</td><td>${w.fac.entries}</td></tr>${w.fac.exposure!=null&&w.fac.exposure<100?`<tr><td>Average invested (volatility target)</td><td>${w.fac.exposure}%</td></tr>`:''}${pp?.exposure!=null&&pp?.exposure<100?`<tr><td>Abhi invested</td><td>${pp.exposure}%</td></tr>`:''}${w.lock?`<tr><td>Lockbox: Nifty se upar / saal</td><td class="${w.lock.annEx>=0?'g':'r'}">${w.lock.annEx}%</td></tr>`:''}${pp?.annEx!=null?`<tr><td>Paper: Nifty se upar / saal</td><td class="${pp.annEx>=0?'g':'r'}">${pp.annEx}% (${pp.n} din)</td></tr>`:''}</table>${pp?.holdings?.length?`<small>Abhi basket mein: ${E(pp.holdings.join(', '))}</small>`:''}</div>`:''}
  ${w.reg?`<div class="box"><small>Market regime (avg ${w.fac?'bps/din':'bps/trade'}; * = kam data, gina nahi)</small><br>${E(w.reg.value)}<br><small class="${w.reg.ok?'g':'r'}">${E(w.reg.why)}</small></div>`:''}
  ${w.port?`<div class="box"><small>Portfolio (ek saath max 5 positions, ₹1 lakh)</small><div class="row"><b class="${w.port.net>=0?'g':'r'}">₹${f(w.port.net)} (${w.port.retPct}%)</b><small>DD ${w.port.dd}% · ${w.port.taken} liye / ${w.port.skipped} chhoote</small></div></div>`:''}
+ ${pp?.today?`<h3>9:20 ka option (₹50-75)</h3><div class="box" id="t920">${t920(pp.today)}</div>`:''}
  <h3>Gates</h3><div class="box"><table>${(s.checks||[]).map(k=>`<tr><td>${k.ok?'✅':'❌'} ${E(k.label)}</td><td>${E(k.value)}</td></tr>`).join('')}</table></div>
  ${w.advice?.length?`<h3>Kya galat hua / aage kya</h3><div class="box">${w.advice.map(a=>`<div>• ${E(a)}</div>`).join('')}</div>`:''}
  ${w.stab?`<h3>Stability (padosi settings)</h3><div class="box"><small>${w.stab.share}% positive · median t ${w.stab.med} · ${w.stab.n} padosi. Sabse kamzor:</small><table>${(w.stab.worst||[]).map(x=>`<tr><td><small>${E(x.spec)}</small></td><td>t ${x.t} · ${x.net} bps</td></tr>`).join('')}</table></div>`:''}
@@ -112,7 +122,8 @@ async function detail(id){hdr.innerHTML='<a class="back" href="#">← Wapas</a>'
  ${pp?.modelErr?.length?`<h3>Model vs real premium (entry par)</h3><div class="box"><small>Model kitna % alag tha (+ = model mehenga): ${pp.modelErr.slice(-15).map(e=>`<span class="${Math.abs(e)<=15?'g':'r'}">${e}%</span>`).join(', ')}</small></div>`:''}
  ${pp?.pending?.length?`<h3>Kal entry ke liye signal</h3><div class="box">${E(pp.pending.join(', '))}</div>`:''}
  <h3>Last 10 trades</h3><div class="box"><table>${t.map(x=>`<tr><td>${x.exit_at} ${E(x.symbol)}<br><small>${f(x.entry)}→${f(x.exit)} · ${E(x.reason)}</small></td><td class="${x.net>=0?'g':'r'}">₹${f(x.net)}</td></tr>`).join('')||'<tr><td class="m">Abhi koi paper trade nahi</td></tr>'}</table></div>
- <details><summary>Advanced</summary><pre>Params: ${E(JSON.stringify(s.params))}\nGross/Cost/Net bps: ${w.grossBps}/${w.costBps}/${w.netBps}\nFailure analysis: ${E(JSON.stringify(w.fail))}</pre></details>`}
+ <details><summary>Advanced</summary><pre>Params: ${E(JSON.stringify(s.params))}\nGross/Cost/Net bps: ${w.grossBps}/${w.costBps}/${w.netBps}\nFailure analysis: ${E(JSON.stringify(w.fail))}</pre></details>`;
+ clearInterval(t920T);if(pp?.today){const h=location.hash;t920T=setInterval(async()=>{const b=document.getElementById('t920');if(location.hash!==h||!b)return clearInterval(t920T);const r=await J('/api/strategy/'+id).catch(()=>null);if(r?.s?.paper?.today)b.innerHTML=t920(r.s.paper.today)},60e3)}}
 // Stocks > Active: "Level to level" (levels.js) — paper only, discovery tests nahi. Saare trades yahin.
 const IST=x=>x?new Date(x).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}):'–',HMI=x=>x?new Date(x).toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false}):'–',n1=x=>x==null?'–':(+x).toLocaleString('en-IN',{maximumFractionDigits:1}),sg=x=>(x>0?'+':'')+n1(x);
 const WHY={target:'target',stop:'stop',eod:'15:15 band',t2:'target 2','t1+t2':'T1 + T2','t1+be':'T1, baaki entry par','t1+eod':'T1, baaki 15:15'};

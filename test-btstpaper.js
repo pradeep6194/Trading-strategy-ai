@@ -1,6 +1,6 @@
 // test-btstpaper.js — btstpaper.js ke niyam vs research engine (edge-research/idxopt/btst_v2.py) asli 5-min Nifty option bars par.
 import fs from 'node:fs'; import zlib from 'node:zlib'; import assert from 'node:assert/strict';
-import { pickSide, entryOf, sameDayStop, morningExit, expiryFor, money, summary, tradingDays, liveSide, BTST } from './btstpaper.js';
+import { pickSide, entryOf, sameDayStop, morningExit, expiryFor, money, summary, tradingDays, liveSide, todayView, BTST } from './btstpaper.js';
 const S = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('./test-btstpaper.json.gz', import.meta.url))).toString());
 const B = (rr) => rr.map(([m, o, h, l, c]) => ({ m, o, h, l, c }));
 let ok = 0, trades = 0;
@@ -37,4 +37,11 @@ assert.deepEqual(tradingDays([bar('2026-12-24'), bar('2026-12-28')], '2026-12-28
 // paisa: 1 lot 65, Rs60
 assert.deepEqual(money(90, 120, 65), { gross: 1950, cost: 60, net: 1890 });
 const sm = summary([{ net: 1000 }, { net: -3000 }, { net: 500 }]); assert.equal(sm.net, -1500); assert.equal(sm.ddRs, 3000); assert.equal(sm.dd, 6);
+// page: 9:20 ke chune option (todayView)
+assert.equal(todayView(null), null);
+assert.deepEqual(todayView({ d: '2027-01-01', picks: {}, ent: {}, picksDone: false }), { d: '2027-01-01', done: false, picks: [] });
+{ const v = todayView({ d: '2027-01-01', picksDone: true, picks: { CE: { key: 'k1', sym: 'NIFTY 26000 CE', exp: '2027-01-06', mark: 60.004 }, PE: null },
+    ent: { CE: { entry: 90, at: '09:41', stop: 45, m: 581, closed: { px: 44, m: 600, why: 'stop same day' } } } });
+  assert.equal(v.picks[0].trig, 90.01); assert.equal(v.picks[0].mark, 60); assert.deepEqual(v.picks[0].closed, { px: 44, at: '10:00', why: 'stop same day' });
+  assert.deepEqual(v.picks[1], { type: 'PE', none: true }); }
 console.log(`btstpaper: ${ok} din-side backtest jaise (${trades} trades), baaki checks ok`);

@@ -73,7 +73,7 @@ async function run(P = BTST) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js'), now = istNow();
   const LV = (await sb.select('lab_kv', 'select=v&k=eq.btst_live').catch(() => []))?.[0]?.v || null;   // aaj ke live (1-min) fills, agar hain
   const st = (await sb.select('lab_kv', 'select=v&k=eq.btst_paper'))?.[0]?.v || { lastDone: null, open: [] };
-  const card = () => ensureCard(sb, P, st.open || []);
+  const card = () => ensureCard(sb, P, st.open || [], LV);
   if (now.d < P.start || (now.d === P.start && now.m < 935)) { await card(); console.log('trial ' + P.start + ' se'); return; }
   const lastFull = now.m >= 935 ? now.d : new Date(Date.now() + 19800e3 - 864e5).toISOString().slice(0, 10);
   // contracts: abhi chal rahe (instruments file) + zaroorat ho to expired
@@ -153,6 +153,17 @@ export function liveSide(bars1, pick, prev, P = BTST) {   // -> { ent, closed } 
   if (e && !e.closed) { const x = sameDayStop(bars1, { px: e.entry, m: e.m }, P); if (x) e.closed = { px: r2(x.px), m: x.m, why: x.why }; }
   return e;
 }
+// Page ke liye (Pradeep 1 Jan 2027: "9:20 pr ye 50 se 75 ke bich wale option ki bataye pure din"): aaj 9:20 par chune CE/PE, unka 9:20 bhav,
+// 1.5x buy-stop aur abhi tak kya hua. lab_strategies.paper.today mein jaata hai; server abhi ka bhav (LTP) jodta hai.
+export function todayView(L, P = BTST) {
+  if (!L || !L.d) return null;
+  return { d: L.d, done: !!L.picksDone, picks: !L.picksDone ? [] : ['CE', 'PE'].map((type) => {
+    const pk = L.picks?.[type], e = L.ent?.[type];
+    if (!pk) return { type, none: true };
+    return { type, sym: pk.sym, key: pk.key, exp: pk.exp, mark: r2(pk.mark), trig: r2(P.mult * pk.mark),
+      ...(e ? { entry: e.entry, at: e.at, stop: e.stop, closed: e.closed ? { px: e.closed.px, at: hm(e.closed.m), why: e.closed.why } : null } : {}) };
+  }) };
+}
 async function liveTick(P = BTST) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js'), now = istNow(), D = now.d, nowMs = Date.now();
   const st = (await sb.select('lab_kv', 'select=v&k=eq.btst_paper'))?.[0]?.v || { lastDone: null, open: [] };
@@ -195,7 +206,7 @@ async function liveTick(P = BTST) {
   L.at = new Date().toISOString(); await sb.upsert('lab_kv', [{ k: 'btst_live', v: L, updated_at: L.at }], 'k');
   const open = [...(st.lastDone && st.lastDone < D ? st.open || [] : []).filter((p) => !L.exits[p.d + '|' + p.type]),
     ...['CE', 'PE'].filter((t) => L.ent[t] && !L.ent[t].closed).map((t) => ({ ...L.picks[t], type: t, d: D, entry: L.ent[t].entry, at: L.ent[t].at, stop: L.ent[t].stop }))];
-  await ensureCard(sb, P, open);
+  await ensureCard(sb, P, open, L);
   console.log(hm(now.m), 'band', rows.map((r) => r.symbol + ' ' + r.net).join(', ') || '-', '| khuli', open.map((p) => p.sym + ' @' + p.entry).join(', ') || '-');
 }
 async function liveLoop(stopHHMM, P = BTST) {
@@ -209,7 +220,8 @@ async function liveLoop(stopHHMM, P = BTST) {
     try { await liveTick(P); } catch (e) { console.error(new Date().toISOString(), e.message); if (/401/.test(e.message)) throw e; }
   }
 }
-async function ensureCard(sb, P, open) {
+async function ensureCard(sb, P, open, L) {
+  if (L === undefined) L = (await sb.select('lab_kv', 'select=v&k=eq.btst_live').catch(() => []))?.[0]?.v || null;
   const T = ((await sb.select('lab_trades', `strategy_id=eq.${P.id}&source=eq.paper&select=entry_at,net&order=entry_at.asc`).catch(() => [])) || []).map((r) => ({ d: r.entry_at, net: +r.net }));
   const sm = summary(T, P), today = istNow().d;
   await sb.upsert('lab_strategies', [{ id: P.id, name: BTST_NAME, stage: 'paper', frozen_at: P.start,
@@ -217,7 +229,7 @@ async function ensureCard(sb, P, open) {
     params: { manual: true, rules: BTST_RULES, start: P.start, end: P.end, cost: P.cost, open },
     verdict: `PAPER ONLY · trial ${P.start} se ${P.end}${today > P.end ? ' (nayi entry band)' : ''} · PDF ke niyam aapke kehne par seedhe daale, discovery tests paas NAHI kiye · ${BTST_BT.note}`,
     wf: { n: BTST_BT.n, net: BTST_BT.net, win: BTST_BT.win },
-    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: sm.dd, ddRs: sm.ddRs, open: open.length, openList: open.map((o) => ({ s: o.sym, key: o.key, side: 'long', entry: o.entry, at: o.d + ' ' + o.at, qty: o.lot || P.lot, stop: o.stop })), curve: sm.curve },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: sm.dd, ddRs: sm.ddRs, open: open.length, openList: open.map((o) => ({ s: o.sym, key: o.key, side: 'long', entry: o.entry, at: o.d + ' ' + o.at, qty: o.lot || P.lot, stop: o.stop })), curve: sm.curve, today: todayView(L, P) },
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'btstpaper.js') { (process.argv[2] === 'live' ? liveLoop(process.argv[3] || '1535') : run()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
