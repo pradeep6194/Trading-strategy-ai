@@ -96,18 +96,19 @@ async function load(){
   if(RA&&RA.error) ra=`<div class="card mut">Rally cf15 list abhi nahi bani: ${E(RA.error)}</div>`;
   else if(RA){
     const PP=RA.paper&&RA.paper.cur, ps=new Set((PP&&PP.picks||[]).map(x=>x.s));
-    const st=!RA.started?'<span class="mut">2:50 ke baad list banegi</span>':RA.final?'<span class="g">3:15 par pakki</span>':'<span class="or">kachchi · 3:15 tak badal sakti hai</span>';
+    const st=!RA.started?'<span class="mut">aaj ki list 2:50 se banegi, 3:15 par pakki</span>':RA.final?'<span class="g">3:15 par pakki</span>':'<span class="or">kachchi · 3:15 tak badal sakti hai</span>';
     const tr=RA.rows.map(r=>`<tr${ps.has(r.s)?' style="background:rgba(58,215,255,.08)"':''}><td>${r.rk}</td><td><b>${E(r.s)}</b>${ps.has(r.s)?' <span class="cy">✓</span>':''}</td><td class="${r.pct<0?'rr':'g'}"><b>${r.pct>0?'+':''}${r.pct}%</b></td><td class="hd">${nf(r.ref)}</td><td>${nf(r.cur)}</td><td class="cy">${nf(r.fut)}</td><td>${r.lot??'–'}</td><td class="hd mut">${r.val?'₹'+(r.val/1e5).toFixed(1)+'L':'–'}</td></tr>`).join('');
     let pl='';
     if(RA.paper&&RA.paper.error) pl=`Paper record ke picks nahi padh paaye: ${E(RA.paper.error)}`;
     else if(PP) pl=`Paper record ne ${dd(PP.d)} ko chune: <b class="cy">${PP.picks.map(x=>E(x.s)+(x.sig!=null?' '+x.sig+'%':'')).join(', ')}</b>${PP.net!=null?` · futures net ₹${nf(PP.net)} (exit ${dd(PP.exit)})`:''}.`;
     else if(RA.paper) pl=`Paper record ke ${dd(D.date)} ke picks shaam ki paper run ke baad yahan aayenge.`;
+    const op=RA.paper&&RA.paper.open; if(op&&op.picks.length) pl+=`${pl?'<br>':''}${dd(op.d)} ko 3:15 par liye: <b class="cy">${op.picks.map(x=>E(x.s)+(x.sig!=null?' '+x.sig+'%':'')+(x.entry?' @'+nf(x.entry):'')).join(', ')}</b> (agle din 09:15 open par bechne ke liye; nateeja shaam ki paper run mein likha jaata hai).`;
     const pv=RA.paper&&RA.paper.prev; if(pv) pl+=`${pl?'<br>':''}Pichhla din ${dd(pv.d)}: ${pv.picks.map(E).join(', ')} → futures net <b class="${pv.net>=0?'g':'rr'}">₹${nf(pv.net)}</b>${pv.cashNet!=null?` (cash ₹${nf(pv.cashNet)})`:''}, exit ${dd(pv.exit)} 09:15.`;
     ra=`<div class="card" style="border-color:#ffb020"><div class="wh"><b style="color:#ffb020">RALLY CF15 · 3:15 PICKS · TOP ${RA.k}</b>${st}</div>
       ${RA.started?`<table><thead><tr><th>#</th><th>STOCK</th><th>GIRA</th><th class="hd">2:45 BHAV</th><th>${RA.final?'3:15 BHAV':'AB (CASH)'}</th><th>FUTURE AB</th><th>LOT</th><th class="hd">1 LOT</th></tr></thead><tbody>${tr||'<tr><td colspan="8" class="mut">Data nahi</td></tr>'}</tbody></table>`:''}
       ${pl?`<div style="margin-top:6px;font-size:11px">${pl}</div>`:''}
       <div class="mut" style="margin-top:6px;font-size:10.5px">${E(RA.note)}</div></div>`;}
-  $('#m').innerHTML=head+sc+ra+`<div class="grid4">${cards}</div><div class="card"><h2>KAISE PADHEIN</h2><ul class="rules">${(D.note||[]).map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`;
+  $('#m').innerHTML=head+ra+sc+`<div class="grid4">${cards}</div><div class="card"><h2>KAISE PADHEIN</h2><ul class="rules">${(D.note||[]).map(x=>`<li>${E(x)}</li>`).join('')}</ul></div>`;
 }
 load();
 </script></body></html>

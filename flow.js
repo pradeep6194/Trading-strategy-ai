@@ -357,7 +357,9 @@ async function cfRallyPaper(d, now) {
   const cur = P ? { d, picks: P.picks.map((x) => ({ s: x.s, sig: x.sig, entry: x.entry, lot: x.lot })) } : D && !D.holiday ? { d, picks: (D.picks || []).map((s) => ({ s })), net: D.net, exit: D.exit } : null;
   const ld = Object.keys(v.done || {}).filter((x) => x < d && !v.done[x]?.holiday).sort().pop();
   const prev = ld ? { d: ld, picks: v.done[ld].picks || [], net: v.done[ld].net, exit: v.done[ld].exit, cashNet: v.done[ld].vt?.cashNet ?? null } : null;
-  return { cur, prev };
+  const od = Object.keys(v.pend || {}).filter((x) => x < d).sort().pop();   // pichhle din ke picks jinka 09:15 exit abhi likha nahi gaya (subah)
+  const open = od ? { d: od, picks: (v.pend[od].picks || []).map((x) => ({ s: x.s, sig: x.sig, entry: x.entry, lot: x.lot })) } : null;
+  return { cur, prev, open };
 }
 // close-fade score ke 10 ke saath news number (cfnews.js): NSE filings + results meetings, 5 min cache (din ke hisaab se)
 let CFN = null;
