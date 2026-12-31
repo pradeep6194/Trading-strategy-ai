@@ -162,7 +162,9 @@ ok(V.LV_STRATS.map((x) => x.id).join() === 'lvl_levels,lvl_unfinished,lvl_levels
   ok(o.includes('₹-250') && o.includes('+12.5 pts') && o.includes('href="#s/lvl_levels_v1"') && o.includes('1v &lt;i&gt;'), 'abhi ka P&L jod, strategy link, naam escape');
   ok(o.includes('href="#s/stk_a"') && o.includes('2 khula') && !o.includes('Spread'), 'baaki stock strategy ka link, option wali nahi');
   ok(openHtml({ lv: [], other: [] }, 'stk').includes('Abhi koi trade khula nahi') && openHtml(null, 'stk').includes('Open trades (0)'), 'khaali / API fail');
-  ok(openHtml(d, 'opt').includes('Open trades (1)') && !openHtml(d, 'opt').includes('KHULA'), 'Options section: sirf option strategies'); }
+  ok(openHtml(d, 'opt').includes('Open trades (1)') && !openHtml(d, 'opt').includes('KHULA'), 'Options section: sirf option strategies');
+  const o2 = openHtml({ lv: [], other: [{ id: 'mv_x', name: 'VWAP', stage: 'paper', open: 1, list: [{ s: 'TCS', side: 'short', entry: 3000, at: '2026-12-31 09:38', qty: 33, stop: 3045, ltp: 2990, pnl: 330 }] }] }, 'stk');
+  ok(o2.includes('TCS') && o2.includes('SHORT') && o2.includes('₹330') && o2.includes('abhi 2,990') && o2.includes('SL 3,045'), 'baaki strategy ke khule trade: stock, side, abhi ka P&L (31 Dec)'); }
 
 // 12) Conviction gate (option-buying engine ki conviction): sirf usi taraf, 0.35+, 3+ group; purana snapshot = data nahi
 { const CH = await import('./convhist.js'), eMs = t0 + 49 * 60e3; // shortDay entry: bar 48 ka close

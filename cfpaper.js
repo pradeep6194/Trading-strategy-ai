@@ -354,7 +354,7 @@ async function ensureCard(sb, CF, NAME, RULES, BT, sync = false, kv = null) {
     params: { manual: true, rules: RULES, q: CF.k ? null : CF.q, k: CF.k || null, fut: !!CF.fut, lotCost: CF.flatCost || null, score: CF.score || null, mode: CF.mode || 'atr', secMax: CF.secMax || null, pdc: !!CF.pdc, entry: CF.entryMin ? '15:15 (future)' : '15:29 (aakhri bhav)', exit: CF.gapDownOpen ? 'gap-down 09:15 open / gap-up 09:40' : CF.exitMin ? 'agle din 09:45' : 'agle din 09:15 open', start: CF.start, end: CF.end, ...(kv ? { daxLog: daxLog(kv.done) } : {}) },
     verdict: `PAPER ONLY · 1 mahina trial ${CF.start} se ${CF.end}${today > CF.end ? ' (KHATAM)' : ''} · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
-    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: Object.values(kv?.pend || {}).reduce((a, P) => a + (P?.picks?.length || 0), 0), curve: sm.curve } } : {}),
+    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: Object.values(kv?.pend || {}).reduce((a, P) => a + (P?.picks?.length || 0), 0), openList: Object.entries(kv?.pend || {}).flatMap(([d, P]) => (P?.picks || []).map((p) => ({ s: p.s, key: CF.fut ? p.key : p.eq, side: 'long', entry: p.entry, at: d + (CF.entryMin ? ' 15:15' : ' 15:29'), qty: CF.fut || CF.lotCash || CF.futMain ? p.lot : Math.floor(CF.cap / p.entry) }))), curve: sm.curve } } : {}),
     updated_at: new Date().toISOString() }], 'id');
 }
 // Sirf dekhna (kuch likhta nahi): node cfpaper.js picks 2026-12-24 -> us din ke dono records ke picks log mein

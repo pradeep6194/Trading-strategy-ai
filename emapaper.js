@@ -177,7 +177,7 @@ async function ensureCard(sb, P, open) {
     params: { manual: true, rules: EMA_RULES, rr: P.rr, rsiHi: P.rsiHi, rsiLo: P.rsiLo, lot: P.lot, start: P.start, end: P.end, open: open || [] },
     verdict: `PAPER ONLY · trial ${P.start} se ${P.end}${today > P.end ? ' (nayi entry band)' : ''} · ${BT_INTRA.note} · Original niyam, VIX filter nahi.`,
     wf: { n: BT_INTRA.n, win: BT_INTRA.win },
-    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, curve: sm.curve },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, openList: (open || []).map((o) => ({ s: 'NIFTY', key: 'NSE_INDEX|Nifty 50', side: o.side, entry: o.entry, at: o.at, qty: P.lot, stop: o.stop, target: o.target })), curve: sm.curve },
     updated_at: new Date().toISOString() }], 'id');
 }
 // live loop (haath se chalane ke liye): node emapaper.js live 1220 -> har minute band hone ke ~3 sec baad (9:16 ... 15:30 IST) ek run, stop time tak.

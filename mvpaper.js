@@ -152,7 +152,7 @@ async function ensureCard(sb, sync = false, open = null) {
     params: { manual: true, rules: MVP_RULES, top: MVP.top, stop: MVP.stop, cut: '11:00', exit: '15:15', start: MVP.start, end: MVP.end },
     verdict: `PAPER ONLY · 1 mahina trial ${MVP.start} se ${MVP.end}${today > MVP.end ? ' (KHATAM)' : ''} · discovery engine ke tests paas NAHI kiye (aapke kehne par) · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
-    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: open ? open.length : 0, ...(open ? { live: open } : {}), curve: sm.curve } } : {}),
+    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: open ? open.length : 0, openList: (open || []).map((o) => ({ s: o.s, side: o.side, entry: o.entry, at: today + ' ' + o.at, qty: Math.floor(MVP.cap / o.entry), stop: o.stop })), ...(open ? { live: open } : {}), curve: sm.curve } } : {}),
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'mvpaper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }

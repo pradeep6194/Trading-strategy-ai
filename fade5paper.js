@@ -101,7 +101,7 @@ async function ensureCard(sb, sync = false, kv = null) {
     params: { manual: true, rules: FP_RULES, top: FP.top, thr: FP.thr, entry: '09:30', exit: '15:15', start: FP.start, end: FP.end },
     verdict: `PAPER ONLY · 1 mahina trial ${FP.start} se ${FP.end}${today > FP.end ? ' (KHATAM)' : ''} · discovery engine ke tests paas NAHI kiye (aapke kehne par) · ${FBT.note}`,
     wf: { n: FBT.n, netBps: FBT.netBps, win: FBT.win },
-    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: kv?.live?.d === today ? kv.live.pos.length : 0, ...(kv?.live?.d === today ? { live: kv.live.pos } : {}), curve: sm.curve } } : {}),
+    ...(sync ? { paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: kv?.live?.d === today ? kv.live.pos.length : 0, openList: kv?.live?.d === today ? kv.live.pos.map((o) => ({ s: o.s, side: o.side, entry: o.entry, at: today + ' ' + o.at, qty: Math.floor(FP.cap / o.entry) })) : [], ...(kv?.live?.d === today ? { live: kv.live.pos } : {}), curve: sm.curve } } : {}),
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'fade5paper.js') { run(process.argv[2] === 'entry').then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }

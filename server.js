@@ -96,9 +96,26 @@ http.createServer(async (req, res) => {
         sb.select('lab_strategies', 'select=id,name,stage,paper')
       ]);
       const name = Object.fromEntries(strategies.map(x => [x.id, x.name]));
+      // Baaki strategies: card par saved khule trade (paper.openList) + Upstox se abhi ka bhav -> abhi ka P&L (kharche se pehle). 31 Dec 2026.
+      const other = strategies.filter(x => !x.id.startsWith('lvl_') && x.paper?.open > 0).map(x => ({ id: x.id, name: x.name, stage: x.stage, open: x.paper.open, list: Array.isArray(x.paper.openList) ? x.paper.openList : null }));
+      const OL = other.flatMap(x => x.list || []);
+      if (OL.length) {
+        try {
+          const need = OL.some(o => !o.key);
+          const uni = need ? ((await sb.select('lab_kv', 'select=v&k=eq.flow_universe'))?.[0]?.v?.list || []) : [], eq = Object.fromEntries(uni.map(u => [u.s, u.eq]));
+          for (const o of OL) if (!o.key) o.key = eq[o.s] || null;
+          const keys = [...new Set(OL.map(o => o.key).filter(Boolean))], px = {}, U = await import('./upstox.js');
+          for (let i = 0; i < keys.length; i += 50) {
+            const q = keys.slice(i, i + 50).map(encodeURIComponent).join(',');
+            const d = (await U.upstoxJson('https://api.upstox.com/v3/market-quote/ltp?instrument_key=' + q).catch(() => U.upstoxJson('https://api.upstox.com/v2/market-quote/ltp?instrument_key=' + q)))?.data || {};
+            for (const v of Object.values(d)) if (v?.instrument_token && v.last_price > 0) px[v.instrument_token] = v.last_price;
+          }
+          for (const o of OL) { const l = px[o.key]; if (l > 0 && o.entry > 0) { o.ltp = l; o.pts = Math.round((o.side === 'short' ? o.entry - l : l - o.entry) * 100) / 100; o.pnl = Math.round(o.pts * (o.qty || 1)); } }
+        } catch (e) { for (const x of other) x.err = String(e.message).slice(0, 80); }
+      }
       return J(res, {
         lv: rows.map(t => ({ ...t, sid: LVID[t.strat] || null, sname: name[LVID[t.strat]] || t.strat })),
-        other: strategies.filter(x => !x.id.startsWith('lvl_') && x.paper?.open > 0).map(x => ({ id: x.id, name: x.name, stage: x.stage, open: x.paper.open }))
+        other
       });
     }
     // Stocks > Active: "Level to level" paper strategy (levels.js) — saare paper trades + backtest trades + aaj ke level

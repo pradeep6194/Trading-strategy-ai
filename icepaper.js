@@ -130,7 +130,7 @@ async function ensureCard(sb, P, open) {
     params: { manual: true, rules: ICE_RULES, K: P.K, K2: P.K2, W: P.W, D: P.D, hold: P.hold, maxPos: P.maxPos, start: P.start, end: P.end, open: open || [] },
     verdict: `PAPER ONLY · trial ${P.start} se ${P.end}${today > P.end ? ' (nayi entry band)' : ''} · order book ki jagah volume ka andaza · discovery tests paas NAHI kiye (aapke kehne par) · ${BT.note}`,
     wf: { n: BT.n, netBps: BT.netBps, win: BT.win },
-    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, curve: sm.curve },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, openList: (open || []).map((o) => ({ s: o.s, side: 'long', entry: o.entry, at: o.at, qty: o.lot, stop: o.stop, target: o.target })), curve: sm.curve },
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'icepaper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }

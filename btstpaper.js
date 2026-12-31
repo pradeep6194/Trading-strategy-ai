@@ -217,7 +217,7 @@ async function ensureCard(sb, P, open) {
     params: { manual: true, rules: BTST_RULES, start: P.start, end: P.end, cost: P.cost, open },
     verdict: `PAPER ONLY · trial ${P.start} se ${P.end}${today > P.end ? ' (nayi entry band)' : ''} · PDF ke niyam aapke kehne par seedhe daale, discovery tests paas NAHI kiye · ${BTST_BT.note}`,
     wf: { n: BTST_BT.n, net: BTST_BT.net, win: BTST_BT.win },
-    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: sm.dd, ddRs: sm.ddRs, open: open.length, curve: sm.curve },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: sm.dd, ddRs: sm.ddRs, open: open.length, openList: open.map((o) => ({ s: o.sym, key: o.key, side: 'long', entry: o.entry, at: o.d + ' ' + o.at, qty: o.lot || P.lot, stop: o.stop })), curve: sm.curve },
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'btstpaper.js') { (process.argv[2] === 'live' ? liveLoop(process.argv[3] || '1535') : run()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }

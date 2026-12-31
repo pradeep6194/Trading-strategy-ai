@@ -146,7 +146,7 @@ async function ensureCard(sb, P, open) {
     params: { manual: true, rules: M.rules(), N: P.N, k: P.k, vol: P.vol, ...(P.dmin != null ? { dmin: P.dmin } : {}), maxH: P.maxH, maxPos: P.maxPos, start: P.start, end: P.end, open: open || [] },
     verdict: `PAPER ONLY · trial ${P.start} se ${P.end}${today > P.end ? ' (nayi entry band)' : ''} · ${bt.note} · ${M.tail}`,
     wf: { n: bt.n, win: bt.win },
-    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, curve: sm.curve },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, openList: (open || []).map((o) => ({ s: o.s, side: 'long', entry: o.entry, at: o.at, qty: o.lot })), curve: sm.curve },
     updated_at: new Date().toISOString() }], 'id');
 }
 if (process.argv[1]?.split('/').pop() === 'bbpaper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
