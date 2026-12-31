@@ -1,0 +1,36 @@
+name: ng-paper
+
+# PAPER ONLY (31 Dec 2026 Pradeep: "Ok is natural gas wali ko paper pr chala do"). ngpaper.js: MCX NATURALGAS 15-min, EMA 13/15 x 34/40 + 200 EMA,
+# har minute turant, 09:01-23:56 IST. Start ticker.yml se (weekday 08:50-23:50 IST, koi run active na ho to); ~5h40m par khud agla run (handoff).
+# mode: live (din bhar loop) | once (ek baar hisaab) | bt (chalu contract par backtest, sirf log). Koi order nahi.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "live | once | bt"
+        required: false
+        default: "live"
+
+concurrency:
+  group: ngpaper-${{ github.event.inputs.mode == 'bt' && 'bt' || 'run' }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run
+        run: node ngpaper.js ${{ github.event.inputs.mode || 'live' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
