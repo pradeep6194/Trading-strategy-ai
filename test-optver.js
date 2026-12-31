@@ -1,0 +1,27 @@
+// test-optver.js — option versions (optver.js, cfpaper.js CF7, icepaper.js ICEO). PAPER ONLY.
+const O = await import('./optver.js'), F = await import('./cfpaper.js'), I = await import('./icepaper.js');
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const C = [['2026-12-29', 95], ['2026-12-29', 100], ['2027-01-25', 95], ['2027-01-25', 97.5], ['2027-01-25', 100], ['2027-01-25', 102.5], ['2027-02-23', 100]].map(([exp, K], i) => ({ key: 'K' + i, K, exp, lot: 500 }));
+let c = O.chooseCall(C, '2026-12-28', 98.75, 3); ok(c && c.exp === '2027-01-25' && c.K === 97.5, 'chooseCall: 29 Dec sirf 1 din -> Jan; 98.75 barabar door -> neeche wala 97.5');
+c = O.chooseCall(C, '2026-12-24', 99.2, 3); ok(c && c.exp === '2026-12-29' && c.K === 100, 'chooseCall: 5 din bache -> Dec, ATM 100');
+c = O.chooseCall(C, '2027-01-20', 101, 7); ok(c && c.exp === '2027-02-23', 'chooseCall: iceberg 7 din -> Feb');
+ok(O.chooseCall(C, '2027-03-01', 100, 3) === null && O.chooseCall(C, '2026-12-24', 0) === null, 'chooseCall: expiry/spot nahi -> null');
+const t = (h, m) => Date.parse(`2026-12-31T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+05:30`);
+const bars = [[t(15, 0), 10, 11, 9, 10.5, 100], [t(15, 10), 10.5, 11, 10, 10.8, 50], [t(15, 15), 10.8, 11, 10.6, 10.7, 10]];
+let e = O.optAtClose(bars, 910); ok(e.px === 10.8 && e.at === '15:15' && !e.stale, 'optAtClose: 15:10 candle close');
+e = O.optAtClose(bars.filter((z, i) => i !== 1), 910); ok(e.px === 10.5 && e.stale && e.at === '15:05', 'optAtClose: 15:10 candle nahi -> pehle ka aakhri trade');
+ok(O.optAtClose([[t(15, 20), 1, 1, 1, 1, 1]], 910) === null, 'optAtClose: 15:15 tak kuch nahi -> null');
+const mor = [[t(9, 20), 12, 13, 11, 12.5, 30], [t(9, 25), 12.5, 13, 12, 12.2, 30]];
+e = O.optAtOpen(mor, 555); ok(e.px === 12 && e.stale && e.at === '09:20', 'optAtOpen: 09:15 nahi -> 09:20 open (likha)');
+ok(O.optAtOpen([[t(9, 15), 9, 9, 9, 9, 1]], 555).px === 9 && O.optAtOpen([[t(10, 0), 9, 9, 9, 9, 1]], 555) === null, 'optAtOpen: 09:15 open / 30 min baad nahi');
+e = O.optMid([[t(11, 0), 4, 5, 3, 4.2, 1], [t(11, 5), 4.2, 5, 4, 4.6, 1]], 660); ok(e.px === 4.4 && e.at === '11:07', 'optMid: beech wali 5-min candle ka ausat');
+const tr = O.optTrade(10.8, 12, 500); ok(tr.gross === 600 && tr.cost === 60 && tr.net === 540, 'optTrade: (12-10.8)x500 - 60');
+ok(O.optTrade(0, 12, 500) === null && O.optName({ K: 97.5, exp: '2027-01-25' }) === '97.5 CE 25 Jan', 'optTrade null / optName');
+ok(F.CF7.id === 'cf_fade1515_opt' && F.CF7.optMain && !F.CF7.futMain && F.CF7.k === 5 && F.CF7.sigI === F.CF4.sigI && F.CF7.entryMin === 910 && F.CF7.flatCost === 60 && F.CF7.secMax === 0, 'CF7: CF4 ke picks, option, Rs 60');
+ok(I.ICEO.id === 'ice_return_opt' && I.ICEO.flatCost === 60 && I.ICEO.optMinDays === 7, 'ICEO config');
+const leg = I.optLeg({ ek: 10, xk: 12, why: 'target' }, [[t(11, 45), 5, 6, 5, 5.5, 1]], [[t(12, 15), 6, 7, 6, 6.5, 1], [t(12, 20), 6.5, 7, 6, 7, 1]]);
+ok(leg.en.px === 5 && leg.ex.px === 6.75, 'optLeg: entry 11:45 open, target exit 12:15 bar ke beech');
+const leg2 = I.optLeg({ ek: 10, xk: 12, why: '3 din' }, [[t(11, 45), 5, 6, 5, 5.5, 1]], [[t(12, 25), 6, 7, 6, 6.9, 1]]);
+ok(leg2.ex.px === 6.9, 'optLeg: 3 din -> 15-min candle ka close (12:25 candle close)');
+ok(I.optLeg({ ek: 10 }, [[t(12, 0), 5, 6, 5, 5.5, 1]], null).skip, 'optLeg: entry candle mein trade nahi -> skip');
+console.log(`test-optver: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

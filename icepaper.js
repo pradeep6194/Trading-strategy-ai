@@ -1,3 +1,4 @@
+import { OPT_COST, stockCalls, chooseCall, optName, optAtClose, optAtOpen, optMid, optTrade } from './optver.js';
 // icepaper.js — PAPER ONLY (Pradeep 28 Dec 2026: "Okey ye strategy banao or paper me chalu karo"). Koi order nahi.
 // Strategy "Trapped iceberg return" (reel, gold futures DeepDOM). Order book ke chhupe orders hamare paas nahi, isliye VOLUME se andaza:
 //   - Bhaari candle: 15-min candle ka volume >= 3x (pichhle 20 din mein usi samay ki candle ka ausat) -> "trapped buyer" level L = (H+L+C)/3.
@@ -19,6 +20,19 @@ export const ICE_RULES = [
   'Ek saath max 5 trade. 1 lot (cash bhav), kharcha Rs 950 har trade. PAPER ONLY, 28 Dec - 28 Jan. Backtest is niyam ko support NAHI karta.'];
 export const BT = { n: 2386, netBps: -13, win: 24, note: 'Backtest (15-min cash, 218 F&O stocks, 0.17%/trade, max 5; 8 tarike, sab ghaate mein). Ye wala: 2022-24 -7.7%/saal, 2025 -22.2%, 2026 Jan-Jun -1.7%, 2026 Jul-Dec -39.9%. Kharche se pehle ~0: koi edge nahi mila.' };
 
+// Option version (Pradeep 31 Dec 2026 "Inke option versions bhi banao or papar pr chalao"): upar wale paper record ke HI trades (31 Dec se),
+// stock ki jagah CALL (optver.js): ATM strike (entry ke cash bhav ke paas), sabse nazdeek monthly expiry jisme 7+ din bache (3 din tak hold).
+// Option kharid entry wali 15-min candle ke shuru (option 5-min candle ka open), bech jab stock ka apna exit lage: target/stop us 15-min candle
+// ke beech (beech wali 5-min option candle ka ausat), 3 din wala candle ke close par. 1 lot, kharcha flat Rs 60.
+export const ICEO = { id: 'ice_return_opt', start: '2026-12-31', end: '2027-01-29', optMinDays: 7, flatCost: OPT_COST };
+export const ICEO_NAME = 'Trapped iceberg return · OPTION · ATM call (CE) · volume andaza · 15-min · F&O stocks · Rs 60/trade';
+export const ICEO_RULES = [
+  'Signal aur exit bilkul "Trapped iceberg return" paper record wale (stock ke 15-min bhav par): wahi trades, 31 Dec se.',
+  'Stock ki jagah CALL (CE): strike = entry ke cash bhav ke sabse paas (ATM), expiry = sabse nazdeek monthly jisme kam se kam 7 din bache.',
+  'Kharid entry candle ke shuru (option ki 5-min candle ka open). Bech jab stock target/stop chhue (us 15-min candle ke beech ka option bhav) ya 3 din par candle close.',
+  'Option candle mein trade na ho to paas ka aakhri bhav (reason mein likha). Bid-ask ka farak nahi joda.',
+  'Har trade 1 lot, kharcha flat Rs 60 (kharid + bech). PAPER ONLY, 31 Dec - 29 Jan.'];
+export const BTO = { n: 2491, netBps: null, win: 23.5, note: 'Backtest (Jan 2022 - Dec 2026, iceberg ke wahi trades, ATM call, Rs 60): option bhav MODEL se (pichhle din ka asli bhavcopy IV + Black-76). Kul +3.4L, 23.5% trade plus; 2026 Jul-Dec -1.3L. Bid-ask 1% har taraf jodne par -9.1L. Stock wala (Rs 950) isi daur mein -16.0L. Koi pakki edge nahi: stock wale ka ghaata zyada kharche se tha, option mein kharcha kam hai.' };
 const r2 = (x) => Math.round(x * 100) / 100;
 const istDay = (ms) => new Date(ms + 19800e3).toISOString().slice(0, 10);
 const istMin = (ms) => { const t = new Date(ms + 19800e3); return t.getUTCHours() * 60 + t.getUTCMinutes(); };
@@ -121,6 +135,60 @@ async function run(P = ICE) {
   await sb.upsert('lab_kv', [{ k: 'ice_paper', v: { at: new Date().toISOString(), lastDay, stocks: raw.length, miss, closed: rows.length, skips, open }, updated_at: new Date().toISOString() }], 'k');
   console.log('din', lastDay, 'stocks', raw.length, 'miss', miss, 'band trades', rows.length, 'khule', open.length, skips.length ? 'skip ' + skips.join('; ') : '');
   await card(open);
+  try { await runOpt(sb, U, sim, today); } catch (e) { if (/401/.test(e.message)) throw e; console.error('option record:', e.message); process.exitCode = 1; }
+}
+// option record: base sim ke trades (entry ICEO.start se) -> call option P&L. Chuna option aur band trade lab_kv ice_paper_opt mein (expiry ke baad bhi wahi).
+export function optLeg(t, c5in, c5out) {
+  const mi = 555 + 15 * t.ek, en = optAtOpen(c5in, mi, mi + 10);
+  if (!en) return { skip: 'entry candle mein option trade nahi' };
+  if (!c5out) return { en };
+  const mo = 555 + 15 * t.xk, ex = t.why === '3 din' ? optAtClose(c5out, mo + 10) : optMid(c5out, mo);
+  if (!ex) return { en, skip: 'exit par option bhav nahi' };
+  return { en, ex };
+}
+export async function runOpt(sb, U, sim, today, P = ICEO) {
+  if (today < P.start) { await optCard(sb, P, []); return; }
+  const kv = (await sb.select('lab_kv', 'select=v&k=eq.ice_paper_opt').catch(() => []))?.[0]?.v || { opt: {}, done: {} };
+  const C = new Map(), bars = async (key, d) => { const ck = key + '|' + d; if (C.has(ck)) return C.get(ck);
+    let c = [];
+    if (d === today) { try { c = (await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(key)}/minutes/5`)).data?.candles || []; } catch (e) { if (/401/.test(e.message)) throw e; } }
+    if (!c.length) c = (await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(key)}/minutes/5/${d}/${d}`)).data?.candles || [];
+    c = c.map((k) => [Date.parse(k[0]), +k[1], +k[2], +k[3], +k[4], +k[5]]).filter((k) => istDay(k[0]) === d).sort((a, b) => a[0] - b[0]); C.set(ck, c); return c; };
+  let IC = null; const calls = async () => (IC ||= await stockCalls());
+  const tk = (t) => `${P.id}|${t.s}|${t.ed} ${hm(555 + 15 * t.ek)}`;
+  const pick = async (t) => { const k = tk(t); if (!kv.opt[k]) { const o = chooseCall((await calls())[t.s] || [], t.ed, t.ep, P.optMinDays); kv.opt[k] = o ? { key: o.key, sym: o.sym, K: o.K, exp: o.exp, lot: o.lot } : null; } return kv.opt[k]; };
+  const rows = [], skips = [], open = [];
+  for (const t of sim.trades.filter((x) => x.ed >= P.start && x.ed <= P.end)) {
+    const k = tk(t); if (kv.done[k]) continue;
+    try {
+      const o = await pick(t); if (!o) { skips.push(t.s + ': call nahi mila'); kv.done[k] = 'skip'; continue; }
+      const L = optLeg(t, await bars(o.key, t.ed), await bars(o.key, t.xd));
+      if (L.skip) { skips.push(t.s + ': ' + L.skip); if (t.xd < today) kv.done[k] = 'skip'; continue; }
+      const m = optTrade(L.en.px, L.ex.px, o.lot, P.flatCost);
+      rows.push({ key: k, strategy_id: P.id, symbol: t.s, entry_at: t.ed, exit_at: t.xd, entry: m.entry, exit: m.exit, qty: m.q, gross: m.gross, cost: m.cost, net: m.net,
+        reason: `CALL ${optName(o)} · ${o.lot} qty · long · stock entry ${r2(t.ep)} (strike ${o.K}) · level ${r2(t.tg)} · stop ${r2(t.st)} · option entry ${t.ed} ${L.en.at}${L.en.stale ? ' (der se pehla trade)' : ''} · exit ${t.xd} ${L.ex.at} ${t.why}${L.ex.stale ? ' (aakhri trade)' : ''} · stock ${r2(t.ep)} -> ${r2(t.exit)}`, source: 'paper' });
+      kv.done[k] = true;
+    } catch (e) { if (/401/.test(e.message)) throw e; skips.push(t.s + ': ' + e.message.slice(0, 50)); }
+  }
+  for (const p of sim.open.filter((x) => x.ed >= P.start && x.ed <= P.end)) {
+    try { const t = { ...p, ek: p.ek }; const o = await pick(t); if (!o) continue; const L = optLeg(t, await bars(o.key, p.ed), null);
+      open.push({ s: p.s, opt: optName(o), key: o.key, entry: L.en?.px ?? null, at: p.ed + ' ' + (L.en?.at || hm(555 + 15 * p.ek)), lot: o.lot, stop: r2(p.st), target: r2(p.tg) }); } catch (e) { if (/401/.test(e.message)) throw e; }
+  }
+  if (rows.length) await sb.upsert('lab_trades', rows, 'key');
+  await sb.upsert('lab_kv', [{ k: 'ice_paper_opt', v: { ...kv, at: new Date().toISOString(), skips, open }, updated_at: new Date().toISOString() }], 'k');
+  console.log('option record: band', rows.length, 'khule', open.length, skips.length ? 'skip ' + skips.join('; ') : '');
+  await optCard(sb, P, open);
+}
+async function optCard(sb, P, open) {
+  const T = ((await sb.select('lab_trades', `strategy_id=eq.${P.id}&source=eq.paper&select=entry_at,net&order=entry_at.asc`).catch(() => [])) || []).map((r) => ({ d: r.entry_at, net: +r.net }));
+  const sm = summary(T), today = istDay(Date.now());
+  await sb.upsert('lab_strategies', [{ id: P.id, name: ICEO_NAME, stage: 'paper', frozen_at: P.start,
+    hypothesis: 'Trapped iceberg return ke hi trades, call option se: stock wapas phanse buyer ke level tak aaye to call ka munafa; stop par nuksaan premium tak seemit.',
+    params: { manual: true, rules: ICEO_RULES, base: ICE.id, option: 'ATM CE, nazdeek monthly expiry (7+ din)', cost: P.flatCost, start: P.start, end: P.end, open: open || [] },
+    verdict: `PAPER ONLY · trial ${P.start} se ${P.end}${today > P.end ? ' (nayi entry band)' : ''} · ${BTO.note}`,
+    wf: { n: BTO.n, netBps: BTO.netBps, win: BTO.win },
+    paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, openList: (open || []).map((o) => ({ s: o.s, opt: o.opt, key: o.key, side: 'long', entry: o.entry, at: o.at, qty: o.lot, stop: o.stop, target: o.target })), curve: sm.curve },
+    updated_at: new Date().toISOString() }], 'id');
 }
 async function ensureCard(sb, P, open) {
   const T = ((await sb.select('lab_trades', `strategy_id=eq.${P.id}&source=eq.paper&select=entry_at,net&order=entry_at.asc`).catch(() => [])) || []).map((r) => ({ d: r.entry_at, net: +r.net }));
