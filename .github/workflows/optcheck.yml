@@ -12,13 +12,18 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - run: node tmpcheck/live.js
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+      - if: false
+        uses: actions/download-artifact@v4
         with:
           name: real
           path: out
           run-id: 52903953091
           github-token: ${{ github.token }}
-      - run: |
+      - if: false
+        run: |
           ls -la out
           git config user.name "github-actions[bot]"; git config user.email "github-actions[bot]@users.noreply.github.com"
           gzip -9 out/real.json; git add -f out/real.json.gz; git commit -m "TEST ONLY: real option backtest result (real.json.gz)"; git push
