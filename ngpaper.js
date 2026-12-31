@@ -18,7 +18,7 @@ export const NG_RULES = [
   'Har minute turant: entry, crossover exit, stop aur target usi minute (candle band hone ka intezaar nahi).',
   'MCX session 09:00 se raat 11:30 (sardi mein 11:55); trade raat bhar hold ho sakta hai. Expiry se 3 din pehle agle contract par roll (+Rs 950).',
   '1 lot NATURALGAS (1250 mmBtu), kharcha Rs 950 har trade. PAPER ONLY, 1 Jan 2027 se 31 Mar 2027.'];
-export const NG_BT = { n: 74, win: null, note: 'Backtest (candle band hone par) Sep-Dec 2026, sirf 4 mahine, 1 lot, Rs 950: 74 trades, net Rs 57,240, PF 1.30, max DD Rs 32,915. 30 Nov tak +Rs 23,871, December +Rs 33,368. Original 8/9 x 20/21 isi data par -Rs 69,293 tha.' };
+export const NG_BT = { n: 91, win: 29.7, note: 'Backtest (candle band hone par) Sep-Dec 2026, sirf 4 mahine, 1 lot, Rs 950: 74 trades, net Rs 57,240, PF 1.30, max DD Rs 32,915. 30 Nov tak +Rs 23,871, December +Rs 33,368. Original 8/9 x 20/21 isi data par -Rs 69,293 tha. Har minute turant wala backtest (JAN-27 contract, 24 Aug-30 Dec 2026): 91 trades, net Rs 30,430, PF 1.13, max DD Rs 51,159.' };
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const istDay = (ms) => new Date(ms + 19800e3).toISOString().slice(0, 10);
