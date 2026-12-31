@@ -1,0 +1,38 @@
+name: mcx-history
+# Research only: MCX CRUDEOIL / NATURALGAS / GOLD futures ki 15-min history download (mcx_hist.js) -> artifact mcx15.
+# Koi order nahi, Supabase mein kuch nahi likhta, koi paper strategy nahi badalti. Sirf haath se chalta hai.
+on:
+  workflow_dispatch:
+    inputs:
+      syms:
+        description: "symbols"
+        required: false
+        default: "CRUDEOIL,NATURALGAS,GOLD"
+      from:
+        description: "kab se (YYYY-MM-DD)"
+        required: false
+        default: "2021-11-01"
+concurrency:
+  group: mcxhist
+  cancel-in-progress: false
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download MCX history
+        run: node mcx_hist.js
+        env:
+          UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          SYMS: ${{ github.event.inputs.syms }}
+          FROM: ${{ github.event.inputs.from }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mcx15
+          path: mcxdata/
+          retention-days: 7
