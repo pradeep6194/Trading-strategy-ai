@@ -4,8 +4,15 @@ name: ice-paper
 # 28 Dec 2026 - 28 Jan 2027. Din band hone ke baad Upstox se 15-min candles; lab_trades (strategy ice_return) + lab_strategies card (Stocks > Active).
 # Har run trial ki shuruaat se poora dobara chalta hai (sirf band candles), isliye chhoota din agli run mein khud aa jaata hai. Koi order nahi.
 # 31 Dec 2026: isi run mein option version bhi (ice_return_opt: wahi trades, ATM call, Rs 60; optver.js). Koi order nahi.
+# 1 Jan 2027 (Pradeep "Trapped iceberg tgt execute nhi kr rha"): mode=live = bazaar ke dauran har 15 min (band candle ke baad) target/stop/entry
+# usi waqt. ticker.yml 08:40 IST se start karta hai; shaam ke cron backup rehte hain.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'live = bazaar ke dauran har 15 min; khaali = ek baar'
+        required: false
+        default: ''
   schedule:
     - cron: '20 10 * * 1-5'   # 15:50 IST
     - cron: '35 13 * * 1-5'   # 19:05 IST backup
@@ -17,15 +24,20 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 358
+    permissions:
+      actions: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Run
-        run: node icepaper.js
+        run: node icepaper.js $MODE
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           UPSTOX_ANALYTICS_TOKEN: ${{ secrets.UPSTOX_ANALYTICS_TOKEN }}
+          MODE: ${{ inputs.mode }}
+          GH_TOKEN: ${{ github.token }}

@@ -101,24 +101,31 @@ export function summary(T) {
 }
 
 // ───────── runner (GitHub Actions mvpaper.yml): node icepaper.js ─────────
+// Bazaar ke dauran (1 Jan 2027 fix, Pradeep: "Trapped iceberg tgt execute nhi kr rha"): aaj ki BAND 15-min candles bhi shamil, taaki target/stop
+// usi din lage (pehle sirf shaam ke run mein). Pichhle dino ki candles ek baar laakar HIST mein rakhte hain (live loop har 15 min sirf aaj ki laata hai).
+const HIST = new Map();
 async function run(P = ICE) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js');
-  const now = Date.now(), today = istDay(now), nowMin = istMin(now);
+  const now = Date.now(), today = istDay(now), nowMin = istMin(now), wk = new Date(now + 19800e3).getUTCDay(), inMkt = wk > 0 && wk < 6 && nowMin >= 570 && nowMin < 935;
   const uni = (await sb.select('lab_kv', 'select=v&k=eq.flow_universe'))?.[0]?.v?.list || [];
   if (uni.length < 100) throw new Error('flow_universe nahi mila (' + uni.length + ')');
   const card = (x) => ensureCard(sb, P, x);
   if (today < P.start || (today === P.start && nowMin < 935)) { await card(null); console.log('trial ' + P.start + ' se'); return; }
-  const lastDay = nowMin >= 935 ? today : new Date(now + 19800e3 - 864e5).toISOString().slice(0, 10);   // sirf poore din
+  const lastDay = nowMin >= 935 || inMkt ? today : new Date(now + 19800e3 - 864e5).toISOString().slice(0, 10);   // bazaar mein: aaj ki band candles tak
   const from = new Date(Date.parse(P.start + 'T12:00:00Z') - 45 * 864e5).toISOString().slice(0, 10);
   const to = lastDay < new Date(Date.parse(P.end + 'T12:00:00Z') + 10 * 864e5).toISOString().slice(0, 10) ? lastDay : new Date(Date.parse(P.end + 'T12:00:00Z') + 10 * 864e5).toISOString().slice(0, 10);
   const chunks = []; for (let a = from; a <= to;) { const b0 = new Date(Date.parse(a + 'T12:00:00Z') + 27 * 864e5).toISOString().slice(0, 10), b = b0 < to ? b0 : to; chunks.push([a, b]); a = new Date(Date.parse(b + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10); }
   const raw = []; let miss = 0;
   for (const x of uni) {
     try {
-      let bars = [];
-      for (const [a, b] of chunks) bars.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(x.eq)}/minutes/15/${b}/${a}`)).data?.candles || []));
-      if (to === today) { try { bars.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(x.eq)}/minutes/15`)).data?.candles || [])); } catch (e) { if (/401/.test(e.message)) throw e; } }
-      const seen = new Set(); bars = bars.map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => { const d = istDay(k[0]); if (d > lastDay || seen.has(k[0])) return false; seen.add(k[0]); return true; });
+      const hk = x.eq + '|' + today;
+      if (!HIST.has(hk)) { const h = []; for (const [a, b] of chunks) h.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(x.eq)}/minutes/15/${b}/${a}`)).data?.candles || []));
+        HIST.set(hk, h.filter((k) => istDay(Date.parse(k[0])) < today)); }   // aaj ki candles hamesha taaza (intraday), pichhli cache se
+      let bars = [...HIST.get(hk)];
+      if (to === today) { try { bars.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/intraday/${encodeURIComponent(x.eq)}/minutes/15`)).data?.candles || [])); } catch (e) { if (/401/.test(e.message)) throw e; }
+        if (!bars.some((k) => istDay(Date.parse(k[0])) === today)) { try { bars.push(...((await U.upstoxJson(`https://api.upstox.com/v3/historical-candle/${encodeURIComponent(x.eq)}/minutes/15/${today}/${today}`)).data?.candles || [])); } catch (e) { if (/401/.test(e.message)) throw e; } } }
+      const done15 = Date.now();   // sirf band candles: shuru + 15 min <= abhi
+      const seen = new Set(); bars = bars.map((k) => [Date.parse(k[0]), k[1], k[2], k[3], k[4], k[5]]).filter((k) => { const d = istDay(k[0]); if (d > lastDay || seen.has(k[0]) || k[0] + 900e3 > done15) return false; seen.add(k[0]); return true; }).sort((a, b) => a[0] - b[0]);
       if (!bars.length) { miss++; continue; }
       raw.push({ s: x.s, lot: x.lot, bars });
     } catch (e) { if (/401/.test(e.message)) throw e; miss++; }
@@ -201,4 +208,18 @@ async function ensureCard(sb, P, open) {
     paper: { n: sm.n, net: sm.net, win: sm.win, pf: sm.pf, dd: Math.round(sm.ddRs / 1000 * 10) / 10, ddRs: sm.ddRs, open: (open || []).length, openList: (open || []).map((o) => ({ s: o.s, side: 'long', entry: o.entry, at: o.at, qty: o.lot, stop: o.stop, target: o.target })), curve: sm.curve },
     updated_at: new Date().toISOString() }], 'id');
 }
-if (process.argv[1]?.split('/').pop() === 'icepaper.js') { run().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
+// live (icepaper.yml mode=live, ticker se bazaar ke dauran): har 15-min candle band hone ke ~1 min baad run (09:31 ... 15:31). ~5h40m par agla run (handoff).
+async function live(P = ICE) {
+  const t0 = Date.now(), log = (...a) => console.log(new Date(Date.now() + 19800e3).toISOString().slice(11, 19), ...a);
+  for (;;) {
+    const ms = Date.now(), m = istMin(ms); if (m > 931) break;
+    if (ms - t0 > 340 * 60e3) { const repo = process.env.GITHUB_REPOSITORY, tok = process.env.GH_TOKEN;
+      const r = repo && tok ? await fetch(`https://api.github.com/repos/${repo}/actions/workflows/icepaper.yml/dispatches`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json', 'User-Agent': 'trading-lab-icepaper' }, body: JSON.stringify({ ref: 'main', inputs: { mode: 'live' } }) }) : null;
+      log(r?.ok ? 'handoff: naya icepaper live run' : 'handoff fail'); if (r?.ok) break; }
+    const next = Math.max(571, 556 + 15 * Math.ceil((m + 1 - 556) / 15)), at = ms - (m * 60e3 + (ms % 60e3)) + next * 60e3 + 20e3;
+    if (next > 931) break;
+    await new Promise((r) => setTimeout(r, Math.max(0, at - ms)));
+    try { await run(P); } catch (e) { log('run', e.message); if (/401/.test(e.message)) throw e; }
+  }
+}
+if (process.argv[1]?.split('/').pop() === 'icepaper.js') { (process.argv[2] === 'live' ? live() : run()).then(() => process.exit(process.exitCode || 0)).catch((e) => { console.error(e); process.exit(1); }); }
