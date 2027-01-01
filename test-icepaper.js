@@ -29,4 +29,8 @@ ok(sm.trades.length === 1 && sm.trades[0].ep === 98.3 && sm.trades[0].exit === 1
 const m = I.money(sm.trades[0]); ok(m.q === 50 && Math.abs(m.gross - 85) < 1e-9 && m.net === 85 - 950, 'money: 1 lot, Rs 950');
 ok(I.simulate([{ s: 'X', lot: 50, rows }], I.ICE, '2026-12-01').trades.length === 0, 'entryFrom se pehle entry nahi');
 ok(I.summary([{ net: 100 }, { net: -300 }, { net: 50 }]).ddRs === 300, 'summary dd');
+const G = I.dataGaps([new Set(['a', 'b']), new Set(['a', 'b']), new Set(['a']), ...Array.from({ length: 17 }, () => new Set(['a', 'b']))], ['a', 'b'], 'a');
+ok(G.length === 0, 'dataGaps: 19/20 = 95% theek');
+ok(I.dataGaps([new Set(['a', 'b']), new Set(['a']), new Set(['a']), new Set(['a', 'b'])], ['a', 'b'], 'a').length === 0, 'dataGaps: aadhe se kam = bazaar ka din nahi');
+ok(I.dataGaps([new Set(['a', 'b']), new Set(['a', 'b']), new Set(['a'])], ['a', 'b'], 'a')[0][0] === 'b', 'dataGaps: 2/3 = adhura');
 console.log(`test-icepaper: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

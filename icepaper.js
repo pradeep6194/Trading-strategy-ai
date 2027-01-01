@@ -104,6 +104,19 @@ export function summary(T) {
 // Bazaar ke dauran (1 Jan 2027 fix, Pradeep: "Trapped iceberg tgt execute nhi kr rha"): aaj ki BAND 15-min candles bhi shamil, taaki target/stop
 // usi din lage (pehle sirf shaam ke run mein). Pichhle dino ki candles ek baar laakar HIST mein rakhte hain (live loop har 15 min sirf aaj ki laata hai).
 const HIST = new Map();
+// din-wise: har bazaar ke din (aadhe se zyada stocks ki candles) kitne stocks ki candles hain; from ke baad 95% se kam wale din = adhura data
+export function dataGaps(daySets, days, from, minShare = 0.95) {
+  const n = daySets.length, out = [];
+  for (const d of days) { if (d < from) continue; const have = daySets.filter((x) => x.has(d)).length; if (have > n / 2 && have < n * minShare) out.push([d, have, n]); }
+  return out;
+}
+// is strategy ke paper rows jo poore replay mein ab nahi bante (entry trial ke andar) -> hatao. keep = abhi bane keys.
+async function dropStale(sb, id, keep, start) {
+  const have = (await sb.select('lab_trades', `strategy_id=eq.${id}&source=eq.paper&entry_at=gte.${start}&select=key`).catch(() => null)) || [];
+  const old = have.map((r) => r.key).filter((k) => !keep.has(k)); if (!old.length) return;
+  await sb.del('lab_trades', `strategy_id=eq.${id}&key=in.(${old.map((k) => encodeURIComponent('"' + k + '"')).join(',')})`);
+  console.log(id, 'purane (ab nahi bante) trade hataye:', old.join('; '));
+}
 async function run(P = ICE) {
   const { sb } = await import('./sb.js'), U = await import('./upstox.js');
   const now = Date.now(), today = istDay(now), nowMin = istMin(now), wk = new Date(now + 19800e3).getUTCDay(), inMkt = wk > 0 && wk < 6 && nowMin >= 570 && nowMin < 935;
@@ -132,12 +145,17 @@ async function run(P = ICE) {
   }
   if (raw.length < 100) throw new Error('data kam mila (' + raw.length + ' stocks)');
   const days = [...new Set(raw.flatMap((x) => x.bars.map((b) => istDay(b[0]))))].sort();
+  // 1 Jan 2027: aadhi raat ke baad Upstox history mein kal ki candles kai stocks ke liye nahi hoti -> replay mein din gayab, band trade "khula" dikhta tha.
+  // Trial ke kisi bazaar ke din 5% se zyada stocks ki candles na hon to kuch mat likho (pichhla sahi hisaab bana rahe).
+  const gaps = dataGaps(raw.map((x) => new Set(x.bars.map((b) => istDay(b[0])))), days, new Date(Date.parse(P.start + 'T12:00:00Z') - 5 * 864e5).toISOString().slice(0, 10));
+  if (gaps.length) throw new Error('data adhura, kuch nahi likha: ' + gaps.map((g) => `${g[0]} ${g[1]}/${g[2]}`).join(', '));
   const sim = simulate(raw.map((x) => ({ s: x.s, lot: x.lot, rows: prep(x.bars, days, P) })), P, P.start, P.end);
   const rows = [], skips = [];
   for (const t of sim.trades) { const m = money(t, P); if (!m) { skips.push(t.s + ': lot nahi'); continue; } if (m.skip) { skips.push(t.s + ': ' + m.skip); continue; }
     rows.push({ key: `${P.id}|${t.s}|${t.ed} ${hm(555 + 15 * t.ek)}`, strategy_id: P.id, symbol: t.s, entry_at: t.ed, exit_at: t.xd, entry: t.ep, exit: r2(t.exit), qty: m.q, gross: m.gross, cost: m.cost, net: m.net,
       reason: `long · level ${r2(t.tg)} (bhaari candle ${t.lvAt}) · absorption ${t.sigD} ${hm(555 + 15 * t.sigK)} vol ${r2(t.vr)}x · entry ${t.ed} ${hm(555 + 15 * t.ek)} · stop ${r2(t.st)} · exit ${t.xd} ${hm(555 + 15 * t.xk)} ${t.why}`, source: 'paper' }); }
   if (rows.length) await sb.upsert('lab_trades', rows, 'key');
+  await dropStale(sb, P.id, new Set(rows.map((r) => r.key)), P.start);   // purane adhure replay ke trade jo ab bante hi nahi
   const open = sim.open.map((p) => ({ s: p.s, entry: p.ep, at: p.ed + ' ' + hm(555 + 15 * p.ek), target: r2(p.tg), stop: r2(p.st), lot: p.lot }));
   await sb.upsert('lab_kv', [{ k: 'ice_paper', v: { at: new Date().toISOString(), lastDay, stocks: raw.length, miss, closed: rows.length, skips, open }, updated_at: new Date().toISOString() }], 'k');
   console.log('din', lastDay, 'stocks', raw.length, 'miss', miss, 'band trades', rows.length, 'khule', open.length, skips.length ? 'skip ' + skips.join('; ') : '');
@@ -182,6 +200,9 @@ export async function runOpt(sb, U, sim, today, P = ICEO) {
       open.push({ s: p.s, opt: optName(o), key: o.key, entry: L.en?.px ?? null, at: p.ed + ' ' + (L.en?.at || hm(555 + 15 * p.ek)), lot: o.lot, stop: r2(p.st), target: r2(p.tg) }); } catch (e) { if (/401/.test(e.message)) throw e; }
   }
   if (rows.length) await sb.upsert('lab_trades', rows, 'key');
+  const live = new Set(sim.trades.filter((x) => x.ed >= P.start && x.ed <= P.end).map(tk));
+  for (const k of Object.keys(kv.done)) if (!live.has(k)) { delete kv.done[k]; delete kv.opt[k]; }
+  await dropStale(sb, P.id, live, P.start);
   await sb.upsert('lab_kv', [{ k: 'ice_paper_opt', v: { ...kv, at: new Date().toISOString(), skips, open }, updated_at: new Date().toISOString() }], 'k');
   console.log('option record: band', rows.length, 'khule', open.length, skips.length ? 'skip ' + skips.join('; ') : '');
   await optCard(sb, P, open);
