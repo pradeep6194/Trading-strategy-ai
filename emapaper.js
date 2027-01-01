@@ -107,7 +107,7 @@ export function simulateIntra(mins, P = EMA) {
   const S1 = new Array(n15).fill(NaN), S2 = new Array(n15).fill(NaN);
   for (let i = 19; i < n15; i++) { let s = 0, q = 0; for (let j = i - 19; j <= i; j++) { s += C[j]; q += C[j] * C[j]; } S1[i] = s; S2[i] = q; }
   const idx = new Map(B.map((b, i) => [b[0], i]));
-  const trades = []; let pos = 0, ep, st, tg, e, sig, usedL = false, usedS = false;
+  const trades = []; let pos = 0, ep, st, tg, e, sig, e2, usedL = false, usedS = false;
   for (let k = 0; k < mins.length; k++) {
     const [t, O, H, L, X] = mins[k], kk = Math.floor((istMin(t) - 555) / 15), bi = idx.get(Date.parse(istDay(t) + 'T09:15:00+05:30') + kk * 900e3), p = bi - 1;
     if (!(p >= 21)) continue;
@@ -121,7 +121,7 @@ export function simulateIntra(mins, P = EMA) {
       else { if (O >= st) hit = [O, 'SL']; else if (O <= tg) hit = [O, 'TGT']; else if (H >= st) hit = [st, 'SL']; else if (L <= tg) hit = [tg, 'TGT']; }
       if (!hit && ((pos > 0 && fm < sm) || (pos < 0 && fm > sm))) hit = [X, 'TRAIL'];
       if (!aL) usedL = false; if (!aS) usedS = false;
-      if (hit) { trades.push({ dr: pos, et: e, xt: t, ep, st, tg, exit: hit[0], why: hit[1], sigT: e, rsi: sig }); pos = 0; }
+      if (hit) { trades.push({ dr: pos, et: e, xt: t, ep, st, tg, exit: hit[0], why: hit[1], sigT: e, rsi: sig, e200: e2 }); pos = 0; }
       continue;
     }
     if (!aL) usedL = false; if (!aS) usedS = false;
@@ -129,16 +129,17 @@ export function simulateIntra(mins, P = EMA) {
     if (aL && X > pv[200] && R > P.rsiHi && !usedL) dr = 1; else if (aS && X < pv[200] && R < P.rsiLo && !usedS) dr = -1;
     if (dr) { if (dr > 0) usedL = true; else usedS = true;
       const s0 = dr > 0 ? BL : BU, risk = (X - s0) * dr; if (!(risk > 0)) continue;
-      pos = dr; ep = X; st = s0; tg = X + dr * P.rr * risk; e = t; sig = R; }
+      pos = dr; ep = X; st = s0; tg = X + dr * P.rr * risk; e = t; sig = R; e2 = pv[200]; }
   }
   const last = mins[mins.length - 1];
-  return { trades, open: pos ? { dr: pos, et: e, ep, st, tg, sigT: e, last: last?.[4], exitNext: false } : null };
+  return { trades, open: pos ? { dr: pos, et: e, ep, st, tg, sigT: e, last: last?.[4], exitNext: false, rsi: sig, e200: e2 } : null };
 }
 
 // ───────── runner: paperlive.js (har minute, market ke dauran) + emapaper.yml (shaam backup) ─────────
 const cache = { hist: null, histDay: null };
 async function run(P = EMA, live = false) {
-  const { sb } = await import('./sb.js'), U = await import('./upstox.js');
+  let { sb } = await import('./sb.js'); const U = await import('./upstox.js');
+  if (process.env.EMA_CHECK) sb = { select: async () => [], upsert: async (t, rows) => console.log('CHECK', t, JSON.stringify(rows).slice(0, 900)) };
   const now = Date.now(), today = istDay(now), nowMin = istMin(now);
   if (today < P.start || (!live && today === P.start && nowMin < 935)) { await ensureCard(sb, P, null); console.log('trial ' + P.start + ' se'); return; }
   const lastDay = live || nowMin >= 935 ? today : new Date(now + 19800e3 - 864e5).toISOString().slice(0, 10);
@@ -162,9 +163,9 @@ async function run(P = EMA, live = false) {
   const sim = inTrial(simulateIntra(mins, P), P);
   const rows = sim.trades.map((t) => { const m = money(t, P), side = t.dr > 0 ? 'long' : 'short';
     return { key: `${P.id}|NIFTY|${istDay(t.et)} ${hm(t.et)}`, strategy_id: P.id, symbol: 'NIFTY', entry_at: istDay(t.et), exit_at: istDay(t.xt), entry: r2(t.ep), exit: r2(t.exit), qty: m.q, gross: m.gross, cost: m.cost, net: m.net,
-      reason: `${side} · entry ${istDay(t.et)} ${hm(t.et)} (1-min close, RSI ${r2(t.rsi)}) · stop ${r2(t.st)} · target ${r2(t.tg)} · exit ${istDay(t.xt)} ${hm(t.xt)} ${t.why === 'SL' ? 'stop' : t.why === 'TGT' ? 'target' : 'crossover'}`, source: 'paper' }; });
+      reason: `${side} · entry ${istDay(t.et)} ${hm(t.et)} (1-min close, RSI ${r2(t.rsi)}${t.e200 ? `, 200 EMA ${r2(t.e200)}` : ''}) · stop ${r2(t.st)} · target ${r2(t.tg)} · exit ${istDay(t.xt)} ${hm(t.xt)} ${t.why === 'SL' ? 'stop' : t.why === 'TGT' ? 'target' : 'crossover'}`, source: 'paper' }; });
   if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-  const o = sim.open, open = o ? [{ s: 'NIFTY', side: o.dr > 0 ? 'long' : 'short', entry: r2(o.ep), at: istDay(o.et) + ' ' + hm(o.et), stop: r2(o.st), target: r2(o.tg), last: r2(o.last), lot: P.lot }] : [];
+  const o = sim.open, open = o ? [{ s: 'NIFTY', side: o.dr > 0 ? 'long' : 'short', entry: r2(o.ep), at: istDay(o.et) + ' ' + hm(o.et), stop: r2(o.st), target: r2(o.tg), last: r2(o.last), lot: P.lot, ...(o.e200 ? { e200: r2(o.e200), rsi: r2(o.rsi) } : {}) }] : [];
   await sb.upsert('lab_kv', [{ k: P.kv, v: { at: new Date().toISOString(), lastDay, minutes: mins.length, lastMin: hm(mins[mins.length - 1][0]), closed: rows.length, open }, updated_at: new Date().toISOString() }], 'k');
   console.log(new Date(now + 19800e3).toISOString().slice(11, 19), 'din', lastDay, 'mins', mins.length, 'band trades', rows.length, 'khule', open.length);
   await ensureCard(sb, P, open);
@@ -192,5 +193,5 @@ async function liveLoop(stopHHMM) {
   }
 }
 if (process.argv[1]?.split('/').pop() === 'emapaper.js') {
-  (process.argv[2] === 'live' ? liveLoop(process.argv[3] || '1535') : run()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
+  (process.argv[2] === 'live' ? liveLoop(process.argv[3] || '1535') : process.argv[2] === 'check' ? (process.env.EMA_CHECK = '1', run(EMA, true)) : run()).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); }); }
 export { run as emaRun };

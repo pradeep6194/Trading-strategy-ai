@@ -5,6 +5,11 @@ name: ema-paper
 # Har run poora dobara chalta hai (sirf band din), isliye chhoota din agli run mein khud aa jaata hai. Koi order nahi.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "khaali = shaam ka hisaab | check = abhi ka live hisaab sirf log mein (kuch nahi likhta)"
+        required: false
+        default: ""
   schedule:
     - cron: '35 10 * * 1-5'   # 16:05 IST
     - cron: '45 13 * * 1-5'   # 19:15 IST backup
@@ -23,7 +28,7 @@ jobs:
         with:
           node-version: 22
       - name: Run
-        run: node emapaper.js
+        run: node emapaper.js ${{ github.event.inputs.mode }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

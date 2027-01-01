@@ -69,7 +69,7 @@ export function step(mins, P, S) {
     if (aL && X > pv[P.trend] && R > P.rsiHi && !S.usedL) dr = 1; else if (aS && X < pv[P.trend] && R < P.rsiLo && !S.usedS) dr = -1;
     if (dr) { if (dr > 0) S.usedL = true; else S.usedS = true;
       const s0 = dr > 0 ? BL : BU, risk = (X - s0) * dr; if (!(risk > 0)) continue;
-      S.pos = { dr, et: t, ep: X, rawEp: X, st: s0, tg: X + dr * P.rr * risk, rsi: r2(R), rolls: 0, gapSum: 0 }; }
+      S.pos = { dr, et: t, ep: X, rawEp: X, st: s0, tg: X + dr * P.rr * risk, rsi: r2(R), e200: r2(pv[P.trend]), rolls: 0, gapSum: 0 }; }
   }
   return out;
 }
@@ -128,9 +128,9 @@ export async function run(P = NG) {
   if (S.pos && istDay(S.pos.et) > P.end) S.pos = null;   // trial ke baad nayi entry nahi
   const rows = closed.map((t) => { const m = money(t, P), side = t.dr > 0 ? 'long' : 'short';
     return { key: `${P.id}|${P.sym}|${istDay(t.et)} ${hm(t.et)}`, strategy_id: P.id, symbol: P.sym, entry_at: istDay(t.et), exit_at: istDay(t.xt), entry: r2(t.rawEp), exit: r2(t.exit), qty: P.pv, gross: m.gross, cost: m.cost, net: m.net,
-      reason: `${side} · ${f.sym} · entry ${istDay(t.et)} ${hm(t.et)} (1-min close, RSI ${t.rsi}) · stop ${r2(t.st)} · target ${r2(t.tg)} · exit ${istDay(t.xt)} ${hm(t.xt)} ${t.why === 'SL' ? 'stop' : t.why === 'TGT' ? 'target' : 'crossover'}${t.rolls ? ` · ${t.rolls} roll (gap ${r2(t.gapSum)})` : ''}`, source: 'paper' }; });
+      reason: `${side} · ${f.sym} · entry ${istDay(t.et)} ${hm(t.et)} (1-min close, RSI ${t.rsi}${t.e200 ? `, ${P.trend} EMA ${t.e200}` : ''}) · stop ${r2(t.st)} · target ${r2(t.tg)} · exit ${istDay(t.xt)} ${hm(t.xt)} ${t.why === 'SL' ? 'stop' : t.why === 'TGT' ? 'target' : 'crossover'}${t.rolls ? ` · ${t.rolls} roll (gap ${r2(t.gapSum)})` : ''}`, source: 'paper' }; });
   if (rows.length) await sb.upsert('lab_trades', rows, 'key');
-  const o = S.pos, last = mins.at(-1), open = o ? [{ s: P.sym, key: f.key, contract: f.sym, side: o.dr > 0 ? 'long' : 'short', entry: r2(o.rawEp), at: istDay(o.et) + ' ' + hm(o.et), stop: r2(o.st), target: r2(o.tg), last: r2(last[4]), qty: P.pv }] : [];
+  const o = S.pos, last = mins.at(-1), open = o ? [{ s: P.sym, key: f.key, contract: f.sym, side: o.dr > 0 ? 'long' : 'short', entry: r2(o.rawEp), at: istDay(o.et) + ' ' + hm(o.et), stop: r2(o.st), target: r2(o.tg), last: r2(last[4]), qty: P.pv, ...(o.e200 ? { e200: o.e200, rsi: o.rsi } : {}) }] : [];
   await sb.upsert('lab_kv', [{ k: P.kv, v: { at: new Date().toISOString(), key: S.key, contract: f.sym, pos: S.pos, usedL: S.usedL, usedS: S.usedS, lastMs: S.lastMs, lastMin: istDay(last[0]) + ' ' + hm(last[0]), closedNow: rows.length, open }, updated_at: new Date().toISOString() }], 'k');
   console.log(new Date(now + 19800e3).toISOString().slice(11, 19), f.sym, 'mins', mins.length, 'aakhri', hm(last[0]), 'band', rows.length, 'khule', open.length);
   await ensureCard(sb, P, open);
