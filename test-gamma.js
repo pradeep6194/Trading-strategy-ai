@@ -51,4 +51,32 @@ ok(G.gexOf([{ expiry: E1, data: G.mockChain(25900, E1, { n: 1 }) }], now).error,
   ok(/fetch\('\/api\/orderflow\/gex\?s='/.test(pg) && /CHOPPY/.test(pg) && /TRENDING/.test(pg) && /ZERO GAMMA/.test(pg) && /NET GEX/.test(pg) && /g\.note/.test(pg), 'page: label, zero gamma, net GEX, note');
   ok(/ANDAAZA|Andaaza/.test(G.GEX_NOTE) && /public nahi/.test(G.GEX_NOTE), 'note: andaaza, dealer position public nahi'); }
 
+// 6) OPTION ZONES (2 Jan 2027): sabse bade OI wale 5 strike, spot ±3%, nazdeek ki expiry; PE/CE hissa; patti ki chaudai
+{ const rows = [25800, 25900, 26000, 26100, 26200, 26300, 27500].map((k) => ({ expiry: E1, strike_price: k, underlying_spot_price: 26010, pcr: 1,
+    call_options: { market_data: { ltp: 10, oi: k === 26300 ? 9e6 : k === 27500 ? 5e7 : k === 26200 ? 2e6 : 1e6, prev_oi: 5e5, volume: 3 }, option_greeks: { iv: 14 } },
+    put_options: { market_data: { ltp: 10, oi: k === 25800 ? 8e6 : k === 26000 ? 6e6 : k === 25900 ? 5e5 : 1e6, prev_oi: 2e6, volume: 4 }, option_greeks: { iv: 14 } } }));
+  const v = G.gexOf([{ expiry: E1, data: rows }, { expiry: E2, data: G.mockChain(26010, E2) }], now), z = v.zones;
+  ok(z && z.expiry === E1 && z.spot === 26010 && z.step === 100 && z.hw === 25, 'zones: nazdeek expiry, spot, patti ±25 (strike gap / 4)');
+  ok(z.zones.length === 5 && !z.zones.some((x) => x.k === 27500), '5 zone, spot se 3% door wala strike nahi (27500 ka bada OI bhi)');
+  ok(z.zones.map((x) => x.k).join() === [26300, 26200, 26100, 26000, 25800].join(), 'zone upar se neeche: ' + z.zones.map((x) => x.k));
+  const a = z.zones.find((x) => x.k === 26300), b = z.zones.find((x) => x.k === 25800), c = z.zones.find((x) => x.k === 26000);
+  ok(a.rank === 1 && a.dom === 'CE' && a.pct === 90 && a.wall === 'call' && a.coi === 85e5, '26300: sabse bada, CALL wall 90%, OI badla +85L');
+  ok(b.rank === 2 && b.wall === 'put' && b.pct === 89 && c.wall === 'put' && c.pct === 86, '25800 / 26000: PUT wall');
+  ok(G.optZones([]) === null && G.optZones([{ rows: [], spot: 1 }]) === null, 'khaali chain = null'); }
+
+// 7) page: zones future ke bhav par (strike + future − spot), palat ke nishaan (zoneHits), purane din par nahi
+{ const pg = fs.readFileSync('./orderflow.html', 'utf8'), src = (n) => { const i = pg.indexOf('function ' + n + '('); let d = 0, j = pg.indexOf('{', i); for (; j < pg.length; j++) { if (pg[j] === '{') d++; else if (pg[j] === '}' && !--d) break; } return pg.slice(i, j + 1); };
+  const zoneHits = new Function(src('zoneHits') + ';return zoneHits')();
+  const Z = { hw: 10, zones: [{ k: 26000, p: 26100 }] }, bar = (t, o, h, l, c, b, s) => [t, o, h, l, c, b + s, b, s, 0];
+  // 26120 se gira, 26090 tak (zone 26090-26110 ke andar), bhaari bikri, phir 26115 par band = ▲
+  const B = [bar(0, 26140, 26145, 26125, 26130, 50, 50), bar(1, 26130, 26132, 26095, 26100, 20, 200), bar(2, 26100, 26118, 26091, 26115, 90, 60), bar(3, 26115, 26130, 26112, 26128, 60, 40)];
+  const h = zoneHits(B, Z); ok(h.length === 1 && h[0].side === 'long' && h[0].i === 2 && h[0].d < 0, 'zone mein bhaari bikri, phir upar band = ▲ long (1 baar)');
+  const B2 = B.map((x) => [...x]); B2[1][6] = 200; B2[1][7] = 20; B2[1][5] = 220;
+  ok(zoneHits(B2, Z).length === 0, 'zone mein kharid bhaari thi (delta +) = nishaan nahi');
+  const B3 = [bar(0, 26080, 26085, 26070, 26080, 50, 50), bar(1, 26080, 26105, 26078, 26100, 200, 20), bar(2, 26100, 26102, 26082, 26085, 40, 90)];
+  ok(zoneHits(B3, Z).map((x) => x.side).join() === 'short', 'ulta: zone mein kharid bhaari, phir neeche band = ▼ short');
+  ok(/function ozOf\(\)/.test(pg) && /D\.past/.test(src('ozOf')) && /z\.k\+bs/.test(src('ozOf')) && /D\.px-Z\.spot/.test(src('ozOf')), 'ozOf: future − spot jod kar, purane din par null');
+  ok(/id="ozb"/.test(pg) && /OPTION ZONES/.test(pg) && /trade signal nahi/.test(src('ozBox')), 'page: zone table + note');
+  ok(G.GEX_UND.SENSEX?.key === 'BSE_INDEX|SENSEX', 'SENSEX ka option chain (BSE)'); }
+
 console.log(`test-gamma: ${pass} pass, ${fail} fail`); if (fail) process.exit(1);

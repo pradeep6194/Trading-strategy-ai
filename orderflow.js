@@ -274,7 +274,7 @@ export function volTable(past = [], today = [], now = Date.now(), maxDays = 10) 
 // ───────────────────────── mock (FLOW_MOCK=1, page aur tests) ─────────────────────────
 export function mockBooks(now = Date.now(), syms = OF_SYMS) {
   const date = istDate(now), out = [];
-  const base = { NIFTY: 26050, BANKNIFTY: 59200, HDFCBANK: 1005, RELIANCE: 1548, ICICIBANK: 1402, GOLD: 126000, CRUDEOIL: 7190, NATURALGAS: 359 }, lots = { NIFTY: 65, BANKNIFTY: 30, HDFCBANK: 550, RELIANCE: 500, ICICIBANK: 700, GOLD: 1, CRUDEOIL: 1, NATURALGAS: 1 };
+  const base = { NIFTY: 26050, BANKNIFTY: 59200, SENSEX: 84600, HDFCBANK: 1005, RELIANCE: 1548, ICICIBANK: 1402, GOLD: 126000, CRUDEOIL: 7190, NATURALGAS: 359 }, lots = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20, HDFCBANK: 550, RELIANCE: 500, ICICIBANK: 700, GOLD: 1, CRUDEOIL: 1, NATURALGAS: 1 };
   const ticks = { GOLD: 1, CRUDEOIL: 1, NATURALGAS: 0.1 };
   syms.forEach((s) => {
     const mcx = OF_MCX.includes(s), o = Date.parse(date + (mcx ? 'T09:00:00+05:30' : 'T09:15:00+05:30')), end = Math.min(now, o + (mcx ? 895 : 375) * 60e3);

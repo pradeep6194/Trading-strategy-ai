@@ -832,7 +832,8 @@ export async function handleFlow(req, res) {
       const s = OFM.OF_SYMS.includes(qs) ? qs : OFM.OF_SYMS[0];
       if (!GM.GEX_UND[s]) { send(req, res, { s, ...await GM.fetchGex(s, null, now) }); return true; }
       if (MOCK) { const ex = [istDay(now + 864e5), istDay(now + 8 * 864e5)];
-        send(req, res, { s, und: GM.GEX_UND[s].nm, ...GM.gexOf(ex.map((e) => ({ expiry: e, data: GM.mockChain(25900, e, { flipK: 25800 }) })), now) }); return true; }
+        const ms = { BANKNIFTY: [59150, 100], SENSEX: [84500, 100] }[s] || [25990, 50]; // nakli spot (future se thoda neeche) + strike gap
+        send(req, res, { s, und: GM.GEX_UND[s].nm, ...GM.gexOf(ex.map((e) => ({ expiry: e, data: GM.mockChain(ms[0], e, { flipK: ms[0] - 2 * ms[1], step: ms[1] }) })), now) }); return true; }
       if (!process.env.UPSTOX_ANALYTICS_TOKEN) throw new Error('UPSTOX_ANALYTICS_TOKEN set nahi hai');
       const v = await gexGet(GM, s, now); send(req, res, v, v.error && !v.na ? 502 : 200);
     } catch (e) { send(req, res, { error: e.message }, e.code === 404 ? 404 : 502); }

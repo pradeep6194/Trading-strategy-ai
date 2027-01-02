@@ -18,6 +18,7 @@ const fin = (x) => typeof x === 'number' && Number.isFinite(x);
 export const GEX_UND = {
   NIFTY: { key: 'NSE_INDEX|Nifty 50', nm: 'NIFTY 50' },
   BANKNIFTY: { key: 'NSE_INDEX|Nifty Bank', nm: 'NIFTY BANK' },
+  SENSEX: { key: 'BSE_INDEX|SENSEX', nm: 'SENSEX' }, // 2 Jan 2027: option zones ke liye (BSE option chain, Upstox)
   HDFCBANK: { key: 'NSE_EQ|INE040A01034', nm: 'HDFCBANK' },
   RELIANCE: { key: 'NSE_EQ|INE002A01018', nm: 'RELIANCE' },
   ICICIBANK: { key: 'NSE_EQ|INE090A01021', nm: 'ICICIBANK' },
@@ -53,6 +54,32 @@ export function zeroGamma(legs, spot, { band = GEX.band, pts = GEX.pts } = {}) {
   }
   return { flip: best, curve: xs.map((x, i) => [Math.round(x * 100) / 100, Math.round(ys[i] / 1e5) / 100]).filter((_, i) => i % 4 === 0 || i === pts - 1) }; // curve: [bhav, ₹ Cr]
 }
+// ───────── OPTION ZONES (Pradeep 2 Jan 2027, dr1bex reel: "NDX 26,000 options" wali grey patti chart par) ─────────
+// Reel mein NDX ke bade strike (26000) ko NQ future ke bhav par (26287) patti bana kar dikhaya, aur bhav us patti par gira -> bhaari bikri ->
+// candle patti ke neeche band nahi hui, wapas upar band hui -> long. Yahan wahi patti: nazdeek ki expiry (chains[0]) ke jin strikes par sabse
+// zyada OI (CE + PE) khula hai, spot ke ±ZONE.band ke andar, top ZONE.n. Future ke bhav par le jaana page karta hai (strike + future − spot).
+// pct = jis taraf ka OI zyada uska hissa (PE zyada = neeche support jaisa "put wall", CE zyada = upar "call wall"). coi = aaj ka OI badlaav.
+// Andaaza: reel wala trader apne levels kaise chunta hai, reel mein nahi bataya. Bade OI wale strike aam tareeka hai. Sirf jaankari, koi order nahi.
+export const ZONE = { n: 5, band: 0.03, hwStep: 0.25, hwPct: 0.0003 };
+export function optZones(chains, o = {}) {
+  const n = o.n ?? ZONE.n, band = o.band ?? ZONE.band, ch = (chains || []).find((c) => c?.rows?.length && c.spot > 0);
+  if (!ch) return null;
+  const spot = ch.spot, step = fin(ch.step) && ch.step > 0 ? ch.step : null;
+  const rows = ch.rows.filter((r) => Math.abs(r.k - spot) <= spot * band).map((r) => {
+    const ce = r.ce?.oi || 0, pe = r.pe?.oi || 0, tot = ce + pe;
+    return { k: r.k, ce: Math.round(ce), pe: Math.round(pe), tot, cv: Math.round(r.ce?.vol || 0), pv: Math.round(r.pe?.vol || 0),
+      coi: Math.round(ce - (r.ce?.poi || 0)), poi: Math.round(pe - (r.pe?.poi || 0)) };
+  }).filter((r) => r.tot > 0);
+  if (!rows.length) return null;
+  const all = rows.reduce((a, r) => a + r.tot, 0);
+  const top = [...rows].sort((a, b) => b.tot - a.tot).slice(0, n).map((r, i) => {
+    const dom = r.pe > r.ce ? 'PE' : 'CE', pct = Math.round((Math.max(r.ce, r.pe) / r.tot) * 100);
+    return { k: r.k, rank: i + 1, dom, pct, wall: pct >= 60 ? (dom === 'PE' ? 'put' : 'call') : 'dono', share: Math.round((r.tot / all) * 1000) / 10,
+      ce: r.ce, pe: r.pe, cv: r.cv, pv: r.pv, coi: r.coi, poi: r.poi };
+  }).sort((a, b) => b.k - a.k);
+  const hw = Math.round(Math.max((step || 0) * ZONE.hwStep, spot * ZONE.hwPct) * 100) / 100;
+  return { expiry: ch.expiry, spot, step, hw, zones: top };
+}
 // raw = [{ expiry, data: Upstox /v2/option/chain ka data }] -> page ka box
 export function gexOf(raw, now = Date.now()) {
   const chains = raw.map((x) => parseChain(x.data, now)).filter((c) => c && c.rows.length && c.spot > 0);
@@ -69,13 +96,13 @@ export function gexOf(raw, now = Date.now()) {
     spot, flip: fin(flip) ? Math.round(flip * 100) / 100 : null, dist, near: dist != null && Math.abs(dist) < GEX.near,
     netCr: Math.round(net / 1e5) / 100, // ₹ crore per 1% move
     regime, label: regime === 'choppy' ? 'CHOPPY (positive gamma)' : regime === 'trending' ? 'TRENDING (negative gamma)' : 'FLAT (gamma zero ke paas)',
-    expiries: chains.map((c) => c.expiry), nLegs: legs.length, skipped, posK: top(1), negK: top(-1), curve, at: new Date(now).toISOString(), note: GEX_NOTE,
+    zones: optZones(chains), expiries: chains.map((c) => c.expiry), nLegs: legs.length, skipped, posK: top(1), negK: top(-1), curve, at: new Date(now).toISOString(), note: GEX_NOTE,
   };
 }
 // network: upGet = flow.js upGet (Upstox, token wala). Expiry list din mein ek baar (EXP cache).
 const EXP = new Map();
 export async function fetchGex(s, upGet, now = Date.now(), und = null) { // und = search kiye F&O stock ka { key: NSE_EQ|..., nm }
-  const u = und || GEX_UND[s]; if (!u) return { na: true, error: s + ' ke liye gamma nahi: sirf NSE (NIFTY, BANKNIFTY, HDFCBANK, RELIANCE, ICICIBANK). MCX ka option chain yahan nahi aata.' };
+  const u = und || GEX_UND[s]; if (!u) return { na: true, error: s + ' ke liye gamma nahi: sirf NIFTY, BANKNIFTY, SENSEX, HDFCBANK, RELIANCE, ICICIBANK aur search kiye F&O stock. MCX ka option chain yahan nahi aata.' };
   const today = new Date(now + 19800e3).toISOString().slice(0, 10);
   let ex = EXP.get(s); if (!ex || ex.d !== today) {
     const c = (await upGet(`/v2/option/contract?instrument_key=${encodeURIComponent(u.key)}`)).data || [];
